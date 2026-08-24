@@ -72,7 +72,6 @@ Tools split into two kinds:
 | `ask_human`             | terminal     |
 | `submit_for_review`     | terminal     |
 | `answer_side_question`  | terminal     |
-| `serve_preview`         | non-terminal |
 | `suggest_task`          | non-terminal |
 | `reply_to_comment`      | non-terminal |
 | `dispute_comment`       | non-terminal |
@@ -188,41 +187,6 @@ next turn by writing `<answers formatted as text>` as a stream-json user message
 to the still-open stdin (see §2, §7) — no `--resume`, so the cache stays warm.
 Only if that process has since died (e.g. an app restart) does the next turn
 respawn and `--resume`.
-
----
-
-### 4.3a `serve_preview` — non-terminal
-
-Advertise a runnable **live preview** of the work that the human can launch and
-interact with from the review (rendered as a click-to-open iframe next to the
-submission). Full rationale + lifecycle in [`live-preview.md`](./live-preview.md); the short
-version: the container is frozen during review, so this records *how to
-(re)start* a demo rather than keeping one running.
-
-```jsonc
-// input
-{
-  "label": "string",      // variant name on the card (e.g. "Dark mode")
-  "command": "string",    // shell cmd (in /workspace/repo) that starts the server
-                          //   in the FOREGROUND bound to 0.0.0.0:<port>; re-run on launch
-  "port": 30000,          // container port; must be in the published range (30000-30010)
-  "path": "string?",      // initial path the iframe opens (default "/")
-  "poster": "string?"     // optional sandbox-file:/data: screenshot (see §7), shown until
-                          //   launched and durable after Adopt (container gone)
-}
-// result
-{ "ok": true }
-```
-
-Call it once per variant (several are fine — the human compares them). It MUST
-bind `0.0.0.0` (a localhost bind is unreachable through the published port);
-out-of-range ports are rejected in-container immediately. **Orchestrator:**
-persist a `preview` row linked to the current turn (so it renders under that
-turn's submission card); resolve `poster` to an inline `data:` URI before
-storage (§7). Launch happens later, host-side and human-triggered
-(`launchPreview`): thaw the container (`podman start` — *not* a Claude resume),
-re-run `command`, health-check the port, hand the iframe a
-`http://127.0.0.1:<hostPort><path>` URL.
 
 ---
 
@@ -559,8 +523,7 @@ human clicks Adopt (mergeability CLEAN)
 
 The agent attaches an image by **saving it to a file and referencing it with a
 plain Markdown image** in any free-text field of §4 (`ask_human.context`,
-`submit_for_review.reply`, `reply_to_comment.text`, `dispute_comment.reasoning`,
-and `serve_preview.poster`, which is a bare src rather than Markdown):
+`submit_for_review.reply`, `reply_to_comment.text`, `dispute_comment.reasoning`):
 
 ```
 ![state](/workspace/repo/.agent/state.png)   # an absolute path to an image in the container
@@ -628,14 +591,15 @@ mechanism carries **audio and video** (`webm`, `mp3`, `wav` — "Audio & video"
 below).
 
 Which kind a reference is, is decided by the **extension** — `.cast` is a
-recording, `.webm` a clip, `.excalidraw` a drawing, `.md` a doc. The single
-exception is a **widget bundle**, which prefixes the path with a `widget:`
-scheme, because `.html` alone does not say what to do with the file ("Widget
-bundles" below).
+recording, `.webm` a clip, `.excalidraw` a drawing, `.md` a doc. There are two
+exceptions, and they are the two kinds that are *run* rather than displayed: a
+**widget bundle** (`widget:`) and a **live demo** (`demo:`) each prefix the path
+with a scheme, because `.html` and `.tar.gz` alone do not say what to do with the
+file ("Widget bundles" and "Live demos" below).
 
 **Copy-out, host-side, at signal time.** In `applySignal`, before the payload is
 stored, `orchestrator/src/attachments.ts`'s `extractAttachments` (and
-`extractPoster` for the bare poster) rewrites every such Markdown image: it
+a live demo's poster out of its archive) rewrites every such Markdown image: it
 copies the referenced file **out of the container** with `podman cp` into the
 attachments store (`config.attachmentsDir`, `~/.greenhouse/attachments/` — or
 `~/.adoption/attachments/` for a home dir that hasn't migrated, see
@@ -872,9 +836,9 @@ worth knowing before recording one:
   geometry, and the review scales that to the conversation column; a program that
   resizes mid-session is replayed at the size the header declares.
 
-**Widget bundles.** The fifth thing the copy-out carries, and the only one that
-is *executed* rather than displayed: a single self-contained `.html` file, framed
-as a live demo inside the comment. It is written as a Markdown **image**, like
+**Widget bundles.** The fifth thing the copy-out carries, and the first of the two
+that are *executed* rather than displayed (the other is a live demo, below): a
+single self-contained `.html` file, framed as a live demo inside the comment. It is written as a Markdown **image**, like
 every other artifact, and it is the one kind whose **scheme the agent writes**:
 
 ```
@@ -947,6 +911,63 @@ URL's *hostname*, so two widgets are two origins and there is no path to
 traverse. `frame-src widget:` in `app/src/renderer/index.html` is what lets the
 frame exist at all; `?theme=light|dark` on the URL is a hint the bundle may read,
 since it inherits none of the app's styling.
+
+**Live demos.** The sixth thing the copy-out carries, and the widget's bigger
+sibling: a **tar archive** holding its own Containerfile and whatever that copies
+in, which Greenhouse builds and runs on one loopback port when the human presses
+Launch. It is the other kind whose **scheme the agent writes**, for the same
+reason a widget's is written — `.tar.gz` says how the bytes are packed, never what
+to do with them:
+
+```
+Here's the new inbox: ![The new inbox](demo:/tmp/demo.tar.gz) — try the filter.
+Opening somewhere else: ![Settings](demo:/tmp/demo.tar.gz?path=/settings)
+```
+
+The archive is identified by its **magic bytes**, not its name, so `.tar.gz`,
+`.tgz` and a name with no extension all work; a `.zip` is refused with the reason
+(the image builder can take a tarball as a build context and cannot take a zip). One slash
+after the scheme and no authority, exactly as a widget reference is parsed, and
+`demo://tmp/x.tar.gz` is refused as naming the host `tmp`.
+
+Two things are required of the archive and one is optional. A **`Containerfile`
+in its root**, standalone (its own `FROM`, its own `CMD`) the way a Live
+Revision's is; its `CMD` must serve **`$DEMO_PORT`** bound to `0.0.0.0`, since a
+localhost bind is unreachable through the publish. Optionally a
+**`poster.png`** (or `.jpg`/`.jpeg`/`.webp`/`.gif`/`.svg`) in the root, which
+becomes the picture on the card before the first build and after a failed one.
+There is deliberately **no port and no command**: the port is handed to the
+container, which removes the two ways a demo used to fail after its turn had
+ended.
+
+`tar` is in the sandbox image and `zip` deliberately is not:
+`tar czf /tmp/demo.tar.gz Containerfile index.html server.js`.
+
+It travels like a screenshot — copied out by absolute container path at signal
+time, `/tmp` fine, no commit — into its own bucket, with the ordinary **15 MB**
+ceiling (an archive is built on demand, not parsed on every render, so a widget's
+2 MB does not apply) and the same in-container pre-validation as everything else
+plus the two questions a launch will ask: is it really a tar, and is there a
+Containerfile in it. Both are checked *before* the signal is written, because the
+launch happens after the turn has ended and a bad archive would otherwise be a
+dead button the agent is no longer there to fix.
+
+The stored form carries what the card needs:
+`attachment://demo/{uuid}.tgz?poster=attachment://img/{uuid}.png&path=/inbox`.
+Note the **single** stored extension (`.tgz`, never `.tar.gz`): every pattern that
+reads a stored name allows exactly one, so a two-part extension would be
+unservable and unreclaimable. The poster is named as a whole `attachment://` URL
+rather than a bare filename so the store's reclamation scan finds it and it goes
+when the demo does.
+
+Renderer-side it is a **card portalled where the reference was written**
+(`markdown.tsx` → `DemoCard.tsx`), like a widget: the poster with a launch
+overlay, opening the same fullscreen frame a Live Revision opens. Because a first
+launch is a real image build rather than a thaw, the loader shows the build log.
+Host-side the launch is `LiveRevisionManager`, shared with Live Revisions — see
+[`live-preview.md`](./live-preview.md) for what the two share and the three places
+they differ, and why a demo attached this way still runs after the request has
+been adopted, which the `serve_preview` tool it replaced could not do.
 
 **Markdown doc references.** For the case where the reply itself is the wrong
 place for the detail (a design write-up, a migration plan, a table of benchmark

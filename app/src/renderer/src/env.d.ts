@@ -295,21 +295,6 @@ export type Message = {
   created_at: number;
 };
 
-// One runnable live-preview variant the agent advertised (design/live-preview.md).
-// `poster` is a resolved data: URI screenshot (or null); the demo itself is
-// launched on demand via launchPreview.
-export type Preview = {
-  id: string;
-  task_id: string;
-  turn_id: string | null;
-  label: string;
-  command: string;
-  port: number;
-  path: string;
-  poster: string | null;
-  created_at: number;
-};
-
 // A follow-up request the agent proposed (suggest_task) but did not create —
 // filing it is always the human's call (mcp-contract.md §4.3b). Renders as a
 // button pre-filling the New request compose form; once created_task_id is
@@ -437,15 +422,18 @@ export type ProjectConfigFile = {
   committed: boolean;
 };
 
-// What a Live Revision can be *of* (design/live-revision-spike.md §5.1) — the two
-// review sources, plus the Codebase tab's selected revision. Its own union rather
-// than `LspSource` (sheets.tsx), which is the same three kinds answering a
-// different question; this one is mirrored in the preload and in the
-// orchestrator's LIVE_REVISION_SOURCE_KINDS.
+// What the launcher can be *of* (design/live-revision-spike.md §5.1) — the two
+// review sources and the Codebase tab's selected revision, which are revisions of
+// the repo, plus a live **demo**, which is an archive an agent attached to a
+// message (design/live-preview.md). Its own union rather than `LspSource`
+// (sheets.tsx), which is the revision kinds answering a different question; this
+// one is mirrored in the preload and in the orchestrator's
+// LIVE_REVISION_SOURCE_KINDS.
 export type LiveRevisionSource =
   | { kind: 'task'; taskId: string }
   | { kind: 'pr'; projectId: string; number: number }
-  | { kind: 'codebase'; projectId: string; revision: string | null };
+  | { kind: 'codebase'; projectId: string; revision: string | null }
+  | { kind: 'demo'; url: string; label?: string };
 
 // Where a Live Revision is between the press and the frame. `building` is the long
 // one (a first build is minutes, an unchanged revision is under a second), and the
@@ -960,7 +948,6 @@ declare global {
         taskId: string,
       ): Promise<{
         messages: Message[];
-        previews?: Preview[];
         suggestions?: TaskSuggestion[];
       }>;
       resolveRequestRefs(tokens: string[]): Promise<Record<string, RequestRef>>;
@@ -991,11 +978,6 @@ declare global {
       adoptTask(taskId: string, branch?: string): Promise<{ branch: string; sha: string }>;
       mergeTask(taskId: string): Promise<{ branch: string; baseSha: string; taskSha: string }>;
       forceApplyTask(taskId: string): Promise<{ branch: string; baseSha: string; taskSha: string }>;
-      launchPreview(
-        taskId: string,
-        previewId: string,
-      ): Promise<{ url: string; hostPort: number; port: number }>;
-      closePreview(taskId: string): Promise<void>;
       liveRevisionAvailability(source: LiveRevisionSource): Promise<LiveRevisionStatus>;
       launchLiveRevision(source: LiveRevisionSource): Promise<{ url: string; hostPort: number }>;
       closeLiveRevision(source: LiveRevisionSource): Promise<{ key: string }>;

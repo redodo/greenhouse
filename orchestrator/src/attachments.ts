@@ -3,6 +3,7 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import { git } from './git.ts';
+import { findPoster, readDemoArchive } from './demo-archive.ts';
 
 // mcp-contract.md §7: an agent attaches a screenshot by saving it to a file and
 // referencing it with a plain Markdown image — `![state](.agent/foo.png)` or an
@@ -154,7 +155,7 @@ function podmanCopyOut(container: string, containerPath: string, destPath: strin
 // an audio/video clip, and `file` for a drawing, which lands beside a human's
 // own file attachments; `kind` only names the thing in an error.
 // Where a copied-out file lands and what it may weigh.
-type StoreOptions = { bucket?: string; kind?: string; maxBytes?: number };
+type StoreOptions = { bucket?: string; kind?: string; maxBytes?: number; ext?: string };
 
 // What a copy-out answers with: the URL the renderer resolves, or why there is
 // none.
@@ -165,8 +166,13 @@ function storeContainerFile(
   { container, attachmentsDir, copyOut = podmanCopyOut }: AttachmentCtx,
   opts: StoreOptions = {},
 ): StoredFile {
-  const { bucket = 'img', kind = 'image', maxBytes = MAX_BYTES } = opts;
-  const ext = path.extname(src).toLowerCase();
+  const { bucket = 'img', kind = 'image', maxBytes = MAX_BYTES, ext: forcedExt } = opts;
+  // `forcedExt` is for a kind whose own filename cannot be the stored one: a
+  // demo archive is `x.tar.gz` in the container, and every pattern that reads a
+  // stored name (this module's own STORE_REF_RE, and main's attachmentFile)
+  // allows exactly one extension, so a two-part one would be both unservable and
+  // unreclaimable. The bucket is what says which kind it is anyway.
+  const ext = forcedExt || path.extname(src).toLowerCase();
   if (bucket === 'img' && !EXT_MIME[ext]) return { error: `unsupported image type "${src}"` };
   const containerPath = path.posix.isAbsolute(src)
     ? src
@@ -320,7 +326,7 @@ export function readActivityImage(id: string, workspaceDirs: string[]) {
 // Both syntaxes can carry a file that has to be copied out of the container,
 // which is why they share that one helper; what differs is which targets each
 // accepts and what a *non*-copy-out target means there — the image pass takes
-// images, clips, terminal recordings and widget bundles, the link pass takes
+// images, clips, terminal recordings, widget bundles and live demos, the link pass takes
 // drawings, clips and
 // recordings (copied out) plus
 // `.md` docs, which are deliberately NOT copied out but rewritten to a live
@@ -350,6 +356,12 @@ export function extractAttachments(text: string, ctx: AttachmentCtx) {
       if (WIDGET_REF_RE.test(src)) {
         const w = storeWidgetRef(src, ctx);
         return w.url ? `${prefix}${w.url}${suffix}` : `(attachment error: ${w.error})`;
+      }
+      // A live demo, the other kind named by a scheme: an archive Greenhouse
+      // builds and serves rather than a file it displays (see storeDemoRef).
+      if (DEMO_REF_RE.test(src)) {
+        const d = storeDemoRef(src, ctx);
+        return d.url ? `${prefix}${d.url}${suffix}` : `(attachment error: ${d.error})`;
       }
       // An audio/video clip written in the image form — copied out the same way,
       // into its own bucket (see MEDIA_SRC_RE); the alt text stays the caption.
@@ -420,13 +432,116 @@ function extractLinkRefs(text: string, ctx: AttachmentCtx) {
   });
 }
 
-// serve_preview's `poster` is a bare src (not Markdown), so it's extracted on
-// its own. On failure the original value is left as-is — the preview card just
-// renders without a poster rather than the whole signal failing.
-export function extractPoster(value: unknown, ctx: AttachmentCtx) {
-  if (typeof value !== 'string' || !value || !ctx.container || isPassthroughSrc(value)) return value;
-  const r = storeContainerFile(value.trim(), ctx);
-  return r.url || value;
+// A **live demo** (design/live-preview.md): a tar archive the agent built,
+// carrying its own Containerfile and whatever that copies in, written where
+// every other artifact is written:
+//
+//   ![The new inbox](demo:/tmp/inbox.tar.gz?path=/inbox)
+//
+// Greenhouse builds it and serves it on one port when the human presses Launch,
+// which is why this is an *archive* rather than a command: a command needs the
+// agent's container to still exist, and that container is destroyed the moment
+// the request is integrated. An archive in the store needs nothing but itself,
+// so a demo now outlives the work it demonstrates.
+//
+// Like a widget it names its kind with a **scheme**, for the same reason: an
+// archive extension says how the bytes are packed, never what to do with them.
+// Unlike a widget it is not required to be named anything in particular, since
+// the scheme has already said what it is (the human's call, and the archive is
+// sniffed by magic bytes rather than by name either way).
+//
+// Two things ride out of the archive at signal time. The archive itself is
+// copied out as `{uuid}.tgz`, one extension deliberately (see
+// storeContainerFile's `forcedExt`), and any `poster.*` in its root is lifted
+// into the ordinary `img` bucket and named in the query, so the card has
+// something to show before the first build has run and after a failed one. The
+// poster is named as a **whole `attachment://` URL** rather than as a bare name
+// so that the store's own reclamation scan (storedAttachmentNames) finds it
+// there: it is a global regex over the message text and does not care that the
+// reference sits inside a query string, which is what keeps the poster from
+// outliving the demo that carried it.
+const DEMO_OPTS: StoreOptions = {
+  bucket: 'demo',
+  kind: 'demo archive',
+  maxBytes: MAX_BYTES,
+  ext: '.tgz',
+};
+export const DEMO_REF_RE = /^demo:/i;
+
+/**
+ * `demo:<path>[?path=/x]` to the container path and the initial path it asked to
+ * open at, or null for a src that will not parse.
+ *
+ * Parsed as the URI it is, exactly as a widget reference is, so one spelling
+ * means one thing: `demo:/tmp/x.tar.gz` and `demo:///tmp/x.tar.gz` are the same
+ * file, while `demo://tmp/x.tar.gz` really names the host `tmp` and is refused
+ * in-container with the fix spelled out.
+ */
+function parseDemoRef(src: string): { file: string; host: string; path: string | null } | null {
+  let u: URL;
+  try {
+    u = new URL(String(src));
+  } catch {
+    return null;
+  }
+  let file = u.pathname;
+  try {
+    file = decodeURIComponent(file);
+  } catch {
+    /* a malformed escape: keep the raw path, which then fails the copy-out */
+  }
+  return { file, host: u.host, path: u.searchParams.get('path') };
+}
+
+/**
+ * The path a demo opens at, as a rooted path or null for "the default".
+ * Kept to a path so a reference cannot aim the frame at another origin: only
+ * the path, query and fragment of what was asked for survive.
+ */
+export function demoPath(asked: unknown): string | null {
+  const raw = String(asked ?? '').trim();
+  if (!raw || raw === '/') return null;
+  try {
+    const u = new URL(raw, 'http://demo.invalid');
+    return `${u.pathname}${u.search}${u.hash}`;
+  } catch {
+    return null;
+  }
+}
+
+// Copy one referenced archive out, answering in storeContainerFile's own shape.
+function storeDemoRef(src: string, ctx: AttachmentCtx): StoredFile {
+  const ref = parseDemoRef(src);
+  // Both are refused in-container long before the signal is written
+  // (checkContainerDemoFile); this is the belt to that, so a reference from an
+  // older or hand-written signal reports rather than reaching `podman cp` with a
+  // path it invented.
+  if (!ref || ref.host) return { error: `not a usable demo reference "${src}"` };
+  const r = storeContainerFile(ref.file, ctx, DEMO_OPTS);
+  if (!r.url) return r;
+  const query: string[] = [];
+  const poster = storeDemoPoster(r.url, ctx);
+  if (poster) query.push(`poster=${poster}`);
+  const opensAt = demoPath(ref.path);
+  if (opensAt) query.push(`path=${encodeURIComponent(opensAt)}`);
+  return { url: query.length ? `${r.url}?${query.join('&')}` : r.url };
+}
+
+// Lift `poster.*` out of the archive we just stored, into the `img` bucket, and
+// answer with its URL. A demo without one is normal (the card falls back to a
+// placeholder), and so is an archive this cannot read: the poster is a nicety,
+// and failing the whole attachment over it would lose the demo as well.
+function storeDemoPoster(archiveUrl: string, { attachmentsDir }: AttachmentCtx): string | null {
+  try {
+    const archive = path.join(attachmentsDir, path.basename(new URL(archiveUrl).pathname));
+    const found = findPoster(readDemoArchive(archive));
+    if (!found) return null;
+    const name = `${randomUUID()}${path.extname(found.name).toLowerCase()}`;
+    fs.writeFileSync(path.join(attachmentsDir, name), found.data);
+    return `${ATTACHMENT_SCHEME}://img/${name}`;
+  } catch {
+    return null;
+  }
 }
 
 // A **widget bundle** (design/widget-attachment-spike.md): one self-contained

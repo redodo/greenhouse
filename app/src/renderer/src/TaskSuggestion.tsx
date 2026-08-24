@@ -119,9 +119,9 @@ export function TaskSuggestionCard({ suggestion }: { suggestion: TaskSuggestion 
   );
 }
 
-// The strip of suggestions shown under an agent's message — mirrors
-// PreviewStrip. Only the turn's *general* suggestions belong here; a
-// comment-anchored one renders inline in its thread via ThreadCard instead.
+// The strip of suggestions shown under an agent's message. Only the turn's
+// *general* suggestions belong here; a comment-anchored one renders inline in its
+// thread via ThreadCard instead.
 export function TaskSuggestionStrip({
   suggestions,
 }: {

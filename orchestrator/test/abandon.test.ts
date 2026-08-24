@@ -59,8 +59,6 @@ mock.module(new URL('../src/podman.ts', import.meta.url).href, {
     rm: async () => {},
     rmWorkspace: async () => {},
     execRepo: async () => '',
-    execDetached: async () => ({ code: 0, err: '' }),
-    publishedPort: async () => 20000,
     spawnPodman: () => {
       throw new Error('no session should be spawned here');
     },

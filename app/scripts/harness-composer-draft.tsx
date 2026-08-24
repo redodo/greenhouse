@@ -58,7 +58,6 @@ installStubApi({
       taskId === 't1'
         ? [...padding, makeMessage({ id: 'm1', task_id: 't1', kind: 'questions', body: QUESTION, created_at: Date.parse('2026-08-07T09:12:00Z') })]
         : [makeMessage({ id: 'm2', task_id: 't2', kind: 'questions', body: 'Which gutter: the sha column, or the whole row?', created_at: Date.parse('2026-08-07T09:20:00Z') })],
-    previews: [],
     widgets: [],
     suggestions: [],
   }),

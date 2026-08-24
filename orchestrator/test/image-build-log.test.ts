@@ -51,8 +51,6 @@ mock.module(podmanUrl, {
     pause: async () => true,
     rmWorkspace: async () => {},
     execRepo: async () => '',
-    publishedPort: async () => null,
-    execDetached: async () => ({}),
     // This mock exists to fail loudly: ensureContainer must never reach it.
     spawnPodman: (): never => {
       throw new Error('spawnPodman must not be called by ensureContainer');

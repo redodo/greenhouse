@@ -57,8 +57,6 @@ mock.module(podmanUrl, {
     start: async () => ({ ok: true }),
     rmWorkspace: async () => {},
     execRepo: async () => '',
-    publishedPort: async () => null,
-    execDetached: async () => ({}),
     spawnPodman: () => {
       throw new Error('no shell is spawned by the orchestrator — the app does that');
     },

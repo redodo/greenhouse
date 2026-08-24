@@ -17,20 +17,15 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import type { LspNames } from '../src/lsp.ts';
-import type { TaskView } from '../src/orchestrator.ts';
-
-const HOST_PORT = 20000;
 
 const ctl = {
   running: true,
   paused: false,
-  serving: false, // is the demo's dev server answering on HOST_PORT?
   calls: [] as string[], // ['stop greenhouse-x', 'unpause greenhouse-x', ...]
   argv: [] as string[][], // full argv of every `run([...])`
   reset(next: Record<string, unknown> | null = null) {
     this.running = true;
     this.paused = false;
-    this.serving = false;
     this.calls = [];
     this.argv = [];
     Object.assign(this, next);
@@ -47,7 +42,7 @@ mock.module(podmanUrl, {
       return { code: 0, out: '', err: '' };
     },
     // A paused container is suspended, not stopped, so podman reports it as
-    // Running=true — the trap launchPreview/ensureContainer have to test for.
+    // Running=true — the trap ensureContainer has to test for.
     isRunning: async () => ctl.running || ctl.paused,
     isPaused: async () => ctl.paused,
     unpause: async (c: string) => {
@@ -74,14 +69,6 @@ mock.module(podmanUrl, {
     rm: async () => {},
     rmWorkspace: async () => {},
     execRepo: async () => '',
-    publishedPort: async () => HOST_PORT,
-    // The demo's own server: only ever reachable while the container is
-    // actually thawed, which is the whole point of the two tests below.
-    execDetached: async (_c: string, cmd: string) => {
-      ctl.calls.push(`exec ${cmd}`);
-      if (ctl.running && !ctl.paused) ctl.serving = true;
-      return { code: 0, err: '' };
-    },
     spawnPodman: () => {
       throw new Error('no session should be spawned here');
     },
@@ -231,55 +218,6 @@ test('a restart resumes each clock from the last turn end, not from boot', () =>
   assert.ok(stale.ms <= 15_000, `long-frozen container goes almost at once (got ${stale.ms}ms)`);
   // 7200s timeout - 600s idle, i.e. the rest of ITS timeout, not a fresh one.
   assert.ok(Math.abs(fresh.ms - 6600_000) < 5000, `got ${fresh.ms}ms`);
-});
-
-// A task with a demo the agent advertised (serve_preview), and an orchestrator
-// whose port probe answers off `ctl.serving` instead of a real socket.
-function seedPreview(orch: InstanceType<typeof Orchestrator>, task: TaskView) {
-  orch.db
-    .prepare(
-      `INSERT INTO preview (id,task_id,label,command,port,path,created_at)
-       VALUES ('prev0001',?,'app','bun run dev',30000,'/',?)`,
-    )
-    .run(task.id, Date.now());
-  orch.updateTask(task.id, { host_port_base: HOST_PORT });
-  orch.waitForPort = async () => ctl.serving;
-  return 'prev0001';
-}
-
-test('a demo still launches after its container was idle-stopped', async () => {
-  const orch = makeOrch();
-  const task = seedFrozenTask(orch);
-  const previewId = seedPreview(orch, task);
-  ctl.reset();
-
-  await orch.stopIdleContainer(task.id); // ...two hours after the turn ended
-  ctl.reset({ running: false });
-
-  // The human comes back and clicks the demo. Nothing about the request is
-  // gone: the container is restarted (re-binding the same fixed host ports),
-  // and the dev server, which died with it, is re-run from the stored command.
-  const { url } = await orch.launchPreview({ taskId: task.id, previewId });
-
-  assert.equal(url, `http://127.0.0.1:${HOST_PORT}/`);
-  assert.ok(ctl.calls.includes(`start ${task.container}`), 'thawed the stopped container');
-  assert.ok(ctl.calls.includes('exec bun run dev'), 're-ran the demo command');
-});
-
-test('a paused container is thawed before the demo command is exec’d', async () => {
-  // `pause` is how a turn ending freezes a container with a live session, so
-  // this is the state a demo is normally launched from. A paused container
-  // reports Running=true, so testing that alone left the cgroup frozen and the
-  // exec below could not run in it.
-  const orch = makeOrch();
-  const task = seedFrozenTask(orch);
-  const previewId = seedPreview(orch, task);
-  ctl.reset({ paused: true, running: false });
-
-  const { url } = await orch.launchPreview({ taskId: task.id, previewId });
-
-  assert.equal(url, `http://127.0.0.1:${HOST_PORT}/`);
-  assert.deepEqual(ctl.calls, [`unpause ${task.container}`, 'exec bun run dev']);
 });
 
 test('the human’s setting overrides the default timeout', () => {

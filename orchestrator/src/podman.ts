@@ -51,7 +51,9 @@ const MAX_LINE = 64 * 1024;
 // screenshot) without putting it on the command line: Linux caps any single
 // execve() argument at MAX_ARG_STRLEN (128KiB), so one long argv string blows
 // past it with `spawn E2BIG` well before total argv/env size is a factor —
-// see callers passing `input` instead of an argv element.
+// see callers passing `input` instead of an argv element. A Buffer for the one
+// caller whose stdin is not text: `build … -` takes a tar archive as its build
+// context (live-revision.ts's _buildArchive).
 // onErrLine (optional): the same, for stderr — which is where `podman build`
 // prints its log, so it's how a build is narrated live (lsp.ts's _prepareImage
 // streams it into the peek sheet).
@@ -70,7 +72,7 @@ export type RunOptions = {
   onLine?: (line: string) => void;
   onErrLine?: (line: string) => void;
   onSpawn?: (child: ChildProcess) => void;
-  input?: string | null;
+  input?: string | Buffer | null;
   maxOut?: number;
 };
 
@@ -172,31 +174,10 @@ export async function isRunning(container: string) {
 
 // Thaw a stopped container without recreating it (freeze/thaw = stop/start;
 // mcp-contract.md §2). Does NOT resume the Claude session — that only happens
-// when the orchestrator explicitly execs `claude -r`. Used to bring a task's
-// live-preview port back after it was frozen for review.
+// when the orchestrator explicitly execs `claude -r`.
 export async function start(container: string) {
   const { code, err } = await run(['start', container]);
   return { ok: code === 0, err };
-}
-
-// Host port a published container port maps to (we bind the preview range to
-// 127.0.0.1 at `run`, so `podman port` reports e.g. "127.0.0.1:49153"). Returns
-// the host port number, or null if that container port isn't published (e.g. a
-// container created before live-preview support added the -p flags).
-export async function publishedPort(container: string, containerPort: number) {
-  const { code, out } = await run(['port', container, `${containerPort}/tcp`]);
-  if (code !== 0 || !out) return null;
-  const m = out.split('\n')[0].trim().match(/:(\d+)$/);
-  return m ? Number(m[1]) : null;
-}
-
-// Fire-and-forget a command inside the task clone (podman exec -d): the process
-// keeps running in the container after this returns. Used to (re)start a
-// preview's dev server; readiness is confirmed out-of-band by probing the
-// published host port, since -d gives us no completion signal.
-export async function execDetached(container: string, cmd: string, env: Record<string, string> = {}) {
-  const envArgs = Object.entries(env).flatMap(([k, v]) => ['-e', `${k}=${v}`]);
-  return run(['exec', '-d', ...envArgs, '-w', '/workspace/repo', container, 'bash', '-lc', cmd]);
 }
 
 export async function stop(container: string) {

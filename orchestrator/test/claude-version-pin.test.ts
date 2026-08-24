@@ -38,8 +38,6 @@ mock.module(new URL('../src/podman.ts', import.meta.url).href, {
     pause: async () => true,
     rmWorkspace: async () => {},
     execRepo: async () => '',
-    publishedPort: async () => null,
-    execDetached: async () => ({}),
     spawnPodman: () => {
       throw new Error('spawnPodman must not be called here');
     },

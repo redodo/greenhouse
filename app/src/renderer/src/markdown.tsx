@@ -13,6 +13,7 @@ import { isSuggestionFence, suggestionHtml, type SuggestionBase } from './sugges
 import { drawingChipHtml, isDrawingUrl, useDrawingModal, useDrawingPeek } from './drawing';
 import CastPlayer, { CAST_PLACEHOLDER, useCastMounts } from './CastPlayer';
 import { WidgetCard, WIDGET_PLACEHOLDER, useWidgetMounts } from './WidgetCard';
+import { DemoCard, DEMO_PLACEHOLDER, useDemoMounts } from './DemoCard';
 
 // What the render pass below takes: `anyExt` widens which links are openable (a
 // doc's own body, see AppRenderer.link), `refs` are the resolved request
@@ -159,6 +160,26 @@ function widgetHtml(src: string, label: string): string {
   return (
     `<span class="${WIDGET_PLACEHOLDER}" data-widget="${e(src)}"` +
     (label ? ` data-widget-label="${e(label)}"` : '') +
+    `></span>`
+  );
+}
+
+// --- live demos -------------------------------------------------------------
+// The bigger sibling of the above (design/live-preview.md): the agent wrote
+// `![The new inbox](demo:/tmp/demo.tar.gz?path=/inbox)` and the orchestrator
+// copied the archive out into `attachment://demo/<uuid>.tgz?poster=…&path=…`.
+// Same shape as a widget for the same reason — it is a card with a launch button
+// and a modal, not anything the browser makes from a URL — so: a placeholder
+// here, a real `DemoCard` portalled into it below (useDemoMounts). The alt text
+// becomes the card's label; the poster and the path ride in the query, which the
+// card reads.
+const DEMO_HREF = /^attachment:\/\/demo\/[^/?#]+\.[a-z0-9]+(\?[^#]*)?$/i;
+
+function demoHtml(src: string, label: string): string {
+  const e = escapeHtml;
+  return (
+    `<span class="${DEMO_PLACEHOLDER}" data-demo="${e(src)}"` +
+    (label ? ` data-demo-label="${e(label)}"` : '') +
     `></span>`
   );
 }
@@ -421,6 +442,9 @@ class AppRenderer extends Renderer {
     // was written. Claimed before the attachment branch, which would take it and
     // render a broken <img>.
     if (WIDGET_HREF.test(href)) return widgetHtml(href, text);
+    // A live demo: a poster with a launch button, claimed here for the same
+    // reason — the attachment branch below would render its archive as an <img>.
+    if (DEMO_HREF.test(href)) return demoHtml(href, text);
     if (images && DOC_IMAGE_HREF.test(href)) return docImageHtml(href, text, images);
     if (/^data:image\/[a-zA-Z0-9.+-]+;base64,/.test(href) || href.startsWith('attachment://'))
       return imgHtml(href, text);
@@ -673,6 +697,8 @@ export function Markdown({
   const casts = useCastMounts(bodyRef, html);
   // The widget frames this text rendered, portalled the same way (WidgetCard).
   const widgets = useWidgetMounts(bodyRef, html);
+  // …and its bigger sibling, a launchable demo (DemoCard).
+  const demos = useDemoMounts(bodyRef, html);
   return (
     <>
       <div
@@ -735,6 +761,9 @@ export function Markdown({
       )}
       {widgets.map((m, i) =>
         createPortal(<WidgetCard url={m.url} label={m.label} />, m.el, `${i}:${m.url}`),
+      )}
+      {demos.map((m, i) =>
+        createPortal(<DemoCard url={m.url} label={m.label} />, m.el, `${i}:${m.url}`),
       )}
       {peek.card}
       {drawPeek.card}

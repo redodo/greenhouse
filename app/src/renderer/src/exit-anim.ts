@@ -13,8 +13,8 @@ export function exitDelay(ms: number = EXIT_MS): number {
 
 // Keeps an overlay mounted for one animation's length after a close is asked
 // for, so its `.closing` rules can play out, then calls `onClose` for real.
-// Factors out the closing-state dance PreviewCard/CheckOutputSheet/ImageModal
-// each grew their own copy of.
+// Factors out the closing-state dance CheckOutputSheet/ImageModal and the
+// preview modal each grew their own copy of.
 export function useClosing(onClose: () => void, ms: number = EXIT_MS): [boolean, () => void] {
   const [closing, setClosing] = useState(false);
   // A ref, not `closing` itself: two clicks in the same tick (backdrop + Esc)

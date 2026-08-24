@@ -127,7 +127,7 @@ function installScroller(): void {
 
 function installApi(): Record<string, ReturnType<typeof vi.fn>> {
   const api: Record<string, ReturnType<typeof vi.fn>> = {
-    getConversation: vi.fn().mockResolvedValue({ messages: [], previews: [], widgets: [], suggestions: [] }),
+    getConversation: vi.fn().mockResolvedValue({ messages: [], suggestions: [] }),
     getActivity: vi.fn().mockResolvedValue({ items: [] }),
     // The review tabs prefetch alongside the conversation; the catch-all below
     // answers undefined, which ReviewView then reads `.task` off.

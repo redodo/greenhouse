@@ -31,13 +31,18 @@ type ReviewSource = { kind: 'task'; taskId: string } | { kind: 'pr'; projectId: 
 // LIVE_REVISION_SOURCE_KINDS.
 type LiveRevisionSource =
   | ReviewSource
-  | { kind: 'codebase'; projectId: string; revision: string | null };
+  | { kind: 'codebase'; projectId: string; revision: string | null }
+  // A live demo an agent attached to a message (design/live-preview.md), named by
+  // the stored URL the message carries. The one kind that is not of a revision:
+  // the archive carries its own Containerfile, which is what lets it be launched
+  // after the request it came with has been integrated.
+  | { kind: 'demo'; url: string; label?: string };
 
-// The same three kinds asked a different question: "which tree on disk is this
-// code in", which is what an LSP lookup and "Open in editor" want. The renderer
-// calls it `LspSource` (sheets.tsx); structurally it is the union above, so this
-// is an alias rather than a second spelling.
-type CodeSource = LiveRevisionSource;
+// The same review/codebase kinds asked a different question: "which tree on disk
+// is this code in", which is what an LSP lookup and "Open in editor" want. The
+// renderer calls it `LspSource` (sheets.tsx). A live demo has no tree, so it is
+// the one arm of the union above that is not here.
+type CodeSource = ReviewSource | { kind: 'codebase'; projectId: string; revision: string | null };
 
 // What an LSP peek lookup answers with (orchestrator/src/lsp.ts LspManager#query).
 // One type for both query commands — they answer identically, and spelling the
@@ -428,14 +433,6 @@ const api = {
   mergeTask: (taskId: string) => ipcRenderer.invoke('orchestrator:cmd', 'mergeTask', { taskId }),
   forceApplyTask: (taskId: string) =>
     ipcRenderer.invoke('orchestrator:cmd', 'forceApplyTask', { taskId }),
-  launchPreview: (taskId: string, previewId: string) =>
-    ipcRenderer.invoke('orchestrator:cmd', 'launchPreview', { taskId, previewId }) as Promise<{
-      url: string;
-      hostPort: number;
-      port: number;
-    }>,
-  closePreview: (taskId: string) =>
-    ipcRenderer.invoke('orchestrator:cmd', 'closePreview', { taskId }),
   // Live Revisions (design/live-revision-spike.md): the whole revision, built from
   // the `.greenhouse/live-revision/Containerfile` the project commits and served
   // on one port. Keyed on a source — a request, a revision of the codebase, a

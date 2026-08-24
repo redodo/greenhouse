@@ -86,7 +86,6 @@ function renderCard(t: Thread, files: DiffFile[]): void {
       msg={reviewMsg([t.id])}
       threads={[t]}
       threadCode={threadCodeMap(files, [t])}
-      previews={[]}
       suggestions={[]}
       taskId="t1"
       readOnly={false}

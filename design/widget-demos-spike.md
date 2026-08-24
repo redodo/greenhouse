@@ -1,7 +1,12 @@
 # Spike: widget demos
 
 **Status:** feasibility investigation, **now built** — see §9 "Amended as built"
-for what shipped and where the proposal below was overtaken. Everything before
+for what shipped and where the proposal below was overtaken. Two things it names
+have since changed shape: the tool it shipped as is now a Markdown attachment
+([`widget-attachment-spike.md`](./widget-attachment-spike.md)), and the
+`serve_preview` it measures itself against below is now an attachment too, a
+`demo:` archive ([`live-preview.md`](./live-preview.md)). Neither changes any
+measurement here; read "serve_preview" as "a live demo". Everything before
 that section is the spike as written, and every number in it came from a
 prototype that really ran (§7 says how to reproduce it), not from reasoning about
 what a browser probably does. Written in response to the request:

@@ -87,7 +87,6 @@ function Reply(): React.ReactElement {
     <MessageCard
       msg={REPLY}
       threads={[]}
-      previews={[]}
       suggestions={suggestionsFor(REPLY, SUGGESTIONS)}
       taskId="t1"
       readOnly={false}

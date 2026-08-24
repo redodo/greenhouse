@@ -45,8 +45,6 @@ mock.module(podmanUrl, {
     pause: async () => true,
     rmWorkspace: async () => {},
     execRepo: async () => '',
-    publishedPort: async () => null,
-    execDetached: async () => ({}),
     spawnPodman: () => {
       throw new Error('no session should be spawned here');
     },

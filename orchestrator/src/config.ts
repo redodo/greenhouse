@@ -82,25 +82,21 @@ export const config = {
     process.env.GREENHOUSE_API_SOCKET === undefined
       ? path.join(homeDir, 'api.sock')
       : process.env.GREENHOUSE_API_SOCKET,
-  // Live previews (design/live-preview.md): the inclusive container port range
-  // an agent may serve a demo on. Published to host loopback at container
-  // creation (ensureContainer) so a thawed container's demo is reachable from
-  // the app's iframe / any browser. Keep this in sync with the same bounds in
-  // orchestrator/sandbox/mcp-server/server.js (validated in-container too).
-  previewPortMin: Number(process.env.GREENHOUSE_PREVIEW_PORT_MIN || 30000),
-  previewPortMax: Number(process.env.GREENHOUSE_PREVIEW_PORT_MAX || 30010),
-  // Host-side base for the per-task preview-port block. Each task is assigned a
-  // unique, persistent contiguous block of host ports here (ensureContainer's
-  // allocateHostPortBase), published explicitly as 127.0.0.1:<host>:<container>
-  // so a frozen container always re-binds the SAME host ports on thaw and no
-  // two live tasks ever share one. Kept below the kernel's ephemeral range
-  // (typically 32768+) so podman's own ephemeral picks for unrelated containers
-  // don't land on a block we've reserved.
+  // Host-side base for the pool every published container port is reserved from
+  // (Orchestrator#reserveHostPorts): one port per launched live demo or Live
+  // Revision, bound as 127.0.0.1:<host>:30000. Kept below the kernel's ephemeral
+  // range (typically 32768+) so podman's own ephemeral picks for unrelated
+  // containers don't land on a port we have reserved.
+  //
+  // A *task* container publishes nothing: an agent no longer serves a demo from
+  // inside it (design/live-preview.md), so there is no range to reserve per task
+  // and no block to re-bind on thaw.
   hostPreviewPortBase: Number(process.env.GREENHOUSE_HOST_PREVIEW_PORT_BASE || 20000),
-  // How long a launched demo container stays thawed with no one watching it
-  // before it's auto-stopped (re-frozen). Reset on every (re)launch, so
-  // reopening the demo counts as "still interacting with it". Overridable
-  // per-user via the Configuration modal (Orchestrator#previewIdleTimeoutMs).
+  // How long the container behind a launched live demo or Live Revision keeps
+  // running with no one watching it before it is stopped. The countdown starts
+  // when the human closes it, so a demo left open is never reclaimed under them.
+  // Overridable per-user via the Configuration modal
+  // (Orchestrator#previewIdleTimeoutMs).
   previewIdleTimeoutSec: Number(process.env.GREENHOUSE_PREVIEW_IDLE_TIMEOUT_SEC || 60),
   // How long a task's container may sit frozen between turns before it is
   // stopped outright (Orchestrator#scheduleContainerIdleStop). The freeze

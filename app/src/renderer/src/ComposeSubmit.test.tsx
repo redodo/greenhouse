@@ -52,7 +52,7 @@ beforeAll(() => {
 // still resolves rather than rejecting into an unhandled rejection.
 function installApi(extra: Record<string, unknown> = {}): Record<string, any> {
   const api: Record<string, any> = {
-    getConversation: vi.fn().mockResolvedValue({ messages: [], previews: [], widgets: [], suggestions: [] }),
+    getConversation: vi.fn().mockResolvedValue({ messages: [], suggestions: [] }),
     getActivity: vi.fn().mockResolvedValue({ items: [] }),
     getConfig: vi.fn().mockResolvedValue(makeConfig()),
     getProject: vi.fn().mockResolvedValue(makeProject()),

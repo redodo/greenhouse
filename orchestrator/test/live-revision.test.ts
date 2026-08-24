@@ -6,8 +6,14 @@
 // Containerfile's validator (the inverse of the sibling file's, and the thing
 // that made the prototype fail today's), which layer wins and what the button
 // therefore says, that the build context really is the revision's tree with the
-// overlay's own bundle written over it, and that one host-port pool now serves
-// both a task's preview block and a live revision's single port.
+// overlay's own bundle written over it, and that one host-port pool keeps two
+// launched containers off each other.
+//
+// The same engine serves a **live demo**, whose build context is an archive an
+// agent attached rather than a revision of the repo (design/live-preview.md), so
+// the last tests here are that kind: what the builder is handed, and that an
+// integrated request can still launch one, which is the whole reason the format
+// is an archive.
 //
 // Run with:  node --experimental-sqlite --experimental-test-module-mocks --test
 //
@@ -25,11 +31,13 @@ import type { LiveRevisionStatus } from '../src/live-revision.ts';
 
 const ctl = {
   argv: [] as string[][],
+  buildInput: null as Buffer | string | null, // what was piped to `podman build -`, i.e. a demo's archive
   serving: true, // does the published port answer once the container is up?
   buildCode: 0,
   logStreamKilled: 0,
   reset() {
     this.argv = [];
+    this.buildInput = null;
     this.serving = true;
     this.buildCode = 0;
     this.logStreamKilled = 0;
@@ -42,6 +50,7 @@ mock.module(podmanUrl, {
     run: async (args: string[], opts?: RunOptions) => {
       ctl.argv.push(args);
       if (args[0] === 'build') {
+        ctl.buildInput = opts?.input ?? null;
         opts?.onLine?.('STEP 1/3: FROM node:22-slim');
         opts?.onLine?.('COMMIT greenhouse-live-revision');
         return { code: ctl.buildCode, out: '', err: ctl.buildCode ? 'boom' : '' };
@@ -64,8 +73,6 @@ mock.module(podmanUrl, {
     stop: async () => {},
     start: async () => ({ ok: true }),
     execRepo: async () => '',
-    execDetached: async () => ({ code: 0, err: '' }),
-    publishedPort: async () => 20000,
     spawnPodman: () => {
       throw new Error('no session should be spawned here');
     },
@@ -379,36 +386,74 @@ test('a revision whose held port the host took while its container was away rela
   orch.stop().catch(() => {});
 });
 
-test('a task and a live revision allocate from one host-port pool', async () => {
-  const { dir, sha } = repoWith({ '.greenhouse/live-revision/Containerfile': CONTAINERFILE });
+// A live demo attached to a message: the archive is the build context, so podman
+// gets it on stdin and there is nothing to stage. Its own arm of _launch, and the
+// only one where the port arrives as $DEMO_PORT.
+test('a demo hands the builder the archive itself, on stdin', async () => {
   const orch = makeOrch();
-  seedProject(orch, dir);
+  const archive = path.join(orch.config.attachmentsDir, 'aaaabbbb-1111-4111-8111-aaaabbbbcccc.tgz');
+  fs.mkdirSync(orch.config.attachmentsDir, { recursive: true });
+  const src = fs.mkdtempSync(path.join(os.tmpdir(), 'demo-src-'));
+  fs.writeFileSync(path.join(src, 'Containerfile'), CONTAINERFILE);
+  execFileSync('tar', ['-czf', archive, '-C', src, 'Containerfile']);
+  ctl.reset();
+
+  const url = `attachment://demo/${path.basename(archive)}?path=/inbox`;
+  const { url: served } = await orch.launchLiveRevision({ kind: 'demo', url });
+
+  const build = ctl.argv.find((a) => a[0] === 'build') ?? [];
+  // `-` is the context: podman reads a tarball on stdin and sniffs its
+  // compression, which is what keeps the archive from ever being extracted here.
+  assert.equal(build.at(-1), '-');
+  assert.ok(build.includes('-f') && build[build.indexOf('-f') + 1] === 'Containerfile');
+  assert.ok(build.some((a) => a.startsWith('greenhouse-demo:')), `image name: ${build.join(' ')}`);
+  assert.deepEqual(ctl.buildInput, fs.readFileSync(archive), 'the stored bytes, unmodified');
+
+  const run = ctl.argv.find((a) => a[0] === 'run') ?? [];
+  assert.ok(run.includes('DEMO_PORT=30000'), `a demo is handed $DEMO_PORT: ${run.join(' ')}`);
+  assert.ok(!run.some((a) => a.startsWith('LIVE_REVISION_PORT')), 'and not the other name');
+  // ?path= rides through to the URL the frame opens.
+  assert.match(served, /^http:\/\/127\.0\.0\.1:\d+\/inbox$/);
+  orch.stop().catch(() => {});
+});
+
+test('a demo still launches once the request has been integrated', async () => {
+  // The reason the format is an archive rather than a command. A demo names
+  // nothing but a file in the attachments store, which is global and outlives
+  // every request — so Adopt/Merge, which destroy the container and the clone,
+  // cannot reach it. serve_preview refused outright at exactly this point.
+  const orch = makeOrch();
+  const archive = path.join(orch.config.attachmentsDir, 'ccccdddd-2222-4222-8222-ccccddddeeee.tgz');
+  fs.mkdirSync(orch.config.attachmentsDir, { recursive: true });
+  const src = fs.mkdtempSync(path.join(os.tmpdir(), 'demo-src2-'));
+  fs.writeFileSync(path.join(src, 'Containerfile'), CONTAINERFILE);
+  execFileSync('tar', ['-czf', archive, '-C', src, 'Containerfile']);
   const t = Date.now();
   orch.db
     .prepare(
       `INSERT INTO task (id,title,request_text,base_branch,host_gitdir,project_id,session_id,
-         workspace_dir,lifecycle,run_state,created_at,updated_at)
-       VALUES ('t1','t','r','main',?, 'p1','00000000-0000-4000-8000-000000000001',?, 'WORKING','idle',?,?)`,
+         workspace_dir,lifecycle,run_state,adopted_sha,created_at,updated_at)
+       VALUES ('gone0001','t','r','main','/tmp/host.git','p1',
+         '00000000-0000-4000-8000-000000000009',?, 'MERGED','idle','deadbeef',?,?)`,
     )
-    .run(dir, path.join(orch.config.tasksRoot, 't1'), t, t);
+    .run(path.join(orch.config.tasksRoot, 'gone0001'), t, t);
+  ctl.reset();
 
-  const taskBase = await orch.allocateHostPortBase(orch.requireTask('t1'));
-  const revPort = await orch.reserveHostPorts('live_revision', `codebase:p1:${sha}`, 1);
-  const blockSize = orch.config.previewPortMax - orch.config.previewPortMin + 1;
-  assert.equal(taskBase, orch.config.hostPreviewPortBase);
-  // Outside the task's whole published block, not merely different from its base
-  // — the task publishes previewPortMin..Max onto [base, base+blockSize).
-  assert.ok(revPort >= taskBase + blockSize, `${revPort} is clear of the task's block`);
+  const url = `attachment://demo/${path.basename(archive)}`;
+  assert.equal(orch.liveRevisionAvailability({ kind: 'demo', url }).available, true);
+  const { url: served } = await orch.launchLiveRevision({ kind: 'demo', url });
+  assert.match(served, /^http:\/\/127\.0\.0\.1:\d+\/$/);
 
-  // …and a task created afterwards steps over the live revision's port too.
-  orch.db
-    .prepare(
-      `INSERT INTO task (id,title,request_text,base_branch,host_gitdir,project_id,session_id,
-         workspace_dir,lifecycle,run_state,created_at,updated_at)
-       VALUES ('t2','t','r','main',?, 'p1','00000000-0000-4000-8000-000000000002',?, 'WORKING','idle',?,?)`,
-    )
-    .run(dir, path.join(orch.config.tasksRoot, 't2'), t, t);
-  const secondBase = await orch.allocateHostPortBase(orch.requireTask('t2'));
-  assert.ok(secondBase > revPort, `${secondBase} is clear of the live revision's port`);
+  // An archive the store no longer holds is the one thing that can go wrong, and
+  // it says so on the button rather than failing at launch.
+  const missing = orch.liveRevisionAvailability({ kind: 'demo', url: 'attachment://demo/00000000-dead.tgz' });
+  assert.equal(missing.available, false);
+  assert.match(String(missing.reason), /no longer in the attachments store/);
+  // …and a URL that is not a demo attachment at all cannot be launched by naming one.
+  assert.equal(orch.liveRevisionAvailability({ kind: 'demo', url: 'attachment://img/x.png' }).available, false);
+  assert.equal(
+    orch.liveRevisionAvailability({ kind: 'demo', url: 'attachment://demo/../../etc/passwd' }).available,
+    false,
+  );
   orch.stop().catch(() => {});
 });

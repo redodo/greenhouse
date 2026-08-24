@@ -9805,34 +9805,37 @@ code {
 }
 
 
-/* ---- live previews (design/live-preview.md) ---------------------------- */
-/* A strip of runnable demo variants under an agent's "submitted for review"
-   card: each shows a poster; clicking it opens the live demo fullscreen. */
-.preview-strip {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 10px;
-  padding: 0 12px;
-}
-.preview-card {
+/* ---- live demos (design/live-preview.md) ------------------------------- */
+/* A demo the agent attached as an archive, framed where the reference was
+   written in the message — so the same shape as a widget (full body width, its
+   own head) rather than a strip of cards under the reply. What differs is that a
+   demo has to be *launched*: the card is a poster with an overlay, and pressing
+   it builds the image and opens the modal. */
+.demo-card {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  width: 100%;
+  margin: 8px 0;
   border: 1px solid var(--border);
   border-radius: 8px;
-  padding: 8px;
+  overflow: hidden;
   background: var(--panel);
 }
-.preview-card-head {
+.demo-card-head {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
+  align-items: baseline;
   gap: 8px;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--border);
   font-size: 12px;
 }
-.preview-card-label {
+.demo-card-label {
   font-weight: 600;
   color: var(--text);
+}
+.demo-card-note {
+  color: var(--muted);
+  font-size: 11px;
 }
 
 /* A widget demo (design/widget-demos-spike.md, and
@@ -10048,30 +10051,42 @@ code {
 .ts-dismissed-link {
   color: var(--muted);
 }
-/* Poster / launch button: the still image with a "▶ Launch" overlay, or a
-   dashed placeholder when the agent didn't attach a screenshot. */
-.preview-poster {
+/* Poster / launch button: the picture the agent put in the archive, with a
+   "▶ Launch" overlay, or a dashed placeholder for an archive that carried none.
+   The poster is the whole clickable surface, so the card reads as the demo
+   rather than as a button beside one. */
+.demo-poster {
   position: relative;
   display: block;
+  width: 100%;
   padding: 0;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  overflow: hidden;
+  border: 0;
   cursor: pointer;
   background: var(--bg);
   min-height: 120px;
 }
-.preview-poster.no-poster {
-  border-style: dashed;
-  min-height: 150px;
+.demo-poster.no-poster {
+  min-height: 132px;
+  background-image: repeating-linear-gradient(
+    135deg,
+    transparent,
+    transparent 9px,
+    var(--border) 9px,
+    var(--border) 10px
+  );
 }
-.preview-poster img {
+.demo-poster:disabled {
+  cursor: default;
+}
+.demo-poster img {
   display: block;
   width: 100%;
   height: auto;
-  background: #fff;
+  max-height: 420px;
+  object-fit: cover;
+  object-position: top center;
 }
-.preview-poster-overlay {
+.demo-poster-overlay {
   position: absolute;
   inset: 0;
   display: flex;
@@ -10082,10 +10097,10 @@ code {
   background: rgba(10, 4, 21, 0.35);
   transition: background 0.12s ease;
 }
-.preview-poster:hover .preview-poster-overlay {
+.demo-poster:hover .demo-poster-overlay {
   background: rgba(10, 4, 21, 0.55);
 }
-.preview-play {
+.demo-play {
   font-size: 13px;
   font-weight: 600;
   color: #fff;
@@ -10093,19 +10108,6 @@ code {
   border-radius: 6px;
   padding: 6px 12px;
   box-shadow: 0 2px 12px rgba(0, 0, 0, 0.4);
-}
-.preview-launching {
-  font-size: 12px;
-  color: var(--text);
-}
-.preview-error {
-  font-size: 11px;
-  color: #ff8a8a;
-  background: rgba(0, 0, 0, 0.55);
-  border-radius: 5px;
-  padding: 6px 8px;
-  max-height: 100%;
-  overflow: auto;
 }
 /* Enlarged, interactive demo modal. */
 .preview-modal-backdrop {

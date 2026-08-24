@@ -86,7 +86,6 @@ const FIXTURES: Record<string, () => React.ReactElement> = {
         <MessageCard
           msg={REPLY}
           threads={[]}
-          previews={[]}
           suggestions={[]}
           taskId="demo-task"
           readOnly={false}

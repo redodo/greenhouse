@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # The Excalidraw drawing round trip (design/excalidraw-spike.md) as a *live*
-# demo, for `serve_preview`: the same harness scripts/screenshot-drawing.sh
+# demo, for an attached live demo: the same harness scripts/screenshot-drawing.sh
 # captures — real Markdown renderer, real drawing editor, real attachment strip,
 # in-memory stand-in for the attachments store — served over HTTP so the whole
 # open → edit → Copy to message → re-open → send loop can actually be clicked

@@ -391,27 +391,20 @@ Chromium's own troubleshooting docs name that container default as the cause.
 Raising the tmpfs's *ceiling* preallocates nothing — it still occupies only what
 is written to it.
 
-**Live-preview ports ([`live-preview.md`](./live-preview.md)).** The real `podman run`
-(`orchestrator/src/orchestrator.ts`'s `ensureContainer`) additionally publishes
-a small port range — `config.previewPortMin..Max`, default `30000-30010` — to
-host **loopback**, each container port to a **fixed, per-task-unique host
-port** (`-p 127.0.0.1:<host>:30000` … one per port). The host block is reserved
-once per task and persisted (`ensureContainer`'s `allocateHostPortBase`, backed
-by the `task.host_port_base` column), starting at `config.hostPreviewPortBase`
-(default `20000`, below the kernel's ephemeral range) and stepping by the range
-width so no two live tasks ever share a host port; a block is released back to
-the pool when the task's container is destroyed. Fixed rather than ephemeral
-(`127.0.0.1::30000`) on purpose: an ephemeral host port isn't held while a
-container is stopped, so a task created after this one was frozen could be
-handed one of its host ports and then `podman start` couldn't re-bind it on
-thaw — a stable, collision-free block makes thaw deterministic. This is so a
-task's served demo is reachable from the review UI's iframe (and a local
-browser). It's published unconditionally at creation even for tasks that never
-serve one, because a frozen container can't gain a `-p` mapping on thaw
-(`podman start` can't add ports) — the range is small and loopback-only. This is **inbound** and
-orthogonal to the (still-unimplemented) egress allowlist below; a demo bound to
-`127.0.0.1` *inside* the container is unreachable through the publish, so
-serve_preview commands must bind `0.0.0.0`.
+**No published ports ([`live-preview.md`](./live-preview.md)).** A task container
+publishes nothing, and it is worth saying so because it used to publish a range.
+Until live demos became attachments, every container was created with
+`-p 127.0.0.1:<host>:<container>` over `30000-30010`, whether or not that task
+ever served a demo, because a publish is fixed at `podman run` time and a frozen
+container cannot gain one on thaw. That meant a per-task block of host ports
+reserved and persisted (`task.host_port_base`), a fixed rather than ephemeral
+binding so `podman start` could re-bind it, and a recreate path for containers
+created before that block existed.
+
+All of it is gone. A live demo is an archive the agent attaches, built and served
+in a container of its own on one port from the shared pool
+(`Orchestrator#reserveHostPorts`), so nothing needs to listen inside the agent's
+container and nothing about the sandbox has to survive being frozen for it.
 
 ### `entrypoint.sh` (first spawn vs. resume)
 

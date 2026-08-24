@@ -61,9 +61,6 @@ for (const ev of [
   'message:added',
   'message:updated',
   'agent:activity',
-  'preview:added',
-  'preview:launched',
-  'preview:stopped',
   'live_revision:status',
   'task_suggestion:added',
   'task_suggestion:updated',
@@ -195,8 +192,6 @@ const handlers = {
   adoptTask: ({ taskId, branch }: { taskId: string; branch: string }) => orch.adoptTask(taskId, branch),
   mergeTask: ({ taskId }: { taskId: string }) => orch.mergeTask(taskId),
   forceApplyTask: ({ taskId }: { taskId: string }) => orch.forceApplyTask(taskId),
-  launchPreview: (args: Parameters<Orchestrator['launchPreview']>[0]) => orch.launchPreview(args),
-  closePreview: (args: Parameters<Orchestrator['closePreview']>[0]) => orch.closePreview(args),
   createTaskFromSuggestion: ({ suggestionId }: { suggestionId: string }) => orch.createTaskFromSuggestion(suggestionId),
   setTaskSuggestionDismissed: ({ suggestionId, dismissed }: { suggestionId: string; dismissed: boolean }) =>
     orch.setTaskSuggestionDismissed(suggestionId, dismissed),

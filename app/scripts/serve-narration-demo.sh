@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Configuration → Sounds' narration row as a *live* demo, for `serve_preview`:
+# Configuration → Sounds' narration row as a *live* demo, for an attached live demo:
 # the real Configuration popout, the real settings row, and — behind /narrate,
 # /status, /install and /remove — the app's own app/src/main/narrate.ts running
 # real Piper against a real voice. A screenshot can't carry a voice; this is the

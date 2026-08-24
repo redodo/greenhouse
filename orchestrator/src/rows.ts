@@ -191,18 +191,6 @@ export type SideMessageRow = {
   created_at: number;
 };
 
-export type PreviewRow = {
-  id: string;
-  task_id: string;
-  turn_id: string | null; // the turn that advertised it (submission card)
-  label: string; // variant name shown on the card
-  command: string; // shell command (in /workspace/repo) that (re)starts the server
-  port: number; // container port it listens on (config.previewPortMin..Max)
-  path: string; // initial path the iframe opens
-  poster: string | null; // resolved data: URI screenshot, or null
-  created_at: number;
-};
-
 export type CheckRunRow = {
   id: string;
   task_id: string;

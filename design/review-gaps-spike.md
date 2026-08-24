@@ -199,7 +199,7 @@ This is the part that makes §4 honest. Read it as "do not propose these."
 | **Side questions** — select code anywhere, ask the agent, in a chat that never touches the lifecycle | [`review-view.md`](./review-view.md) §7 · `DeepDiveSheet.tsx` |
 | String **search** over the reviewed tree, and whole-**file** sheets at any revision, all on one stack | [`side-sheets.md`](./side-sheets.md) |
 | Selection → **add to a request** as a fenced snippet with its `path:line-range` | `snippet-request.tsx` |
-| Live **preview** the agent advertises, launched from the review, poster included | [`live-preview.md`](./live-preview.md) · `PreviewCard.tsx` |
+| Live **demo** the agent attaches as an archive, built and launched from the review, poster included | [`live-preview.md`](./live-preview.md) · `DemoCard.tsx` |
 | Agent attachments — png/jpg/gif/webp/**svg** — plus committed-doc links opened rendered in a sheet | [`mcp-contract.md`](./mcp-contract.md) §7 · `markdown.tsx` |
 | `suggest_task` follow-ups, inline on the thread they answer | `TaskSuggestion.tsx` |
 | Cross-request references resolved out of prose, with a hover peek | `request-ref.tsx` · `find_requests` |
@@ -238,7 +238,7 @@ mechanism doesn't), **skip** (structurally not our problem — see §1).
 | Approvals, +1/+2 scores, request-changes state | GitHub, GitLab, Gerrit | ✗ | **skip** (§6) |
 | CODEOWNERS, reviewer assignment, attention set, reminders | GitHub, GitLab, Gerrit | ✗ | **skip** (§6) |
 | Reactions, draft PRs, review threads on non-code files | GitHub, GitLab | ✗ | **skip** (§6) |
-| Run the branch yourself (Codespaces / "open in dev environment") | GitHub | partial (`serve_preview`, but only what the *agent* advertised) | **build** → B7 |
+| Run the branch yourself (Codespaces / "open in dev environment") | GitHub | partial (an attached live demo, but only what the *agent* attached) | **build** → B7 |
 
 ---
 

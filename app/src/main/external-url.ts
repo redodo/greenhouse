@@ -5,8 +5,8 @@
 // Two allowances and no more, so a stray URL in agent-authored text can't turn
 // this into an arbitrary opener:
 //
-//  1. the loopback http(s) origins the orchestrator publishes live previews on
-//     (PreviewCard's "open in your browser"), and
+//  1. the loopback http(s) origins the orchestrator publishes a launched demo
+//     or Live Revision on (the modal's "Open in browser"), and
 //  2. https on a host one of the human's own projects has a GitHub remote at
 //     (the PR page's "Open on GitHub" — a real URL off loopback, which the
 //     loopback-only rule used to drop silently).

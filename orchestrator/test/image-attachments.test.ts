@@ -88,7 +88,7 @@ test('every image-bearing field says svg is supported and must not be rasterized
   // The svg rule is stated once, on the reply field that carries the full
   // attachment mechanics; the other §4 free-text fields point there rather
   // than repeat it. suggest_task's request_text deliberately takes no
-  // attachments; the bare poster src names svg for itself.
+  // attachments.
   const reply = desc('submit_for_review', 'reply');
   assert.match(reply, /`svg`/, 'the reply field names svg as a supported type');
   assert.match(reply, /rasterize/i, 'the reply field warns against rasterizing an SVG');
@@ -101,8 +101,22 @@ test('every image-bearing field says svg is supported and must not be rasterized
     assert.match(desc(tool, field), /images/, `${tool}.${field} says images attach here`);
     assert.match(desc(tool, field), /submit_for_review's `reply`/, `${tool}.${field} points at the mechanics`);
   }
-  const poster = result.tools.find((t: { name: string; }) => t.name === 'serve_preview').inputSchema.properties.poster;
-  assert.match(poster.description, /svg/);
+});
+
+// The two schemes an agent has to *write* rather than infer from an extension.
+// Pinned because the field that carries the attachment mechanics is now the only
+// place they are stated, so an omission there reads to an agent as "there is no
+// way to attach a live demo", which is how one ends up attaching a screenshot of
+// one instead.
+test('the attachment mechanics explain the widget and demo schemes', async () => {
+  const { result } = await rpc('tools/list', {});
+  const reply = result.tools
+    .find((t: { name: string; }) => t.name === 'submit_for_review')
+    .inputSchema.properties.reply.description;
+  assert.match(reply, /widget:/, 'it names the widget scheme');
+  assert.match(reply, /demo:/, 'it names the demo scheme');
+  assert.match(reply, /\$DEMO_PORT/, 'it says which port a demo must serve');
+  assert.match(reply, /tar czf/, 'it says how to build the archive');
 });
 
 // "Never rasterize" governs what gets *attached*; an agent still has to see the

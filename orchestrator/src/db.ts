@@ -39,7 +39,12 @@ CREATE TABLE IF NOT EXISTS task (
   session_id     TEXT NOT NULL,
   session_started INTEGER NOT NULL DEFAULT 0, -- 0 = use --session-id, 1 = --resume
   container      TEXT,
-  host_port_base INTEGER,                  -- base of this task's unique host preview-port block (null = unassigned/freed)
+  -- @deprecated 2026-08-24 — the host-port block a task container published its
+  -- live-preview range on. Nothing reads or writes it since a live demo became an
+  -- attachment built on its own port (design/live-preview.md). Kept because
+  -- dropping a column means rebuilding the table, and an old row is harmless.
+  -- Safe to remove once the next task-table rebuild happens for another reason.
+  host_port_base INTEGER,
   workspace_dir  TEXT NOT NULL,
   context_dirs   TEXT,                     -- JSON array of extra host dirs (RO context)
   model          TEXT,                     -- claude --model (null only on a draft; createTask/startDraft fill it in from settings.model)
@@ -182,26 +187,6 @@ CREATE TABLE IF NOT EXISTS side_message (
   created_at  INTEGER NOT NULL
 );
 
--- Live previews (design/live-preview.md): a submitting agent can advertise one
--- or more runnable demo "variants" of its work — each a shell command that
--- (re)starts a server on a published container port, an initial path, and an
--- optional screenshot poster (resolved to a data: URI, mcp-contract.md §7, so
--- it survives after the workspace is gone). The human launches one on demand;
--- the orchestrator thaws the container and re-runs the command (NOT the Claude
--- session) so the port comes back live. turn_id links the submission the
--- variants belong to, so they render under that "submitted for review" card.
-CREATE TABLE IF NOT EXISTS preview (
-  id          TEXT PRIMARY KEY,
-  task_id     TEXT NOT NULL,
-  turn_id     TEXT,                 -- the turn that advertised it (submission card)
-  label       TEXT NOT NULL,        -- variant name shown on the card
-  command     TEXT NOT NULL,        -- shell command (in /workspace/repo) that (re)starts the server
-  port        INTEGER NOT NULL,     -- container port it listens on (config.previewPortMin..Max)
-  path        TEXT NOT NULL DEFAULT '/', -- initial path the iframe opens
-  poster      TEXT,                 -- resolved data: URI screenshot, or null
-  created_at  INTEGER NOT NULL
-);
-
 -- CI checks (design/orchestrator.md §12): one row per check defined in the
 -- repo's .greenhouse/checks.yaml, holding the LATEST run of that check for the
 -- task. A run replaces the task's prior rows wholesale (runTaskChecks deletes
@@ -256,7 +241,6 @@ CREATE INDEX IF NOT EXISTS idx_turn_queue ON turn(status, enqueued_at);
 CREATE INDEX IF NOT EXISTS idx_signal_task ON signal(task_id, id);
 CREATE INDEX IF NOT EXISTS idx_thread_task ON thread(task_id);
 CREATE INDEX IF NOT EXISTS idx_comment_thread ON comment(thread_id, created_at);
-CREATE INDEX IF NOT EXISTS idx_preview_task ON preview(task_id, created_at);
 CREATE INDEX IF NOT EXISTS idx_task_suggestion_task ON task_suggestion(task_id, created_at);
 CREATE INDEX IF NOT EXISTS idx_task_suggestion_created_task ON task_suggestion(created_task_id);
 CREATE INDEX IF NOT EXISTS idx_check_run_task ON check_run(task_id, created_at);
@@ -299,18 +283,22 @@ CREATE TABLE IF NOT EXISTS chalkboard (
 
 -- The host-port pool (design/live-revision-spike.md §4.1): one row per block of
 -- host ports reserved for something that publishes a container port. The
--- reservation is what is recorded, rather than the owner, because two different
--- kinds of thing allocate from one range and neither can see the other's
--- bookkeeping: a task's preview block is on the task row, and a Live Revision
--- belongs to a project and a revision instead. task.host_port_base stays as the
--- task's own copy of its block (everything from the container's -p flags to the
--- legacy-container check reads it there); this table is the pool both
--- allocators consult and release into (Orchestrator#reserveHostPorts).
+-- reservation is what is recorded, rather than the owner, because two kinds of
+-- thing allocate from one range and neither can see the other's bookkeeping: a
+-- Live Revision is keyed by a project and a revision, a live demo by the archive
+-- it was built from. This table is the pool both consult and release into
+-- (Orchestrator#reserveHostPorts).
+--
+-- A *task* container used to hold a block here too, for the live-preview port
+-- range every one of them published whether it served a demo or not. It no
+-- longer publishes anything: a demo is an attachment that is built and served on
+-- its own port, so nothing needs a port inside the agent's container
+-- (design/live-preview.md).
 CREATE TABLE IF NOT EXISTS host_port (
   port       INTEGER PRIMARY KEY,  -- first host port of the block
   count      INTEGER NOT NULL,     -- how many consecutive ports it holds
-  owner_kind TEXT NOT NULL,        -- 'task' | 'live_revision'
-  owner_key  TEXT NOT NULL,        -- task id, or a live-revision source key
+  owner_kind TEXT NOT NULL,        -- 'live_revision' (a task no longer holds one)
+  owner_key  TEXT NOT NULL,        -- a live-revision source key, or demo:<archive>
   created_at INTEGER NOT NULL
 );
 CREATE UNIQUE INDEX IF NOT EXISTS host_port_owner ON host_port (owner_kind, owner_key);
@@ -531,18 +519,16 @@ function migrateProjectOrder(db: Db) {
   rows.forEach((row: Row, i: number) => stmt.run(i, row.id));
 }
 
-// One-time data migration: every task that already holds a host-port block took
-// it from a pool that only it could see, so seed the shared table with those
-// blocks — otherwise the first Live Revision allocates a port straight into a
-// live task's published range.
-function migrateHostPorts(db: Db, blockSize: number) {
-  const rows = db
-    .prepare<Pick<TaskRow, 'id' | 'host_port_base'>>(`SELECT id, host_port_base FROM task WHERE host_port_base IS NOT NULL`)
-    .all();
-  const stmt = db.prepare(
-    `INSERT OR IGNORE INTO host_port (port,count,owner_kind,owner_key,created_at) VALUES (?,?,'task',?,?)`,
-  );
-  for (const row of rows) stmt.run(row.host_port_base, blockSize, row.id, Date.now());
+// One-time data migration: task containers no longer publish a port range, so
+// every block one of them reserved is dead weight holding a chunk of the pool
+// that a Live Revision or a live demo could be using. Release them all.
+//
+// The containers themselves keep their existing `-p` flags until they are next
+// recreated, since a publish is fixed at `run` time, which is harmless: nothing
+// serves on those ports any more, and the pool no longer hands the same numbers
+// to two owners because it stopped tracking the old one at all.
+function migrateHostPorts(db: Db) {
+  db.prepare(`DELETE FROM host_port WHERE owner_kind='task'`).run();
 }
 
 // One-time data migration: a human's pasted screenshot used to stay in the
@@ -644,6 +630,53 @@ function migrateWidgetRowsIntoMessages(db: Db) {
   }
 }
 
+// The dropped `preview` table's row, named only so the migration below can read
+// one: nothing creates these any more (design/live-preview.md).
+type PreviewRow = {
+  id: string;
+  task_id: string;
+  turn_id: string | null;
+  label: string;
+  command: string;
+  poster: string | null;
+  created_at: number;
+};
+
+// One-time data migration: a live demo used to be a `serve_preview` row holding a
+// command to re-run inside the agent's container, and that container is destroyed
+// the moment a request is integrated, so those demos were dead the moment they
+// became interesting. A demo is an attached archive now
+// (design/live-preview.md), and an old row cannot become one: there is no archive
+// anywhere, only a command that needed a container nobody has.
+//
+// What *can* be saved is the poster, which is a real attachment in the store and
+// is often the only picture of the work in the whole conversation. So carry it
+// into the message the card was rendering under, as an ordinary Markdown image,
+// and let the DROP below take the rest. A row with no poster leaves nothing
+// behind, which is the honest outcome for a demo that was only ever a command.
+function migratePreviewPostersIntoMessages(db: Db) {
+  const hasTable = db
+    .prepare<{ 1: number }>(`SELECT 1 FROM sqlite_master WHERE type='table' AND name='preview'`)
+    .get();
+  if (!hasTable) return;
+  const rows = db.prepare<PreviewRow>(`SELECT * FROM preview ORDER BY created_at`).all();
+  const findMessage = db.prepare<Pick<MessageRow, 'id' | 'body'>>(
+    `SELECT id, body FROM message
+      WHERE task_id=? AND turn_id=? AND kind IN ('submission','questions')
+      ORDER BY created_at LIMIT 1`,
+  );
+  const write = db.prepare(`UPDATE message SET body=? WHERE id=?`);
+  for (const p of rows) {
+    if (!p.turn_id || !p.poster) continue;
+    const msg = findMessage.get(p.task_id, p.turn_id);
+    // Already carried over (a re-run against a restored backup), or nowhere to
+    // put it.
+    if (!msg || String(msg.body || '').includes(p.poster)) continue;
+    const alt = String(p.label || 'Demo').replace(/[[\]]/g, '');
+    write.run(`${String(msg.body || '').replace(/\s+$/, '')}\n\n![${alt}](${p.poster})\n`, msg.id);
+  }
+}
+
 // The handle every caller gets back. node:sqlite hands each column out as
 // `SQLOutputValue` (null | number | bigint | string | Uint8Array), which is the
 // honest type of a column nobody has said anything about — so a statement is
@@ -665,8 +698,7 @@ export type Db = Omit<DatabaseSync, 'prepare'> & {
 
 export function openDb(
   dbPath: string,
-  { hostPortBlockSize = 11, attachmentsDir = null }:
-    { hostPortBlockSize?: number; attachmentsDir?: string | null } = {},
+  { attachmentsDir = null }: { attachmentsDir?: string | null } = {},
 ): Db {
   fs.mkdirSync(path.dirname(dbPath), { recursive: true });
   // The one place the row types are asserted over the handle. node:sqlite's own
@@ -681,13 +713,18 @@ export function openDb(
   migrateThreadNullableAnchor(db); // after migrate(): the rebuild copies the ALTERed columns too
   migrateProjects(db);
   migrateProjectOrder(db);
-  migrateHostPorts(db, hostPortBlockSize);
+  migrateHostPorts(db);
   migrateInlineScreenshots(db, attachmentsDir);
   // A widget is a Markdown attachment now, not a row: carry any row a
   // pre-existing DB still has into the message it was rendering under, then drop
   // the table it lived in.
   migrateWidgetRowsIntoMessages(db);
   db.exec('DROP TABLE IF EXISTS widget;');
+  // Same move, for the other kind of demo: a live demo is an attached archive
+  // rather than a command to re-run in a container that no longer exists, so keep
+  // the one durable thing an old row held (its poster) and drop the table.
+  migratePreviewPostersIntoMessages(db);
+  db.exec('DROP TABLE IF EXISTS preview;');
   // The app-usage-events proof-of-concept (project.viewed/tab_viewed,
   // request.created) was ripped out as unused — drop any table a
   // pre-existing DB already created for it.

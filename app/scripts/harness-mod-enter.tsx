@@ -45,7 +45,7 @@ const emit = (name: string, data: Record<string, unknown>): void =>
   listeners.forEach((fn) => fn({ name, data }));
 
 installStubApi({
-  getConversation: async () => ({ messages: [asked], previews: [], widgets: [], suggestions: [] }),
+  getConversation: async () => ({ messages: [asked], suggestions: [] }),
   getConfig: async () =>
     ({ accounts: [], settings: {} }) as unknown as Awaited<ReturnType<Window['api']['getConfig']>>,
   onEvent: (fn: Listener) => {

@@ -164,7 +164,6 @@ function Column({ label, code }: { label: string; code?: Record<string, never> |
             msg={MSG}
             threads={THREADS}
             threadCode={code}
-            previews={[]}
             suggestions={[]}
             taskId="demo-task"
             readOnly={false}

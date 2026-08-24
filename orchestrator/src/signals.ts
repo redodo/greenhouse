@@ -25,7 +25,6 @@ export type SignalPayloads = {
   reply_to_comment: { comment_id?: string; text?: string };
   dispute_comment: { comment_id?: string; reasoning?: string };
   suggest_task: { title?: string; request_text?: string; base_branch?: string; comment_id?: string };
-  serve_preview: { label?: string; command?: string; port?: number; path?: string; poster?: string };
 };
 
 export type SignalType = keyof SignalPayloads;

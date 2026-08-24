@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Configuration → Sounds as a *live* demo, for `serve_preview`: the same harness
+# Configuration → Sounds as a *live* demo, for an attached live demo: the same harness
 # scripts/screenshot-sounds.sh captures — the real Configuration popout, the real
 # per-action settings, the real synthesized sounds — served over HTTP with
 # `?demo=1`, which adds a button per action and a board of every sound in the

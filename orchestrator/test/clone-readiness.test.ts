@@ -50,8 +50,6 @@ mock.module(podmanUrl, {
     pause: async () => true,
     rmWorkspace: async () => {},
     execRepo: async () => '',
-    publishedPort: async () => null,
-    execDetached: async () => ({}),
     spawnPodman: () => {
       throw new Error('spawnPodman must not be called by ensureContainer');
     },

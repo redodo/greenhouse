@@ -169,7 +169,6 @@ installStubApi({
         created_at: now - 5_400_000,
       },
     ],
-    previews: [],
     suggestions: [],
   }),
   getActivity: async () => ({ items: [], persisted: false }),

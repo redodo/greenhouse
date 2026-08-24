@@ -136,7 +136,7 @@ be checked for holding focus first.
 | Surface | Backdrop class | Keyboard now |
 | --- | --- | --- |
 | Enlarged image (`ImageModal.tsx`) | `img-modal-backdrop`, portaled | Holds focus. Escape and ←/→ answered at the root and stopped there; caret handed back on close |
-| Live-demo modal (`PreviewCard.tsx`) | `preview-modal-backdrop`, portaled | Holds focus, then hands it on to the demo iframe. Escape while focus is in the demo belongs to the demo — the ✕ and the backdrop are the way out |
+| Live-demo modal (`DemoCard.tsx`) | `preview-modal-backdrop`, portaled | Holds focus, then hands it on to the demo iframe. Escape while focus is in the demo belongs to the demo — the ✕ and the backdrop are the way out |
 | Side sheets (`sheets.tsx` `SheetScrim`, used by `sheet-stack.tsx` + `CheckOutputSheet.tsx`) | `sheet-backdrop sheet-scrim`, portaled | Holds focus for the whole stack. Escape steps back one sheet; in a deep dive's composer the first press leaves the box (and focus returns to the scrim), the second steps back |
 | Files-changed rail (`ReviewView.tsx`) | `sheet-backdrop from-left` | Holds focus, Escape closes |
 | App modals — Configuration, New project, Project settings / memories / local config | `modal-backdrop` | Hold focus, Escape closes. A modal opened *over* another (memories, local config) now closes only itself; both used to go at once |

@@ -130,7 +130,6 @@ const fixtures: Record<string, unknown> = {
   // one banner rather than two.
   getConversation: async () => ({
     messages: BREAK === 'pane' ? messages : messages.slice(0, 1),
-    previews: [],
     suggestions: [],
   }),
   getActivity: async () => ({ items: [] }),

@@ -14,6 +14,7 @@
 const fs = require('fs');
 const path = require('path');
 const readline = require('readline');
+const zlib = require('zlib'); // a live demo's archive is a tar, usually gzipped
 
 const SIGNAL_FILE =
   process.env.SIGNAL_FILE || '/workspace/repo/.agent/signals.jsonl';
@@ -130,6 +131,29 @@ const WIDGET_HEIGHT_DEFAULT = 300;
 const WIDGET_MAX_MB = 2;
 const WIDGET_MAX_BYTES = WIDGET_MAX_MB * 1024 * 1024;
 
+// A **live demo** (design/live-preview.md), the other kind whose scheme the agent
+// writes, and for the same reason a widget's is written: an archive's extension
+// says how its bytes are packed, never what to do with them.
+//
+//   ![The new inbox](demo:/tmp/inbox.tar.gz?path=/inbox)
+//
+// The archive is a **tar** (gzipped or not) carrying its own Containerfile, which
+// Greenhouse builds and serves on one port when the human presses Launch. That
+// is what makes a demo outlive its container: a command needs this container to
+// still exist, and it is destroyed the moment the request is integrated.
+//
+// It is checked here by its magic bytes rather than by its name, so the filename
+// is the agent's business. `?path=` is the one thing the reference may say about
+// how it opens.
+const DEMO_REF_RE = /^demo:/i;
+// The archive formats an agent reaches for that the image builder cannot take as
+// a build context, named so the error can say so instead of failing at launch.
+const DEMO_WRONG_FORMAT_RE = /\.(zip|7z|rar|bz2|xz|zst)$/i;
+const DEMO_MAX_MB = 15;
+const DEMO_MAX_BYTES = DEMO_MAX_MB * 1024 * 1024;
+const GZIP_MAGIC = [0x1f, 0x8b];
+const TAR_MAGIC_OFF = 257;
+
 // The full attachment mechanics, stated ONCE, on submit_for_review's `reply`
 // (the field artifacts most often land in); every other free-text field points
 // there with ATTACH_LIKE_REPLY below. One statement instead of six because the
@@ -174,18 +198,30 @@ const IMAGE_ATTACH_NOTE =
   'check it by screenshotting the bundle at exactly that width and height, since you otherwise ' +
   'cannot see what gets clipped. That screenshot is for your own eyes: do NOT attach it as ' +
   'well, since the human can already use the real widget and a still beside it only invites a ' +
-  'click that does nothing. If it genuinely does not fit, use serve_preview rather than adding ' +
-  'scrollbars. A widget runs sandboxed with NO network of any kind and no access to Greenhouse, ' +
+  'click that does nothing. If it genuinely does not fit, attach a live demo (the demo: scheme, ' +
+  'below) rather than adding scrollbars. A widget runs sandboxed with NO network of any kind and no access to Greenhouse, ' +
   'so inline every asset or use a data: URI; it inherits none of the app\'s styling either, so ' +
   'ship your own — the frame URL carries `?theme=light|dark` (the human\'s current mode) if you ' +
-  'want to match it.';
+  'want to match it. For the interactive case a widget cannot hold — a real backend, a ' +
+  'database, a build, a whole UI — attach a **live demo** instead: a tar archive carrying its ' +
+  'own Containerfile and whatever that copies in, referenced with the `demo:` scheme, ' +
+  '`![The new inbox](demo:/tmp/demo.tar.gz)`. Build it with ' +
+  '`tar czf /tmp/demo.tar.gz Containerfile <the files it copies in>`; the Containerfile is ' +
+  'standalone (its own FROM, its own CMD) and its CMD must serve `$DEMO_PORT` bound to ' +
+  '`0.0.0.0` (a localhost bind is unreachable). The human presses Launch and Greenhouse builds ' +
+  'and runs it, so nothing needs to be running when you attach it and it still works long ' +
+  'after this request has been adopted and your container is gone. Let the Containerfile fetch ' +
+  'its dependencies at build time rather than carrying them: the archive is normally a few ' +
+  `kilobytes and the ceiling is ${DEMO_MAX_MB} MB. Put a \`poster.png\` (or .jpg/.webp/.svg) in ` +
+  'the archive root and it becomes the picture on the card, shown before the first build and ' +
+  'if a build ever fails. Add `?path=/inbox` to open somewhere other than `/`.';
 
 // What every free-text field other than submit_for_review's `reply` says in
 // place of the note above.
 const ATTACH_LIKE_REPLY =
-  'Free-text: images, clips, terminal recordings, Excalidraw scenes and widget demos all ' +
-  "attach here exactly as described on submit_for_review's `reply` field (a plain Markdown " +
-  'image or link at an absolute container path).';
+  'Free-text: images, clips, terminal recordings, Excalidraw scenes, widget demos and live ' +
+  "demos all attach here exactly as described on submit_for_review's `reply` field (a plain " +
+  'Markdown image or link at an absolute container path).';
 
 // A Markdown *document* reference travels differently from an image: the host
 // never copies it out — it reads the file live from the commit the agent's
@@ -233,6 +269,7 @@ const WIDGET_REF_RE = /^widget:/i;
 // because a build that wrote one is not making the mistake this guards against.
 const WIDGET_FILE_RE = /\.html?$/i;
 
+
 // Split `widget:<path>[?height=N]` into the file and whatever the query said
 // about the height, unparsed, so a caller can tell "absent" from "not a number".
 //
@@ -261,6 +298,25 @@ function parseWidgetRef(src) {
     /* a malformed escape: keep the raw path, which then fails the exists check */
   }
   return { file, host: u.host, height: u.searchParams.get('height') };
+}
+
+// The same split for `demo:<path>[?path=/x]`, and the same reasons: one spelling
+// means one thing, a fragment stays out of the filename, a percent-escape
+// decodes.
+function parseDemoRef(src) {
+  let u;
+  try {
+    u = new URL(String(src));
+  } catch {
+    return null;
+  }
+  let file = u.pathname;
+  try {
+    file = decodeURIComponent(file);
+  } catch {
+    /* a malformed escape: keep the raw path, which then fails the exists check */
+  }
+  return { file, host: u.host, path: u.searchParams.get('path') };
 }
 
 // A Markdown image `![alt](src ...)` — captures the src (the first token, or a
@@ -346,6 +402,17 @@ function checkContainerImageFile(src) {
           `attachment error: "${src}" is an HTML bundle, not an image: attach it as a widget by ` +
           `putting the widget: scheme on the path, e.g. ![Sound palette](widget:${src}), and it ` +
           'is framed as a live demo right where you wrote it',
+      };
+    }
+    // The same mistake with the other scheme: an archive is not an image either,
+    // and `.tar.gz` says as little about what to do with the file as `.html` does.
+    if (/\.(tar|tgz|tar\.gz|zip)$/i.test(src)) {
+      throw {
+        code: -32602,
+        message:
+          `attachment error: "${src}" is an archive, not an image: attach it as a live demo by ` +
+          `putting the demo: scheme on the path, e.g. ![The new inbox](demo:${src}), and the ` +
+          'human gets a Launch button for it right where you wrote it',
       };
     }
     throw {
@@ -504,6 +571,115 @@ function checkContainerWidgetFile(src) {
   }
 }
 
+// Validate one referenced live-demo archive inside the container: the copied-out
+// rules (absolute, a real file, not a directory) plus the two this kind needs of
+// its own — that it is really a tar, and that it holds a Containerfile.
+//
+// Both of those are checked *here* rather than at launch time on purpose. The
+// launch happens after the turn has ended, possibly weeks later and possibly
+// after the request has been integrated, so an archive that cannot build is a
+// dead button the agent is no longer around to fix. A tool error is.
+function checkContainerDemoFile(src) {
+  const ref = parseDemoRef(src);
+  if (!ref) {
+    throw {
+      code: -32602,
+      message:
+        `attachment error: "${src}" is not a usable demo reference: write the scheme followed ` +
+        'by the absolute path to your archive, e.g. ![The new inbox](demo:/tmp/demo.tar.gz)',
+    };
+  }
+  // `demo://tmp/x.tar.gz` is a real URI, but it means the host `tmp` and the path
+  // `/x.tar.gz`, not the file `/tmp/x.tar.gz`. Say so rather than guessing.
+  if (ref.host) {
+    throw {
+      code: -32602,
+      message:
+        `attachment error: "${src}" reads "${ref.host}" as a host name, because two slashes after ` +
+        'the scheme start an authority. A demo is a file in your container, so write one slash, ' +
+        `e.g. ![The new inbox](demo:/${ref.host}${ref.file})`,
+    };
+  }
+  const { file } = ref;
+  if (DEMO_WRONG_FORMAT_RE.test(file)) {
+    throw {
+      code: -32602,
+      message:
+        `attachment error: "${file}" is not a tar — a live demo is a tar archive, gzipped or not, ` +
+        'because that is what can be handed to the image build as-is: ' +
+        '`tar czf /tmp/demo.tar.gz Containerfile <the files it copies in>`',
+    };
+  }
+  checkContainerFile(file, {
+    absolute:
+      `demo path "${file}" must be absolute — give the full path to the archive in your ` +
+      'container, e.g. ![The new inbox](demo:/tmp/demo.tar.gz)',
+    missing:
+      `demo archive not found "${file}" — build the archive at that absolute path first ` +
+      '(`tar czf /tmp/demo.tar.gz Containerfile …`), then attach it',
+  });
+  if (fs.statSync(file).size > DEMO_MAX_BYTES) {
+    throw {
+      code: -32602,
+      message:
+        `attachment error: demo archive too large "${file}" — the limit is ${DEMO_MAX_MB} MB. ` +
+        'Let the Containerfile fetch what it needs at build time instead of carrying it: a demo ' +
+        'that installs its own dependencies is normally a few kilobytes',
+    };
+  }
+  checkDemoArchiveContents(file);
+}
+
+// Read the archive far enough to answer the two questions a launch will ask of
+// it: is this a tar, and is there a Containerfile in its root? Deliberately a
+// plain read rather than a library — a tar is a sequence of 512-byte headers, so
+// the name at offset 0 and the size at 124 are all it takes to walk one, and the
+// host reads it the same way (orchestrator/src/demo-archive.js).
+function checkDemoArchiveContents(file) {
+  let buf;
+  try {
+    buf = fs.readFileSync(file);
+    if (buf.length > 2 && buf[0] === GZIP_MAGIC[0] && buf[1] === GZIP_MAGIC[1]) {
+      buf = zlib.gunzipSync(buf);
+    }
+  } catch (e) {
+    throw {
+      code: -32602,
+      message:
+        `attachment error: could not read the demo archive "${file}" (${(e && e.message) || e}) — ` +
+        'it has to be a tar, gzipped or not',
+    };
+  }
+  const names = [];
+  for (let off = 0; off + 512 <= buf.length; ) {
+    if (buf.toString('ascii', off + TAR_MAGIC_OFF, off + TAR_MAGIC_OFF + 5) !== 'ustar') {
+      off += 512;
+      continue;
+    }
+    names.push(buf.toString('utf8', off, off + 100).replace(/\0.*$/s, '').replace(/^\.\//, ''));
+    const size = parseInt(buf.toString('ascii', off + 124, off + 136).replace(/\0.*$/s, '').trim() || '0', 8);
+    if (!Number.isFinite(size) || size < 0) break;
+    off += 512 + Math.ceil(size / 512) * 512;
+  }
+  if (!names.length) {
+    throw {
+      code: -32602,
+      message:
+        `attachment error: "${file}" is not a tar archive — build it with ` +
+        '`tar czf /tmp/demo.tar.gz Containerfile <the files it copies in>`',
+    };
+  }
+  if (!names.includes('Containerfile')) {
+    throw {
+      code: -32602,
+      message:
+        `attachment error: the demo archive "${file}" has no Containerfile in its root — it holds ` +
+        `${names.slice(0, 8).join(', ')}. A live demo is a standalone Containerfile (its own FROM ` +
+        'and its own CMD, serving $DEMO_PORT bound to 0.0.0.0) plus whatever it copies in',
+    };
+  }
+}
+
 // Validate one referenced Markdown doc inside the container — like an image
 // (real file, size ceiling), but it MUST resolve inside the repo checkout, so
 // both a repo-relative path and the equivalent absolute one are accepted and
@@ -555,12 +731,11 @@ function checkContainerDocFile(src) {
 
 // Every Markdown image in every free-text field must point at a real container
 // file — an image (see checkContainerImageFile), an audio/video clip
-// (checkContainerMediaFile) or a `widget:` bundle (checkContainerWidgetFile) —
-// and so must every Markdown *link* to a `.md` doc
-// (checkContainerDocFile), a `.excalidraw` drawing (checkContainerDrawingFile) or
-// a clip. Any other link (http(s), or a target that is none of those) is left
-// alone. serve_preview's bare `poster` src is validated separately in
-// validateServePreview.
+// (checkContainerMediaFile), a `widget:` bundle (checkContainerWidgetFile) or a
+// `demo:` archive (checkContainerDemoFile) — and so must every Markdown *link* to
+// a `.md` doc (checkContainerDocFile), a `.excalidraw` drawing
+// (checkContainerDrawingFile) or a clip. Any other link (http(s), or a target
+// that is none of those) is left alone.
 function validateImages(args) {
   if (!args) return;
   for (const value of Object.values(args)) {
@@ -573,6 +748,7 @@ function validateImages(args) {
         // First, because it is the one kind named by its scheme rather than by
         // its extension — and its path ends in `.html`, which no other arm wants.
         if (WIDGET_REF_RE.test(src)) checkContainerWidgetFile(src);
+        else if (DEMO_REF_RE.test(src)) checkContainerDemoFile(src);
         else if (CAST_SRC_RE.test(src)) checkContainerCastFile(src);
         else if (MEDIA_SRC_RE.test(src)) checkContainerMediaFile(src);
         else checkContainerImageFile(src);
@@ -591,6 +767,15 @@ function validateImages(args) {
             message:
               `attachment error: "${src}" is a widget, which is shown rather than handed over — ` +
               'write it as a Markdown image, e.g. ![Sound palette](widget:/tmp/widget.html)',
+          };
+        }
+        // A live demo is the same: shown, not handed over.
+        if (DEMO_REF_RE.test(src)) {
+          throw {
+            code: -32602,
+            message:
+              `attachment error: "${src}" is a live demo, which is shown rather than handed ` +
+              'over — write it as a Markdown image, e.g. ![The new inbox](demo:/tmp/demo.tar.gz)',
           };
         }
         if (DRAWING_SRC_RE.test(src)) checkContainerDrawingFile(src);
@@ -614,12 +799,6 @@ function writeSignal(type, payload) {
   });
   fs.appendFileSync(SIGNAL_FILE, line + '\n');
 }
-
-// Live-preview port range (design/live-preview.md). Kept in sync with
-// config.ts's previewPortMin/Max; the container publishes exactly this range to
-// the host, so a serve_preview on a port outside it would never be reachable.
-const PREVIEW_PORT_MIN = 30000;
-const PREVIEW_PORT_MAX = 30010;
 
 // --- request lookup (mcp-contract.md §4.7) ----------------------------------
 // The other requests filed against this project, as a snapshot the orchestrator
@@ -785,8 +964,8 @@ const TOOLS = [
       'Hand off the branch for review. Put your sign-off message to the human in the `reply` ' +
       'field here, along with whatever review artifact lets them judge the change in place ' +
       '(the `reply` field description carries the full menu and mechanics); a change whose ' +
-      'interactivity is the whole point wants a live demo advertised beforehand with ' +
-      'serve_preview. A long write-up that would bloat the reply belongs in a Markdown file in ' +
+      'interactivity is the whole point wants a live demo attached as a tar archive with the ' +
+      '`demo:` scheme. A long write-up that would bloat the reply belongs in a Markdown file in ' +
       'the repo instead: commit it on the branch, link it (`[Design notes](design/notes.md)`), and ' +
       'the human opens it rendered in a side sheet. Terminal: this ends your turn — stop ' +
       'immediately after it returns, and do not call it (or any other tool) again.',
@@ -837,54 +1016,6 @@ const TOOLS = [
           description:
             'Short conversational Markdown answer addressed to the human — a few sentences, a ' +
             'short code block only if it genuinely helps. ' + ATTACH_LIKE_REPLY,
-        },
-      },
-    },
-  },
-  {
-    name: 'serve_preview',
-    description:
-      'Advertise a runnable live preview of your work that the human can launch and interact ' +
-      'with from the review (rendered as a click-to-open iframe next to your submission). ' +
-      'Non-terminal — call it (once per variant, several are fine, e.g. light/dark) before ' +
-      'submit_for_review, then keep working. The container is frozen while the human reviews, ' +
-      'so DON\'T rely on a server you started staying up: give a `command` that (re)starts it ' +
-      'from scratch, and it MUST bind 0.0.0.0 (not localhost/127.0.0.1) on a `port` in ' +
-      `${PREVIEW_PORT_MIN}-${PREVIEW_PORT_MAX} — only that range is published to the host, and a ` +
-      'localhost bind is unreachable through the published port. HOST=0.0.0.0 and PORT=<port> ' +
-      'are set in the command\'s env for frameworks that read them. Include a `poster` ' +
-      'screenshot so the human sees the result even before launching (and after adopt, when the ' +
-      'container is gone).',
-    inputSchema: {
-      type: 'object',
-      required: ['label', 'command', 'port'],
-      properties: {
-        label: {
-          type: 'string',
-          description: 'Short variant name shown on the card (e.g. "Dashboard", "Dark mode").',
-        },
-        command: {
-          type: 'string',
-          description:
-            'Shell command run in /workspace/repo that starts the server in the foreground, ' +
-            'binding 0.0.0.0:<port> (e.g. `bun run preview --host 0.0.0.0 --port 30000`). It is ' +
-            're-run each time the human launches the preview, so it must be repeatable.',
-        },
-        port: {
-          type: 'number',
-          description: `Container port the server listens on. Must be ${PREVIEW_PORT_MIN}-${PREVIEW_PORT_MAX}.`,
-        },
-        path: {
-          type: 'string',
-          description: 'Initial path the preview opens at (default "/"), e.g. "/dashboard".',
-        },
-        poster: {
-          type: 'string',
-          description:
-            'Optional screenshot shown until launched. An absolute path to an image file in your ' +
-            'container — png/jpg/gif/webp/svg — (e.g. `/workspace/repo/.agent/poster.png` or ' +
-            '`/tmp/poster.png`); the ' +
-            'orchestrator copies it out as an attachment. Just the path — not Markdown image syntax.',
         },
       },
     },
@@ -1086,28 +1217,6 @@ function validateRequiredArgs(name, args) {
   }
 }
 
-function validateServePreview(args) {
-  const port = args && args.port;
-  if (!Number.isInteger(port) || port < PREVIEW_PORT_MIN || port > PREVIEW_PORT_MAX) {
-    throw {
-      code: -32602,
-      message:
-        `serve_preview: port must be an integer in ${PREVIEW_PORT_MIN}-${PREVIEW_PORT_MAX} ` +
-        `(only that range is published to the host); got ${JSON.stringify(port)}`,
-    };
-  }
-  if (!args.command || typeof args.command !== 'string' || !args.command.trim()) {
-    throw { code: -32602, message: 'serve_preview: `command` is required and must be a non-empty string' };
-  }
-  // The poster is a bare image src (not Markdown), so validateImages doesn't see
-  // it — check it here the same way: a real container file, no legacy scheme.
-  if (typeof args.poster === 'string' && args.poster.trim() && !PASSTHROUGH_SRC_RE.test(args.poster.trim())) {
-    const poster = args.poster.trim();
-    rejectReservedImageSrc(poster);
-    checkContainerImageFile(poster);
-  }
-}
-
 // The anchor of an agent note has to be expressed the way the review's own
 // anchors are (repo-relative path, line only where there's a file to hold it),
 // or the note lands somewhere the review can't show it. Refused up front so the
@@ -1149,7 +1258,6 @@ function callTool(name, args) {
   }
   checkToolAllowedInTurn(name);
   validateRequiredArgs(name, args);
-  if (name === 'serve_preview') validateServePreview(args);
   if (name === 'add_comment') validateAddComment(args);
   validateImages(args);
   // A lookup transitions nothing, so its signal is purely the audit line every

@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 
 import { BuildLogFeed } from './build-log.ts';
+import { DEMO_CONTAINERFILE, readDemoArchive } from './demo-archive.ts';
 import { materializeRevision, resolveProjectConfigDir, resolveProjectConfigFile } from './git.ts';
 import { run, rm } from './podman.ts';
 import { errorMessage } from './errors.ts';
@@ -12,7 +13,10 @@ import type { ChildProcess } from 'node:child_process';
 // Live Revisions (design/live-revision-spike.md): a whole revision — a request's
 // head commit, a revision of the project's codebase, a pull request's head —
 // built into one image and served on one port, so a human can *use* the change
-// instead of reading it.
+// instead of reading it. The same engine serves a **live demo**, which is an
+// archive an agent attached to a message rather than a revision of the repo
+// (design/live-preview.md); see LiveRevisionManager's own comment for what the
+// two share and where they part.
 //
 // The contract a project writes is two things and no more:
 //
@@ -69,7 +73,10 @@ const RUN_LOG_SEPARATOR = '──────── container output ───�
 //
 // `ARG` before `FROM` is legal and common (`ARG NODE=22` / `FROM node:$NODE`), so
 // it is allowed ahead of it rather than counted as the first instruction.
-export function validateLiveRevisionContainerfile(content: string) {
+export function validateLiveRevisionContainerfile(
+  content: string,
+  label: string = LIVE_REVISION_CONTAINERFILE,
+) {
   const lines = String(content ?? '').split('\n');
   let continued = false; // previous line ended with a line-continuation backslash
   for (const raw of lines) {
@@ -83,7 +90,7 @@ export function validateLiveRevisionContainerfile(content: string) {
     if (instruction === 'FROM') return;
     if (instruction !== 'ARG') {
       throw new Error(
-        `live-revision/Containerfile: the first instruction must be FROM, not "${instruction}" — ` +
+        `${label}: the first instruction must be FROM, not "${instruction}" — ` +
         `this is a standalone Containerfile (its own base image and its own CMD), not the ` +
         `extension that .greenhouse/Containerfile is`,
       );
@@ -91,8 +98,8 @@ export function validateLiveRevisionContainerfile(content: string) {
     continued = line.endsWith('\\');
   }
   throw new Error(
-    'live-revision/Containerfile: no FROM — a Live Revision image declares its own base image ' +
-    'and a CMD that serves $LIVE_REVISION_PORT',
+    `${label}: no FROM — a standalone Containerfile declares its own base image and a CMD that ` +
+    'serves the port it is handed',
   );
 }
 
@@ -188,16 +195,29 @@ function tagFor(key: string) {
   return crypto.createHash('sha256').update(key).digest('hex').slice(0, 12);
 }
 
-// Owns every Live Revision that has been launched this session: their containers,
-// their images, and the two countdowns that reclaim each after the human closes it.
+// Owns every container launched *for a human to click through* this session:
+// their images, and the two countdowns that reclaim each after the human closes
+// one.
 //
-// A Live Revision holds nothing worth protecting between launches (no warm claude
-// session, no clone — it is reconstructible from its image in seconds), so where a
-// live demo *pauses* its container this one stops and removes it, and where a
-// derived project image is kept forever this one is collected on a timer (§4.2,
-// §3.3).
-// What one live revision is doing right now. `phase` is 'idle' until something
-// asks for it; the url and the error are what the frame and the banner read.
+// **Two kinds share it**, because they are the same machine with different build
+// inputs: a **Live Revision** (a whole revision, staged from the tree) and a
+// **live demo** (an archive the agent attached, design/live-preview.md). Build,
+// publish one port, health-check, stream the log, reclaim on a timer, serialize
+// per key: all of that is identical, and the only three places the kinds differ
+// are marked with `src.archive` below (which image name, which build step, which
+// environment variable carries the port). Keeping them together is what stops a
+// demo needing a second copy of the reclamation timers, the port pool and the
+// modal.
+//
+// Neither kind holds anything worth protecting between launches (no warm claude
+// session, no clone, both being reconstructible from an image in seconds), which
+// is why this stops and removes its containers rather than pausing them the way a
+// task's container is paused, and why the image is collected on a timer where a
+// derived project image is kept forever (§4.2, §3.3).
+
+// What one launched container is doing right now. `phase` is 'idle' until
+// something asks for it; the url and the error are what the frame and the banner
+// read.
 export type LiveRevisionStatus = {
   phase: string;
   url?: string | null;
@@ -205,23 +225,28 @@ export type LiveRevisionStatus = {
   log: string;
 };
 
-// The revision a launch is of, resolved by the Orchestrator before it gets here
-// (LIVE_REVISION_SOURCE_KINDS): which commit of which repository, where the
-// project's local overlay is, and the one host port it may publish on.
+// What a launch is of, resolved by the Orchestrator before it gets here
+// (LIVE_REVISION_SOURCE_KINDS): either a revision (which commit of which
+// repository, plus where the project's local overlay is) or a live demo's
+// `archive`, and the one host port it may publish on.
 export type LiveRevisionSource = {
   key: string;
   label?: string;
-  projectId: string;
-  // Absent when there is nothing to launch yet — the button stays visible and
+  projectId?: string;
+  // Absent when there is nothing to launch yet: the button stays visible and
   // disabled, and `reason` is what its tooltip says.
   repoDir?: string;
   sha?: string;
   reason?: string;
-  overlayDir: string | null;
+  overlayDir?: string | null;
   hostPort: number;
+  // A live demo instead of a revision: the archive in the attachments store that
+  // *is* the build context, and the path its frame opens at.
+  archive?: string;
+  path?: string | null;
 };
 
-// One revision's state while it is being built, served, or torn down.
+// One launch's state while it is being built, served, or torn down.
 type LiveState = {
   phase?: string;
   url?: string | null;
@@ -328,11 +353,17 @@ export class LiveRevisionManager {
   }
 
   async _launch(src: LiveRevisionSource): Promise<LaunchedRevision> {
-    if (!src.repoDir || !src.sha) throw new Error(src.reason || 'nothing to launch at this revision');
     this._cancelReclaim(src.key);
-    const image = `greenhouse-live-revision:${tagFor(`${src.projectId} ${src.sha}`)}`;
-    const container = `greenhouse-lr-${tagFor(src.key)}`;
-    const url = `http://127.0.0.1:${src.hostPort}/`;
+    // A demo (src.archive) is named after the archive, which is an immutable file
+    // in the store, so its image is a cache hit for as long as the message that
+    // carries it exists. A revision is named after (project, revision), which
+    // moves when the agent commits again — that is what the `prev.image` check
+    // below is guarding.
+    const image = src.archive
+      ? `greenhouse-demo:${tagFor(src.archive)}`
+      : `greenhouse-live-revision:${tagFor(`${src.projectId} ${src.sha}`)}`;
+    const container = `greenhouse-${src.archive ? 'demo' : 'lr'}-${tagFor(src.key)}`;
+    const url = `http://127.0.0.1:${src.hostPort}${src.path || '/'}`;
 
     // Already serving from an earlier launch (the human reopened it inside the
     // idle window): nothing to build, nothing to start. `prev.image === image` is
@@ -356,34 +387,14 @@ export class LiveRevisionManager {
     this.logs.reset(src.key);
     this._set(src.key, { phase: 'building', url: null, error: null, image, container });
     const onLine = (line: string) => this.logs.append(src.key, line);
-    const buildDir = fs.mkdtempSync(path.join(os.tmpdir(), 'greenhouse-live-revision-'));
     try {
-      const contextDir = path.join(buildDir, 'context');
-      fs.mkdirSync(contextDir);
-      const { containerfile } = stageLiveRevisionContext(contextDir, {
-        repoDir: src.repoDir,
-        sha: src.sha,
-        overlayDir: src.overlayDir,
-      });
-      if (!fs.existsSync(containerfile)) {
-        throw new Error(`no ${LIVE_REVISION_CONTAINERFILE} at ${src.sha.slice(0, 8)}`);
-      }
-      validateLiveRevisionContainerfile(fs.readFileSync(containerfile, 'utf8'));
-      // --format docker: an OCI-format build rejects instructions a project's own
-      // image legitimately uses (SHELL, HEALTHCHECK, ONBOARD), and this file is
-      // the project's whole image rather than an extension of ours. Every build
-      // runs and podman's layer cache decides what it costs, same as ensureImage
-      // and ensureProjectImage — an unchanged revision is the measured 0.74s.
-      const { code, err } = await run(
-        ['build', '--format', 'docker', '-t', image, '-f', containerfile, contextDir],
-        { onLine, onErrLine: onLine },
-      );
+      const { code, err } = src.archive
+        ? await this._buildArchive(src, image, onLine)
+        : await this._buildRevision(src, image, onLine);
       if (code !== 0) throw new Error(`podman build failed: ${err || 'see the build log'}`);
     } catch (e) {
       this._set(src.key, { phase: 'error', error: errorMessage(e) });
       throw e;
-    } finally {
-      fs.rmSync(buildDir, { recursive: true, force: true });
     }
 
     this._set(src.key, { phase: 'starting' });
@@ -404,7 +415,7 @@ export class LiveRevisionManager {
         // unprivileged: `nvidia.com/gpu=all` or `/dev/dri`, the same devices the
         // agent that wrote the revision worked with.
         ...this.gpuDevices().flatMap((d) => ['--device', d]),
-        '-e', `LIVE_REVISION_PORT=${CONTAINER_PORT}`,
+        '-e', `${src.archive ? 'DEMO_PORT' : 'LIVE_REVISION_PORT'}=${CONTAINER_PORT}`,
         // Host loopback, exactly as a live demo publishes: reachable from the
         // app's frame and the human's browser, and from nowhere else.
         '-p', `127.0.0.1:${src.hostPort}:${CONTAINER_PORT}`,
@@ -425,8 +436,9 @@ export class LiveRevisionManager {
         const logs = await run(['logs', '--tail', '20', container]);
         throw new Error(
           `nothing answered on port ${CONTAINER_PORT} — the image's CMD has to serve ` +
-          `$LIVE_REVISION_PORT bound to 0.0.0.0 (a localhost bind is unreachable through the ` +
-          `publish).${logs.out || logs.err ? `\n\n${(logs.err || logs.out).slice(-2000)}` : ''}`,
+          `$${src.archive ? 'DEMO_PORT' : 'LIVE_REVISION_PORT'} bound to 0.0.0.0 (a localhost ` +
+          `bind is unreachable through the publish).` +
+          `${logs.out || logs.err ? `\n\n${(logs.err || logs.out).slice(-2000)}` : ''}`,
         );
       }
     } catch (e) {
@@ -441,6 +453,69 @@ export class LiveRevisionManager {
 
     this._set(src.key, { phase: 'live', url, error: null });
     return { url, hostPort: src.hostPort, image, container };
+  }
+
+  // A **revision**: stage its whole tree into a temporary context directory and
+  // build the Containerfile the revision committed. The context IS the tree,
+  // which is what makes the image *of* a revision (§3.1).
+  async _buildRevision(src: LiveRevisionSource, image: string, onLine: (line: string) => void) {
+    // The revision fields are only ever read here, so this is where their absence
+    // is a launch failure rather than a type. A demo takes the other arm and has
+    // none of them.
+    const { repoDir, sha, overlayDir = null } = src;
+    if (!repoDir || !sha) throw new Error(src.reason || 'nothing to launch at this revision');
+    const buildDir = fs.mkdtempSync(path.join(os.tmpdir(), 'greenhouse-live-revision-'));
+    try {
+      const contextDir = path.join(buildDir, 'context');
+      fs.mkdirSync(contextDir);
+      const { containerfile } = stageLiveRevisionContext(contextDir, { repoDir, sha, overlayDir });
+      if (!fs.existsSync(containerfile)) {
+        throw new Error(`no ${LIVE_REVISION_CONTAINERFILE} at ${sha.slice(0, 8)}`);
+      }
+      validateLiveRevisionContainerfile(fs.readFileSync(containerfile, 'utf8'));
+      // --format docker: an OCI-format build rejects instructions a project's own
+      // image legitimately uses (SHELL, HEALTHCHECK, ONBOARD), and this file is
+      // the project's whole image rather than an extension of ours. Every build
+      // runs and podman's layer cache decides what it costs, same as ensureImage
+      // and ensureProjectImage — an unchanged revision is the measured 0.74s.
+      return await run(
+        ['build', '--format', 'docker', '-t', image, '-f', containerfile, contextDir],
+        { onLine, onErrLine: onLine },
+      );
+    } finally {
+      fs.rmSync(buildDir, { recursive: true, force: true });
+    }
+  }
+
+  // A **live demo**: the archive the agent attached IS the build context, so
+  // there is nothing to stage. `podman build … -` reads a tarball on stdin as the
+  // context and sniffs its compression, so the stored bytes go straight through
+  // and nothing is ever extracted host-side — which is also why an archive entry
+  // named `../../etc/x` has nowhere to land (demo-archive.ts says more).
+  //
+  // The Containerfile is still read out first, for one reason: the builder's own
+  // complaint about a context with no Containerfile in it does not mention the
+  // archive, and "your demo archive needs a Containerfile with a FROM" is the
+  // sentence the human can act on.
+  async _buildArchive(src: LiveRevisionSource, image: string, onLine: (line: string) => void) {
+    // Only reached through the `src.archive` arm of _launch, so this narrows what
+    // the type cannot: the archive is what makes this a demo at all.
+    const { archive } = src;
+    if (!archive) throw new Error('this demo has no archive to build');
+    const files = readDemoArchive(archive);
+    const containerfile = files.get(DEMO_CONTAINERFILE);
+    if (!containerfile) {
+      throw new Error(
+        `the demo archive holds no ${DEMO_CONTAINERFILE} in its root — it has ` +
+          `${[...files.keys()].slice(0, 8).join(', ') || 'nothing'}`,
+      );
+    }
+    validateLiveRevisionContainerfile(containerfile.toString('utf8'), `the demo's ${DEMO_CONTAINERFILE}`);
+    return await run(['build', '--format', 'docker', '-t', image, '-f', DEMO_CONTAINERFILE, '-'], {
+      input: fs.readFileSync(archive),
+      onLine,
+      onErrLine: onLine,
+    });
   }
 
   // The human closed the window. Two countdowns start from that moment, both

@@ -374,8 +374,8 @@ Renderer (React, app/src/renderer)  ──ipcRenderer.invoke──►  Main (Ele
   `answer_side_question`
   — makes the agent stop, and `applySignal`→`endTurnSoon` will control-protocol-
   *interrupt* the turn if it doesn't, keeping the process warm); the orchestrator
-  then frees the concurrency slot. Non-terminal tools (`serve_preview`,
-  `reply_to_comment`, `dispute_comment`) return immediately
+  then frees the concurrency slot. Non-terminal tools (`reply_to_comment`,
+  `dispute_comment`, `add_comment`, `suggest_task`, `find_requests`) return immediately
   within the same turn. A task waiting on a human still holds no concurrency slot
   (its container is frozen) — see [`mcp-contract.md`](./design/mcp-contract.md) §2 and
   `orchestrator/src/prompts.ts` for how each turn's prompt is built per `reason`.

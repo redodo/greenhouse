@@ -628,7 +628,7 @@ Three things follow from the window, and they are the whole of the change:
   those countdowns under the other.
 
 The frame itself is unchanged, and is still `preview-modal.tsx`'s: the modal
-keeps it for an agent's live demo (`PreviewCard`), which is a card in a
+keeps it for an agent's live demo (`DemoCard`), which is a card in a
 conversation rather than a whole revision, and both take it from one
 `PreviewFrame` — including the origin-forgetting §4.1 ends on, which is a
 property of framing a recycled loopback port and not of the modal.

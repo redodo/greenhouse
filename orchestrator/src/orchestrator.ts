@@ -21,7 +21,6 @@ import type {
   GithubPrRow,
   HostPortRow,
   MessageRow,
-  PreviewRow,
   ProjectRow,
   SideMessageRow,
   SideQuestionRow,
@@ -31,8 +30,7 @@ import type {
   TurnRow,
 } from './rows.ts';
 import {
-  run, isRunning, start, stop, rm, rmWorkspace, pause, unpause, isPaused,
-  publishedPort, execDetached, spawnPodman,
+  run, isRunning, stop, rm, rmWorkspace, pause, unpause, isPaused, spawnPodman,
   ensureImage, ensureProjectImage, validateProjectContainerfile, getInstalledClaudeVersion,
 } from './podman.ts';
 import { SignalWatcher } from './signals.ts';
@@ -107,8 +105,8 @@ import { distillCtx, distillEvent, distillLog } from './activity.ts';
 import type { StreamEvent } from './activity.ts';
 import type { SQLInputValue } from 'node:sqlite';
 import {
+  demoPath,
   extractAttachments,
-  extractPoster,
   mountEmbeddedAttachments,
   readActivityImage,
   removeStoredAttachments,
@@ -138,7 +136,7 @@ import {
   LiveRevisionManager,
   resolveLiveRevisionContainerfile,
 } from './live-revision.ts';
-import type { LaunchedRevision, LiveRevisionStatus } from './live-revision.ts';
+import type { LaunchedRevision, LiveRevisionSource, LiveRevisionStatus } from './live-revision.ts';
 import { errorMessage } from './errors.ts';
 
 const sleep = (ms: number) => new Promise<any>((r) => setTimeout(r, ms));
@@ -154,13 +152,6 @@ const now = () => Date.now();
 // something in the container — a checks run, the reviewer's own terminal — is
 // confined to these.
 const LIVE_CONTAINER_LIFECYCLES = ['WORKING', 'AWAITING_REVIEW', 'REBASING'];
-
-// How `podman run -p` says a host port it was asked to publish is taken —
-// rootlessport says "address already in use", pasta and the docker-compatible
-// layer say "port is already allocated". ensureContainer reads this off a
-// failed create to know the reserved block must be reallocated rather than
-// retried.
-const HOST_PORT_IN_USE = /address already in use|port is already allocated/i;
 
 const CHECK_TIMEOUT_MS = 10 * 60 * 1000;
 const CHECK_OUTPUT_MAX = 16 * 1024;
@@ -373,7 +364,6 @@ const ATTACHMENT_FIELDS: Partial<Record<SignalType, string>> = {
   dispute_comment: 'reasoning',
   answer_side_question: 'answer',
   add_comment: 'body',
-  serve_preview: 'poster', // a bare screenshot src (live-preview.md)
 };
 
 // Every column that can name a file in the attachments store, and how to reach
@@ -392,7 +382,6 @@ const ATTACHMENT_REF_COLUMNS = [
   ['side_message', 'body', 'question_id IN (SELECT id FROM side_question WHERE task_id=?)'],
   ['turn', 'prompt', 'task_id=?'],
   ['signal', 'payload', 'task_id=?'],
-  ['preview', 'poster', 'task_id=?'],
   ['task_suggestion', 'request_text', 'task_id=?'],
 ];
 
@@ -612,6 +601,16 @@ export type CodebaseSource = { kind: 'codebase'; projectId: string; revision?: s
 // in editor" is asked about.
 export type CodeSource = ReviewSource | CodebaseSource;
 
+// A live demo an agent attached (design/live-preview.md), named by the stored URL
+// the message carries. It is the one thing the launcher can be *of* that is not a
+// revision of the repo, so it is here rather than in CodeSource: there is no tree
+// behind it to peek at or open in an editor.
+export type DemoSource = { kind: 'demo'; url: string; label?: string };
+
+// What the launcher can be pointed at: a revision of the repo, or an attached
+// demo. Mirrored in the preload as `LiveRevisionSource`.
+export type LaunchSource = CodeSource | DemoSource;
+
 const REVIEW_SOURCE_KINDS = {
   task(orch: Orchestrator, s: ReviewSource & { kind: 'task' }) {
     const task = orch.getTask(s.taskId);
@@ -689,13 +688,25 @@ const SOURCE_TREE_DIRS = {
 // but a wider union: a Live Revision is offered on the Codebase tab too, which is
 // a tree rather than a review.
 //
-// Each entry answers with a `sha` and the repository holding it, which is all the
-// launcher needs: the build context is that revision's whole tree
+// Each revision entry answers with a `sha` and the repository holding it, which is
+// all the launcher needs: the build context is that revision's whole tree
 // (live-revision.ts's stageLiveRevisionContext) and the Containerfile is read at
 // that same revision. An entry returns `{ reason }` instead when there is nothing
 // to launch yet — the button stays visible and disabled, saying that (§5.1).
+//
+// The `demo` kind is the one that is not of a revision at all: a live demo is an
+// archive the agent attached to a message (design/live-preview.md), so it answers
+// with `archive` — a file in the attachments store — and no repository. That is
+// the whole of what makes it launchable after the request has been integrated,
+// since nothing it names can be destroyed by integrating.
+// What one entry answers with: the launch's key and label, plus *either* a
+// revision (repoDir + sha) or an archive, or a `reason` if there is nothing to
+// launch. Named so all four entries share one shape rather than inferring a union
+// nothing downstream can narrow.
+type ResolvedLaunchSource = Omit<LiveRevisionSource, 'hostPort' | 'overlayDir'>;
+
 const LIVE_REVISION_SOURCE_KINDS = {
-  task(orch: Orchestrator, s: ReviewSource & { kind: 'task' }) {
+  task(orch: Orchestrator, s: ReviewSource & { kind: 'task' }): ResolvedLaunchSource {
     const task = orch.getTask(s.taskId);
     if (!task) throw new Error('no such task');
     const sha = task.adopted_sha || task.head_commit;
@@ -710,7 +721,7 @@ const LIVE_REVISION_SOURCE_KINDS = {
         : orch.hostRepoDir(task);
     return { key: `task:${task.id}`, label: task.title || task.id, projectId: task.project_id, repoDir, sha };
   },
-  codebase(orch: Orchestrator, s: CodebaseSource) {
+  codebase(orch: Orchestrator, s: CodebaseSource): ResolvedLaunchSource {
     const project = orch.getProject(s.projectId);
     if (!project) throw new Error('no such project');
     const key = `codebase:${project.id}`;
@@ -723,7 +734,7 @@ const LIVE_REVISION_SOURCE_KINDS = {
     if (!sha) return { key, projectId: project.id, reason: `no such revision: ${s.revision}` };
     return { key: `${key}:${sha}`, label: s.revision, projectId: project.id, repoDir, sha };
   },
-  pr(orch: Orchestrator, s: ReviewSource & { kind: 'pr' }) {
+  pr(orch: Orchestrator, s: ReviewSource & { kind: 'pr' }): ResolvedLaunchSource {
     const project = orch.getProject(s.projectId);
     if (!project) throw new Error('no such project');
     const number = Number(s.number);
@@ -742,7 +753,37 @@ const LIVE_REVISION_SOURCE_KINDS = {
     // opened the pull request rather than on containment (§7, decision 6).
     return { key: `${key}:${sha}`, label: `#${number}`, projectId: project.id, repoDir, sha };
   },
+  // A live demo the agent attached, named by the stored URL the message carries
+  // (`attachment://demo/<uuid>.tgz?poster=…&path=…`). The archive is immutable
+  // and so is the URL, which is why the key can be the uuid: relaunching the same
+  // demo is a cache hit, and two demos are never one image.
+  demo(orch: Orchestrator, s: DemoSource): ResolvedLaunchSource {
+    const ref = parseStoredDemoUrl(s.url);
+    if (!ref) return { key: `demo:${String(s.url ?? '').slice(0, 80)}`, reason: 'not a demo attachment' };
+    const archive = path.join(orch.config.attachmentsDir, ref.name);
+    const key = `demo:${ref.name}`;
+    if (!fs.existsSync(archive)) return { key, reason: 'this demo is no longer in the attachments store' };
+    return { key, label: s.label || 'Live demo', archive, path: ref.path };
+  },
 };
+
+// `attachment://demo/<uuid>.tgz[?path=/x]` → the store name and the path the
+// frame should open at. The name is checked rather than trusted, exactly as
+// main's attachmentFile checks one before serving it: hex-and-dashes plus one
+// extension, so it can name a file in the store and nothing else.
+const STORED_DEMO_RE = /^attachment:\/\/demo\/([a-f0-9-]{8,}\.[a-z0-9]+)$/i;
+
+export function parseStoredDemoUrl(url: unknown): { name: string; path: string | null } | null {
+  let u: URL;
+  try {
+    u = new URL(String(url ?? '').trim());
+  } catch {
+    return null;
+  }
+  const m = STORED_DEMO_RE.exec(`${u.protocol}//${u.host}${u.pathname}`);
+  if (!m) return null;
+  return { name: m[1].toLowerCase(), path: demoPath(u.searchParams.get('path')) };
+}
 
 // Lifecycle a turn moves the task into when it starts. A `side_question` turn
 // is deliberately absent: it's a side channel that answers a reviewer's
@@ -796,7 +837,6 @@ export class Orchestrator extends EventEmitter {
   declare liveSessions: Map<string, ClaudeSession>;
   declare deleting: Set<string>;
   declare searchAborters: Map<string, AbortController>;
-  declare previewIdleTimers: Map<string, NodeJS.Timeout>;
   declare containerIdleTimers: Map<string, NodeJS.Timeout>;
   declare usageEmits: Map<string, any>;
   declare imageBuildLogs: BuildLogFeed;
@@ -830,7 +870,6 @@ export class Orchestrator extends EventEmitter {
     // an instance field (not a constant) so tests can shrink it.
     this.cloneReadyTimeoutMs = 15 * 60_000;
     this.db = openDb(this.config.dbPath, {
-      hostPortBlockSize: this.config.previewPortMax - this.config.previewPortMin + 1,
       attachmentsDir: this.config.attachmentsDir,
     });
     this.accounts = [];
@@ -859,8 +898,6 @@ export class Orchestrator extends EventEmitter {
     // running for the last one — see searchTree.
     this.searchAborters = new Map();
     // taskId -> pending auto-stop timer for a launched-but-unattended live
-    // preview (design/live-preview.md). See schedulePreviewIdleStop.
-    this.previewIdleTimers = new Map();
     // taskId -> pending idle-stop timer for a container frozen between turns.
     // See scheduleContainerIdleStop: the freeze keeps a whole container
     // resident, so it needs a bound.
@@ -1065,8 +1102,6 @@ export class Orchestrator extends EventEmitter {
     if (this.wakeTimer) clearInterval(this.wakeTimer);
     if (this.usageTimer) clearInterval(this.usageTimer);
     if (this.claudeUpdateTimer) clearInterval(this.claudeUpdateTimer);
-    for (const timer of this.previewIdleTimers.values()) clearTimeout(timer);
-    this.previewIdleTimers.clear();
     for (const timer of this.containerIdleTimers.values()) clearTimeout(timer);
     this.containerIdleTimers.clear();
     for (const st of this.usageEmits.values()) if (st.timer) clearTimeout(st.timer);
@@ -1349,7 +1384,7 @@ export class Orchestrator extends EventEmitter {
   // repo nobody has onboarded still get a language server, a derived image or
   // checks. See project-config.ts for the rules, and note that unlike memory/
   // this directory is NEVER mounted into a container.
-  projectConfigOverlayDir(projectId: string) {
+  projectConfigOverlayDir(projectId: string | null | undefined) {
     return projectId ? projectConfigDir(this.config.projectsDir, projectId) : null;
   }
 
@@ -2270,8 +2305,8 @@ export class Orchestrator extends EventEmitter {
     return this.gpuDevices().flatMap((d: string) => ['--device', d]);
   }
 
-  // Same override pattern as maxConcurrent(), for the idle-timeout before an
-  // unattended live preview is auto-stopped.
+  // Same override pattern as maxConcurrent(), for the idle-timeout before the
+  // container behind an unattended live demo or Live Revision is stopped.
   previewIdleTimeoutMs() {
     const n = Number(readSettings(this.config.settingsFile).previewIdleTimeoutSec);
     return (Number.isFinite(n) && n > 0 ? n : this.config.previewIdleTimeoutSec) * 1000;
@@ -2705,17 +2740,16 @@ export class Orchestrator extends EventEmitter {
         },
       ];
     }
-    // Live-preview variants ride alongside the conversation so the renderer can
-    // attach each to the submission (turn_id) it was
-    // advertised under. Same for general (non-comment-anchored) task
-    // suggestions — the renderer attaches those by turn_id too; comment-anchored
+    // General (non-comment-anchored) task suggestions ride alongside the
+    // conversation so the renderer can attach each to the submission (turn_id) it
+    // was made under; comment-anchored
     // ones render inline in their thread instead (see getReview) but are still
     // included here so nothing needs a second fetch to resolve one either way.
-    // A widget demo needs neither: it is a reference in a message's own body
-    // (design/widget-attachment-spike.md), so it arrives with the message.
+    // A widget or a live demo needs neither: each is a reference in a message's
+    // own body (design/widget-attachment-spike.md, design/live-preview.md), so it
+    // arrives with the message it was written in.
     return {
       messages,
-      previews: this.listPreviews(taskId),
       suggestions: this.listTaskSuggestions(taskId),
     };
   }
@@ -3413,7 +3447,7 @@ export class Orchestrator extends EventEmitter {
         // same comment_id more than once across review rounds (e.g. to refine
         // an earlier suggestion), and every one of them deserves its own
         // button/link — same "call it more than once, they all render" model
-        // as serve_preview's variants.
+        // an attached live demo has.
         suggestions: suggestions.filter((s) => s.comment_id === t.id),
       }));
     return {
@@ -5577,23 +5611,6 @@ export class Orchestrator extends EventEmitter {
     return t;
   }
 
-  // Reserve (once) a unique, contiguous block of host ports for this task's
-  // preview range and persist it, so the block is stable across freeze/thaw and
-  // process restarts and never overlaps another live task's block. Returns the
-  // block's base host port; the container port previewPortMin+i maps to host
-  // base+i. Idempotent: a task that already has a base keeps it (so a recreated
-  // container re-binds the exact same host ports) — unless the preview range
-  // has since been widened past the held block, in which case reserveHostPorts
-  // trades it for a wide-enough one and the base recorded here moves with it.
-  // A block is released back to the pool by destroyTask (host_port_base → null)
-  // when the container is gone.
-  async allocateHostPortBase(task: TaskRow) {
-    const range = this.config.previewPortMax - this.config.previewPortMin + 1;
-    const base = await this.reserveHostPorts('task', task.id, range);
-    if (task.host_port_base !== base) this.updateTask(task.id, { host_port_base: base });
-    return base;
-  }
-
   // Can this loopback port be bound right now? The pool below only bars our
   // own allocators from each other — the host is free to have handed any port
   // in the range to something else entirely (a dev server, a second Greenhouse
@@ -5613,18 +5630,18 @@ export class Orchestrator extends EventEmitter {
 
   // The host-port pool itself, one row per reservation (db.ts's `host_port`).
   // Everything that publishes a container port to the host allocates from here —
-  // a task's preview block and a Live Revision's single port — because they share
-  // one range and neither can see the other's bookkeeping otherwise: a Live
-  // Revision belongs to a project and a revision rather than to a task, so the
-  // per-task scan this replaced was blind to it, and a fixed range of its own
-  // would eventually be reached by the tasks marching up (spike §4.1).
+  // one port per launched Live Revision or live demo — so that two of them can
+  // never land on each other. It stayed a pool rather than becoming a counter
+  // when task containers stopped publishing a block of their own: a reservation
+  // is keyed by the thing that holds it rather than by a task, which is what lets
+  // a demo (keyed by its archive) and a revision (keyed by project and commit)
+  // share one range without either being able to see the other (spike §4.1).
   //
   // Idempotent per owner: an owner that already holds a wide-enough block keeps
   // it, so a recreated container re-binds the exact same host ports. A held
-  // block narrower than what is now asked for (the preview range was widened in
-  // config after it was reserved) is released and reallocated instead —
-  // publishing `count` ports from its base would spill into the neighbouring
-  // block.
+  // block narrower than what the owner now asks for is released and reallocated
+  // instead, because publishing `count` ports from its base would spill into the
+  // neighbouring block.
   async reserveHostPorts(ownerKind: PortOwnerKind, ownerKey: string, count: number) {
     for (;;) {
       const held = this.db
@@ -5717,10 +5734,10 @@ export class Orchestrator extends EventEmitter {
       // Tear the existing (unstartable) container down so the create branch
       // below rebuilds it fresh under the SAME name and /workspace bind mount:
       // the clone + Claude session live on that mount, not in the container, so
-      // nothing the agent produced is lost — only new host-port bindings are
-      // acquired (the reconstruct-from-the-mount property reconcile() relies
-      // on). Used to recover a frozen container that can no longer thaw because
-      // a task created after it was frozen grabbed one of its published ports.
+      // nothing the agent produced is lost (the reconstruct-from-the-mount
+      // property reconcile() relies on). Used to recover a frozen container that
+      // can no longer thaw — podman can leave one that was paused when the
+      // machine went down marked "paused" with a dead freezer cgroup.
       await rm(name).catch(() => {});
     }
     if (task.container && !recreate) {
@@ -5906,24 +5923,6 @@ export class Orchestrator extends EventEmitter {
       // adds for an agent is the CDI case: `nvidia.com/gpu=all` mounts the driver
       // libraries alongside the nodes, which is what a CUDA program needs.
       const gpuDevices = this.gpuDeviceArgs();
-      // Publish the live-preview port range (design/live-preview.md) to host
-      // loopback. Ports can only be mapped at `run` time — a frozen container
-      // can't gain them on thaw — so we always reserve the range even if this
-      // task never serves a demo. Each container port is bound to a fixed,
-      // per-task-unique host port (allocateHostPortBase), NOT an ephemeral one:
-      // ephemeral host ports aren't held while a container is stopped, so a task
-      // created after this one was frozen could be handed one of its host ports
-      // and then `podman start` couldn't re-bind it on thaw. A persistent,
-      // collision-free block sidesteps that entirely. Bound to 127.0.0.1: the
-      // demo is reachable from the app iframe / a local browser, never off-host.
-      let portBase = await this.allocateHostPortBase(task);
-      const previewPorts = (base: number) => {
-        const args = [];
-        for (let p = this.config.previewPortMin; p <= this.config.previewPortMax; p++) {
-          args.push('-p', `127.0.0.1:${base + (p - this.config.previewPortMin)}:${p}`);
-        }
-        return args;
-      };
       // Bind-mount the MCP-server source (server.js + mcp.json) read-only into the
       // container at /opt/greenhouse-agent, rather than baking it into the image —
       // an edited MCP contract reaches the next container with no image rebuild
@@ -5955,7 +5954,7 @@ export class Orchestrator extends EventEmitter {
       // child and `podman stop`'s SIGTERM still reaches it through catatonit.
       // Costs no memory and fixes no memory — a zombie is a PID and a task_struct,
       // so this is a correctness/PID-exhaustion fix, not a footprint one.
-      const createContainer = (base: number) => run([
+      const { code, err } = await run([
         'run', '-d', '--name', name, '--init', ...isolation, ...shm, ...cpuLimit, ...gpuDevices,
         '--env-file', envFile,
         '-e', `TASK_ID=${task.id}`, '-e', `BASE_BRANCH=${task.base_branch}`,
@@ -5964,7 +5963,6 @@ export class Orchestrator extends EventEmitter {
         '-e', `GIT_AUTHOR_NAME=${gitName}`, '-e', `GIT_AUTHOR_EMAIL=${gitEmail}`,
         '-e', `GIT_COMMITTER_NAME=${gitName}`, '-e', `GIT_COMMITTER_EMAIL=${gitEmail}`,
         ...memoryEnv,
-        ...previewPorts(base),
         '-v', `${task.workspace_dir}:/workspace:rw`,
         '-v', `${task.host_gitdir}:/origin.git:ro`,
         '-v', `${mcpSrc}:/opt/greenhouse-agent:ro`,
@@ -5972,21 +5970,6 @@ export class Orchestrator extends EventEmitter {
         ...memoryMounts,
         image,
       ]);
-      let { code, err } = await createContainer(portBase);
-      if (code !== 0 && HOST_PORT_IN_USE.test(err)) {
-        // The reserved block only bars our own allocators: while no container
-        // held it (the task's was stopped, or this is its first create against
-        // a stale reservation), the host was free to give one of its ports to
-        // an unrelated process. Keeping the reservation would fail every
-        // recreate the same way — trade it for a freshly probed block and try
-        // once more. The failed `run` can leave a created-but-unstarted
-        // container claiming the name, so clear that first.
-        await rm(name).catch(() => {});
-        this.releaseHostPorts('task', task.id);
-        this.updateTask(task.id, { host_port_base: null });
-        portBase = await this.allocateHostPortBase(this.requireTask(task.id));
-        ({ code, err } = await createContainer(portBase));
-      }
       if (code !== 0) throw new Error(`podman run failed: ${err}`);
       this.updateTask(task.id, { container: name });
     }
@@ -6084,9 +6067,7 @@ export class Orchestrator extends EventEmitter {
             };
           })(),
         };
-        payload[attachmentField] = signal.type === 'serve_preview'
-          ? extractPoster(payload[attachmentField], ctx)
-          : extractAttachments(payload[attachmentField], ctx);
+        payload[attachmentField] = extractAttachments(payload[attachmentField], ctx);
       }
     }
     this.insertSignal(taskId, signal);
@@ -6221,12 +6202,6 @@ export class Orchestrator extends EventEmitter {
         // work on the branch. The answer lands in that question's chat.
         this.recordSideAnswer(taskId, payload.question_id, payload.answer);
         break;
-      case 'serve_preview':
-        // Non-terminal: register a runnable demo variant, rendered under the
-        // submission it precedes (turn_id). The container is frozen for review,
-        // so nothing is served yet — launchPreview re-runs `command` on demand.
-        this.insertPreview(taskId, payload);
-        break;
       case 'suggest_task':
         // Non-terminal: record a proposed follow-up request. Creates nothing —
         // the human turns it into a real task via createTaskFromSuggestion,
@@ -6282,15 +6257,15 @@ export class Orchestrator extends EventEmitter {
     this.emit('thread:updated', { taskId, threadId: th.id, action });
   }
 
-  // Poll a host TCP port until the preview's server is actually answering
+  // Poll a host TCP port until the container's server is actually answering
   // through the publish, or we give up. A bare connect is NOT enough: rootless
   // podman's forwarder (pasta/rootlessport) accepts the host-side handshake
   // unconditionally and only then dials the container — when nothing listens
   // inside, the client sees connect-then-RST, which a connect-only probe reads
-  // as "serving" (that false positive made launchPreview skip starting the
-  // server entirely). Previews are HTTP by contract (the URL is loaded in the
-  // review iframe/browser), so send a minimal request and require at least one
-  // byte back before declaring the port live.
+  // as "serving", so a container that has not started listening yet would be
+  // framed as if it had. What is served here is HTTP by contract (the URL is
+  // loaded in the review iframe or a browser), so send a minimal request and
+  // require at least one byte back before declaring the port live.
   waitForPort(hostPort: number, timeoutMs = 30000) {
     const deadline = now() + timeoutMs;
     const tryOnce = () =>
@@ -6317,212 +6292,6 @@ export class Orchestrator extends EventEmitter {
     })();
   }
 
-  // Emit a step-by-step diagnostic line for the preview-launch path. Goes to the
-  // orchestrator server's stderr (inherited by the app's main process — see
-  // orchestrator-client.ts), so a failed launch can be traced without a
-  // debugger.
-  logPreview(taskId: string, msg: string) {
-    process.stderr.write(`[preview ${taskId}] ${msg}\n`);
-  }
-
-  // Launch (or re-attach to) a live preview the agent advertised: thaw the
-  // frozen container (start only — never resumes the Claude session), re-run
-  // the variant's command to bring its server back up, and return the host URL
-  // the iframe/browser should load once the port answers. Idempotent-ish: if
-  // the port is already live (a prior launch), it skips straight to returning
-  // the URL. See design/live-preview.md.
-  async launchPreview({ taskId, previewId }: { taskId: string; previewId: string }) {
-    let task = this.requireTask(taskId);
-    if (!task) throw new Error('no such task');
-    if (task.adopted_sha || ['ADOPTED', 'MERGED'].includes(task.lifecycle)) {
-      throw new Error('the demo container was removed when this request was adopted/merged');
-    }
-    const preview = this.db.prepare<PreviewRow>(`SELECT * FROM preview WHERE id=? AND task_id=?`).get(previewId, taskId);
-    if (!preview) throw new Error('no such preview');
-    if (!task.container) throw new Error('this request has no container yet');
-
-    const fail = (message: string) => {
-      this.logPreview(taskId, `FAILED: ${message}`);
-      return new Error(message);
-    };
-
-    this.logPreview(
-      taskId,
-      `launch: preview=${previewId} container=${task.container} port=${preview.port} ` +
-      `host_port_base=${task.host_port_base ?? 'null(legacy)'} cmd=${JSON.stringify(preview.command)}`,
-    );
-
-    // Bring the container up with its preview ports bound (mcp-contract.md §2 —
-    // `podman start` un-freezes it and re-runs the entrypoint, which idles since
-    // the clone already exists; it does NOT exec `claude`, so the session stays
-    // parked). Only if it's frozen — a container left running by an earlier
-    // launch is reused as-is so we never interrupt a turn that might be using it.
-    //
-    // "Frozen" is two states, not one, and *paused* has to be tested first: a
-    // paused container is suspended rather than stopped, so it reports
-    // Running=true and `isRunning` alone falls straight through to "already
-    // running" below — leaving the cgroup frozen, so the `podman exec -d` that
-    // starts the demo can't run in it and the launch dies 45s later at the
-    // health check. That is the state a container is normally in when the human
-    // opens the review (runTurn freezes with `pause` while the claude session is
-    // alive), so the first launch of a demo failed unless something had thawed
-    // the container first — an app restart, a checks run, a terminal. Unpause
-    // takes precedence, exactly as it does in ensureContainer, and for the same
-    // reason runTaskChecks unpauses before it execs.
-    if (await isPaused(task.container)) {
-      this.logPreview(taskId, 'container paused — unpausing before the demo command');
-      await unpause(task.container).catch(() => {});
-    } else if (!(await isRunning(task.container))) {
-      if (task.host_port_base == null) {
-        // LEGACY container: created before the fixed-host-port change, so its
-        // preview range was published on EPHEMERAL host ports that podman does
-        // not hold while the container is stopped. Thawing such a container is
-        // unreliable in a way the start-failure safety net below can't catch:
-        // `podman start` may fail to re-bind a stolen port, but it can also
-        // "succeed" (exit 0) while rootlessport silently fails to forward it —
-        // leaving the demo unreachable with no error to trigger a recreate, and
-        // the launch then dies 45s later at the health-check with a misleading
-        // "did the server bind 0.0.0.0?" hint. This is exactly the case that
-        // survived an earlier fix. So don't rely on observing a start
-        // failure: deterministically recreate the container to give it a unique,
-        // persistent host-port block first. Safe — the clone and Claude session
-        // live on the /workspace bind mount, so no submitted work is touched.
-        this.logPreview(taskId, 'legacy container (no persistent host-port block) — recreating to upgrade before launch');
-        try {
-          await this.ensureContainer(task, { recreate: true });
-        } catch (e) {
-          throw fail(
-            `could not upgrade this request's older demo container: ${errorMessage(e)}`,
-          );
-        }
-        task = this.requireTask(taskId);
-        this.logPreview(taskId, `recreated with host_port_base=${task.host_port_base}`);
-      } else {
-        // Post-fix container: thaw with `podman start` — it re-binds the exact
-        // same collision-free ports every time. Keep the retry-once-then-recreate
-        // net for a transient rootlessport race or a container removed out from
-        // under us; recreating assigns a fresh block, again safe via the mount.
-        this.logPreview(taskId, 'container frozen — thawing (podman start)');
-        let { ok, err } = await start(task.container);
-        if (!ok) {
-          this.logPreview(taskId, `start failed (${err || 'no stderr'}) — retrying once after 500ms`);
-          await sleep(500);
-          ({ ok, err } = await start(task.container));
-        }
-        if (!ok) {
-          this.logPreview(taskId, `start failed again (${err || 'no stderr'}) — recreating container`);
-          try {
-            await this.ensureContainer(task, { recreate: true });
-          } catch (e) {
-            throw fail(
-              `could not start the demo container (podman: ${err || 'unknown error'}) ` +
-              `and recreating it failed: ${errorMessage(e)}`,
-            );
-          }
-          task = this.requireTask(taskId);
-          this.logPreview(taskId, 'recreated after failed thaw');
-        } else {
-          this.logPreview(taskId, 'thaw succeeded');
-        }
-      }
-    } else {
-      this.logPreview(taskId, 'container already running — reusing');
-    }
-
-    // Every branch above either found the container running or brought it back,
-    // so the row's column is set by here; ensureContainer must NOT be called —
-    // it would create one, and a demo has nothing to serve from a fresh one.
-    const container = task.container!;
-    const hostPort = await publishedPort(container, preview.port);
-    this.logPreview(taskId, `published host port for container port ${preview.port} = ${hostPort ?? 'none'}`);
-    if (!hostPort) {
-      throw fail(
-        `container port ${preview.port} is not published — this request's container predates ` +
-        `live-preview support (only requests created after this update can serve demos)`,
-      );
-    }
-    const url = `http://127.0.0.1:${hostPort}${preview.path && preview.path.startsWith('/') ? preview.path : '/' + (preview.path || '')}`;
-
-    // Already serving from an earlier launch? Don't spawn a duplicate.
-    if (await this.waitForPort(hostPort, 400)) {
-      this.logPreview(taskId, `already serving on host port ${hostPort} — reusing`);
-      this.previewLaunched(taskId, previewId, url);
-      return { url, hostPort, port: preview.port };
-    }
-
-    // (Re)start the server. Detached so it outlives this exec; HOST/PORT are
-    // provided for frameworks that read them, but the command is expected to
-    // bind 0.0.0.0:<port> itself (a localhost bind is unreachable via publish).
-    this.logPreview(taskId, `starting server on container port ${preview.port} (detached)`);
-    const { code: execCode, err: execErr } = await execDetached(
-      container, preview.command, { HOST: '0.0.0.0', PORT: String(preview.port) },
-    );
-    if (execCode !== 0) {
-      this.logPreview(taskId, `execDetached exited ${execCode}${execErr ? `: ${execErr}` : ''}`);
-    }
-
-    const up = await this.waitForPort(hostPort, 45000);
-    if (!up) {
-      throw fail(
-        `the demo did not come up on port ${preview.port} within 45s — check the command starts ` +
-        `a server bound to 0.0.0.0:${preview.port} (a localhost/127.0.0.1 bind is unreachable ` +
-        `through the published port)`,
-      );
-    }
-    this.logPreview(taskId, `up on host port ${hostPort} → ${url}`);
-    this.previewLaunched(taskId, previewId, url);
-    return { url, hostPort, port: preview.port };
-  }
-
-  // A demo is up and being watched, so neither idle-stop applies to its
-  // container right now: the preview's own countdown starts when the human
-  // closes it (closePreview → stopPreview, which stops the container and so
-  // does the container idle-stop's job for it), and the container's own clock
-  // restarts at the end of the next turn.
-  previewLaunched(taskId: string, previewId: string, url: string) {
-    this.emit('preview:launched', { taskId, previewId, url });
-    this.clearPreviewIdleStop(taskId);
-    this.clearContainerIdleStop(taskId);
-  }
-
-  // Tear the live preview down by re-freezing the container (podman stop kills
-  // the dev server too), returning the task to its normal frozen review state.
-  // The clone/session persist on the bind mount, so a later launch or review
-  // round thaws cleanly. There's no human-triggered "Stop" anymore (see
-  // design/live-preview.md) — this only fires from the idle timer, Adopt/Merge,
-  // or the next turn's freeze.
-  async stopPreview({ taskId }: { taskId: string }) {
-    this.clearPreviewIdleStop(taskId);
-    const task = this.getTask(taskId);
-    if (!task || !task.container) return { stopped: false };
-    if (task.run_state === 'running') return { stopped: false }; // a turn is using it — leave it be
-    await stop(task.container).catch(() => {});
-    this.emit('preview:stopped', { taskId });
-    return { stopped: true };
-  }
-
-  // Called when the human closes the demo modal (not on launch): starts the
-  // idle-stop countdown from the moment the human stops looking at it, not
-  // from launch, so a demo left open past previewIdleTimeoutMs() isn't
-  // yanked out from under an active interaction. Reopening/relaunching before
-  // it fires clears the timer (see launchPreview) rather than resetting it,
-  // since at that point the demo is being watched again, not merely "still
-  // alive".
-  closePreview({ taskId }: { taskId: string }) {
-    this.clearPreviewIdleStop(taskId);
-    const timer = setTimeout(() => {
-      this.previewIdleTimers.delete(taskId);
-      this.stopPreview({ taskId }).catch(() => {});
-    }, this.previewIdleTimeoutMs());
-    this.previewIdleTimers.set(taskId, timer);
-  }
-
-  clearPreviewIdleStop(taskId: string) {
-    const timer = this.previewIdleTimers.get(taskId);
-    if (timer) clearTimeout(timer);
-    this.previewIdleTimers.delete(taskId);
-  }
-
   // ---- Live Revisions (design/live-revision-spike.md) -----------------------
   //
   // A live demo is a server an *agent* advertised inside its own task container;
@@ -6534,22 +6303,31 @@ export class Orchestrator extends EventEmitter {
 
   // Take a live-revision source apart, once, and hand back the revision it names
   // plus the reservations and overlay a launch needs (LIVE_REVISION_SOURCE_KINDS).
-  resolveLiveRevisionSource(source: CodeSource) {
-    const s = source || ({} as CodeSource);
+  resolveLiveRevisionSource(source: LaunchSource): LiveRevisionSource {
+    const s = source || ({} as LaunchSource);
     const make = LIVE_REVISION_SOURCE_KINDS[s.kind as keyof typeof LIVE_REVISION_SOURCE_KINDS];
     if (!make) throw new Error(`unknown live revision source: ${s.kind || JSON.stringify(source)}`);
     const src = make(this, s as never);
-    return { ...src, overlayDir: this.projectConfigOverlayDir(src.projectId) };
+    // hostPort is added by the launch, not by resolving: merely *looking* at a
+    // revision or a demo reserves nothing.
+    return { ...src, overlayDir: this.projectConfigOverlayDir(src.projectId) } as LiveRevisionSource;
   }
 
   // Can this revision be launched, and what does the button say if not? One cheap
   // call per (source, revision): a `git cat-file` for the committed Containerfile
   // and a stat for the overlay's. `local` is what puts "this came from your local
   // configuration" in the button's tooltip (decision 1).
-  liveRevisionAvailability(source: CodeSource): LiveRevisionAvailability {
+  liveRevisionAvailability(source: LaunchSource): LiveRevisionAvailability {
     const src = this.resolveLiveRevisionSource(source);
     if (src.reason) return { key: src.key, available: false, reason: src.reason };
-    const found = src.sha ? resolveLiveRevisionContainerfile(src.repoDir, src.sha, src.overlayDir) : null;
+    // A live demo carries its own Containerfile inside the archive, so there is no
+    // revision to read one from and nothing to be unavailable about: the `demo`
+    // kind already reported the only thing that can go wrong (the archive is no
+    // longer in the store).
+    if (src.archive) {
+      return { key: src.key, available: true, local: false, reason: null, ...this.liveRevisions.status(src.key) };
+    }
+    const found = resolveLiveRevisionContainerfile(src.repoDir!, src.sha!, src.overlayDir ?? null);
     return {
       key: src.key,
       available: !!found,
@@ -6563,12 +6341,12 @@ export class Orchestrator extends EventEmitter {
   // Build the revision and serve it. Returns once the port answers — which is not
   // the same as the product being ready (§4.3), so the frame is shown from here
   // and the loader stays up until it has loaded.
-  async launchLiveRevision(source: CodeSource): Promise<LaunchedRevision> {
+  async launchLiveRevision(source: LaunchSource): Promise<LaunchedRevision> {
     const src = this.resolveLiveRevisionSource(source);
     if (src.reason) throw new Error(src.reason);
-    // One port per live revision, reserved here rather than at resolve time —
-    // from the same pool as a task's preview block, so the two can never land on
-    // each other (§4.1) — so merely *looking* at a revision reserves nothing.
+    // One port per launched container, reserved here rather than at resolve time,
+    // so merely *looking* at a revision or a demo reserves nothing. One pool for
+    // both kinds, since neither can see the other's bookkeeping otherwise (§4.1).
     let hostPort = await this.reserveHostPorts('live_revision', src.key, 1);
     // The reservation deliberately outlives the container (stop() keeps it so a
     // reopen serves on the same port), and while nothing of ours is bound to it
@@ -6585,7 +6363,7 @@ export class Orchestrator extends EventEmitter {
 
   // The human closed it: start both countdowns (container first, image after the
   // retention window). Reopening inside either one cancels them.
-  closeLiveRevision(source: CodeSource) {
+  closeLiveRevision(source: LaunchSource) {
     const src = this.resolveLiveRevisionSource(source);
     this.liveRevisions.close(src.key, {
       containerMs: this.previewIdleTimeoutMs(),
@@ -6618,7 +6396,8 @@ export class Orchestrator extends EventEmitter {
   // absorbs) through ensureContainer's start-a-stopped-container path, while
   // `rm` would force a whole re-clone for nothing.
   //
-  // Same timer shape as the live preview's idle-stop above.
+  // Same timer shape as a launched demo's container countdown
+  // (LiveRevisionManager#close).
   scheduleContainerIdleStop(taskId: string, delayMs = this.containerIdleTimeoutMs()) {
     this.clearContainerIdleStop(taskId);
     const timer = setTimeout(() => {
@@ -6662,8 +6441,8 @@ export class Orchestrator extends EventEmitter {
       this.scheduleContainerIdleStop(taskId);
       return false;
     }
-    // Already stopped (the preview idle-stop got there first, or a turn ended
-    // with no live session to keep warm) — nothing left to reclaim. Note a
+    // Already stopped (a turn ended with no live session to keep warm) — nothing
+    // left to reclaim. Note a
     // *paused* container reports Running=true, which is exactly the case here.
     if (!(await isRunning(task.container).catch(() => false))) return false;
     // The long-lived claude process dies with its container either way; drop our
@@ -6721,15 +6500,10 @@ export class Orchestrator extends EventEmitter {
     const task = this.getTask(taskId);
     if (!task) return;
     this.watcher.unwatch(taskId);
-    this.clearPreviewIdleStop(taskId);
     this.clearContainerIdleStop(taskId);
     await this.lsp.close(this.taskLspNames(task)).catch(() => {}); // stop LSP server + drop its index volume
     this.killSession(taskId); // drop the long-lived claude process before its container goes
     if (task.container) await rm(task.container).catch(() => {});
-    // Release the task's host preview-port block back to the pool — its
-    // container is gone, so a future task can reuse the block.
-    if (task.host_port_base != null) this.updateTask(taskId, { host_port_base: null });
-    this.releaseHostPorts('task', taskId);
     await rmWorkspace(task.workspace_dir);
     // Drop any materialized done-task LSP tree. Nothing to remove at Adopt/Merge
     // (it's built lazily on the first post-adopt review peek); this cleans it up
@@ -6822,7 +6596,6 @@ export class Orchestrator extends EventEmitter {
     this.db.prepare(`DELETE FROM side_question WHERE task_id=?`).run(taskId);
     this.db.prepare(`DELETE FROM message WHERE task_id=?`).run(taskId);
     this.db.prepare(`DELETE FROM signal WHERE task_id=?`).run(taskId);
-    this.db.prepare(`DELETE FROM preview WHERE task_id=?`).run(taskId);
     this.db.prepare(`DELETE FROM check_run WHERE task_id=?`).run(taskId);
     this.db.prepare(`DELETE FROM turn WHERE task_id=?`).run(taskId);
     // Suggestions this task made die with it. Suggestions this task was ITSELF
@@ -7132,38 +6905,6 @@ export class Orchestrator extends EventEmitter {
         `INSERT INTO signal (task_id,seq,ts,type,payload,created_at) VALUES (?,?,?,?,?,?)`,
       )
       .run(taskId, sig.seq ?? null, sig.ts ?? null, sig.type, JSON.stringify(sig.payload ?? {}), now());
-  }
-
-  // ---- live previews (design/live-preview.md) ------------------------------
-
-  // Persist one serve_preview advert. `poster` was already resolved from a
-  // sandbox-file:/data: ref to an inline data: URI in applySignal (before this
-  // runs), so it's durable once stored. Ports outside the published range are
-  // dropped defensively (the in-container MCP server already rejects them, so
-  // this only guards a hand-written/legacy signal).
-  insertPreview(taskId: string, p: SignalPayloads['serve_preview']) {
-    const port = Number(p.port);
-    if (!Number.isInteger(port) || port < this.config.previewPortMin || port > this.config.previewPortMax) {
-      return undefined; // out of the published range → unreachable; ignore
-    }
-    if (!p.command || typeof p.command !== 'string') return undefined;
-    const id = randomUUID().slice(0, 8);
-    this.db
-      .prepare(
-        `INSERT INTO preview (id,task_id,turn_id,label,command,port,path,poster,created_at)
-         VALUES (?,?,?,?,?,?,?,?,?)`,
-      )
-      .run(
-        id, taskId, this.runningTurnId(taskId), (p.label || 'Preview').trim() || 'Preview',
-        p.command, port, p.path || '/', typeof p.poster === 'string' ? p.poster : null, now(),
-      );
-    const preview = this.db.prepare<PreviewRow>(`SELECT * FROM preview WHERE id=?`).get(id);
-    this.emit('preview:added', { taskId, preview });
-    return id;
-  }
-
-  listPreviews(taskId: string) {
-    return this.db.prepare<PreviewRow>(`SELECT * FROM preview WHERE task_id=? ORDER BY created_at`).all(taskId);
   }
 
   // ---- suggested follow-up requests (mcp-contract.md §4.3b) ----------------

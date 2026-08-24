@@ -5,7 +5,7 @@ import Backdrop from './backdrop';
 // two places it is shown. A real sandboxed iframe, with whatever the caller
 // wants said while the container is still coming up.
 //
-// Two surfaces use it: an agent's live demo (PreviewCard), which frames it in
+// Two surfaces use it: an agent's live demo (DemoCard), which frames it in
 // the modal below, and a whole Live Revision (LiveRevisionWindow.tsx), which
 // gets a window of its own instead of a modal.
 //
@@ -97,7 +97,7 @@ export function PreviewFrame({
   );
 }
 
-// Portaled to document.body: PreviewCard mounts inside `.tl-track > .msg-card`
+// Portaled to document.body: DemoCard mounts inside `.tl-track > .msg-card`
 // (the timeline card), which sets `position: relative` + `z-index: 1` and so
 // establishes its own stacking context — same as ImageModal's — which caps this
 // backdrop's z-index inside it and lets the sticky request header

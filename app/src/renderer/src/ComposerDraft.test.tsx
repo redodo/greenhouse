@@ -16,7 +16,6 @@ function installApi(): Record<string, ReturnType<typeof vi.fn>> {
   const api: Record<string, ReturnType<typeof vi.fn>> = {
     getConversation: vi.fn().mockResolvedValue({
       messages: [],
-      previews: [],
       widgets: [],
       suggestions: [],
     }),

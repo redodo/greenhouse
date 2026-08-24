@@ -479,8 +479,8 @@ HARNESS_THEME=nord HARNESS_MODE=dark bash scripts/screenshot-doc-sheet.sh out.pn
 ```
 
 `screenshot-sounds.sh`'s subject is the one thing a still can't carry, so its
-harness is also served live — `bash scripts/serve-sounds-demo.sh 30000` (the
-`serve_preview` shape, bound `0.0.0.0`) puts the same real Configuration section
+harness is also served live — `bash scripts/serve-sounds-demo.sh 30000` (a live
+demo's shape, bound `0.0.0.0`) puts the same real Configuration section
 on a page with a button per action, each firing the very `playActionSound()` the
 app's own call sites do, so the sounds can be *heard* and switched off. The
 sounds are synthesized in `sounds.ts` (oscillators + envelopes, no audio files);
