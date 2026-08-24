@@ -104,6 +104,15 @@ that moved, the one place a scheme the agent writes beats dispatch on the
 extension, which of `serve_widget`'s eight validations were already shared, and
 why a frame that cannot measure itself leaves the stored URL as the only thing
 that can carry a height; **asked, then built**), and
+[`live-demo-attachment-spike.md`](./live-demo-attachment-spike.md) (the same move
+for the *other* kind of demo: a live demo as a `.demo.zip` attachment carrying
+its own Containerfile, so one can still be launched after the container that
+built it is gone. What a launch costs when it is a build rather than an exec, the
+three store patterns a double extension quietly breaks, why the port stops being
+the agent's to get wrong, and the one thing a rebuild cannot buy back, which is
+the demo that wants the agent's own warm toolchain; **asked, then built** as a
+tar rather than a zip, since podman takes a tarball on stdin as a build context
+and so nothing has to be extracted at all — see its §12), and
 [`live-revision-spike.md`](./live-revision-spike.md) (a whole revision built and
 served from a `.greenhouse/live-revision/Containerfile`, launched from a request,
 the Codebase tab or a GitHub PR: which seven mechanisms it already has, the measured cost of

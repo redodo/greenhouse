@@ -1,0 +1,99 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="576" viewBox="0 0 1000 576" role="img"
+     aria-labelledby="t d" font-family="'IBM Plex Sans', -apple-system, system-ui, sans-serif">
+  <title id="t">What each form of live demo depends on, and what destroys it</title>
+  <desc id="d">Three forms of live demo, one per row, each showing what has to still exist for a
+    human to launch it. A serve_preview demo needs the request's own container, which Adopt and Merge
+    destroy, so it cannot be launched once the work has landed; that dependency is drawn with a
+    dashed border and marked destroyed. A Live Revision needs the revision's commit and the
+    live-revision Containerfile at it, both of which survive in the human's own repository. A
+    proposed demo.zip attachment needs only the zip in the attachments store, which is global and
+    outlives every request, so it is the only form with nothing perishable behind it.</desc>
+
+  <defs>
+    <marker id="flow" markerWidth="10" markerHeight="10" refX="7" refY="3" orient="auto" markerUnits="strokeWidth">
+      <path d="M0,0 L7,3 L0,6 Z" fill="#6a6a64"/>
+    </marker>
+  </defs>
+
+  <rect width="1000" height="576" fill="#1a1a19"/>
+
+  <text x="22" y="34" fill="#ffffff" font-size="16" font-weight="600">What each form of live demo depends on, and what destroys it</text>
+  <text x="22" y="56" fill="#c3c2b7" font-size="12.5">A demo is launchable only while everything behind it still exists. Only one of the three keeps nothing behind it that a request's own lifecycle can take away.</text>
+
+  <text x="22" y="98" fill="#8a8a82" font-size="11" font-weight="600">FORM</text>
+  <text x="214" y="98" fill="#8a8a82" font-size="11" font-weight="600">WHAT A LAUNCH NEEDS TO STILL EXIST</text>
+  <text x="716" y="98" fill="#8a8a82" font-size="11" font-weight="600">ONCE THE REQUEST IS ADOPTED OR MERGED</text>
+  <path d="M22,108 L978,108" stroke="#383835" stroke-width="1"/>
+
+  <!-- ============ row 1: serve_preview, today ============ -->
+  <text x="22" y="146" fill="#ffffff" font-size="13" font-weight="600">serve_preview</text>
+  <text x="22" y="164" fill="#8a8a82" font-size="11">today</text>
+  <text x="22" y="184" fill="#6a6a64" font-size="10.5" font-family="ui-monospace, SFMono-Regular, Menlo, monospace">exec in the container</text>
+
+  <rect x="214" y="124" width="224" height="76" rx="8" fill="#2a2019" stroke="#c2703f" stroke-width="1.4" stroke-dasharray="5 3"/>
+  <text x="230" y="146" fill="#ffffff" font-size="12.5">The request's container</text>
+  <text x="230" y="164" fill="#c3c2b7" font-size="11.5">Frozen, holding the clone and</text>
+  <text x="230" y="179" fill="#c3c2b7" font-size="11.5">everything the agent installed</text>
+  <text x="230" y="194" fill="#c2703f" font-size="10.5" font-weight="600">✕ destroyed on integrate</text>
+
+  <path d="M444,162 L464,162" stroke="#6a6a64" stroke-width="1.4" marker-end="url(#flow)"/>
+
+  <rect x="470" y="124" width="218" height="76" rx="8" fill="#232320" stroke="#6a6a64" stroke-width="1.4"/>
+  <text x="486" y="146" fill="#ffffff" font-size="12.5">A row in the preview table</text>
+  <text x="486" y="164" fill="#c3c2b7" font-size="11.5">The command, the port, the</text>
+  <text x="486" y="179" fill="#c3c2b7" font-size="11.5">path and the poster</text>
+  <text x="486" y="194" fill="#6a6a64" font-size="10.5">kept, but nothing left to run it in</text>
+
+  <rect x="716" y="124" width="262" height="76" rx="8" fill="#2a2019" stroke="#c2703f" stroke-width="1.4"/>
+  <text x="732" y="146" fill="#c2703f" font-size="12.5" font-weight="600">✕ Cannot be launched</text>
+  <text x="732" y="167" fill="#c3c2b7" font-size="10.5" font-family="ui-monospace, SFMono-Regular, Menlo, monospace">"the demo container was removed</text>
+  <text x="732" y="182" fill="#c3c2b7" font-size="10.5" font-family="ui-monospace, SFMono-Regular, Menlo, monospace">when this request was</text>
+  <text x="732" y="194" fill="#c3c2b7" font-size="10.5" font-family="ui-monospace, SFMono-Regular, Menlo, monospace">adopted/merged"</text>
+
+  <!-- ============ row 2: live revision ============ -->
+  <text x="22" y="274" fill="#ffffff" font-size="13" font-weight="600">Live Revision</text>
+  <text x="22" y="292" fill="#8a8a82" font-size="11">today</text>
+  <text x="22" y="312" fill="#6a6a64" font-size="10.5" font-family="ui-monospace, SFMono-Regular, Menlo, monospace">podman build + run</text>
+
+  <rect x="214" y="252" width="224" height="76" rx="8" fill="#232320" stroke="#6a6a64" stroke-width="1.4"/>
+  <text x="230" y="274" fill="#ffffff" font-size="12.5">The revision's commit</text>
+  <text x="230" y="292" fill="#c3c2b7" font-size="11.5">The clone while it lives, the</text>
+  <text x="230" y="307" fill="#c3c2b7" font-size="11.5">human's own repo afterwards</text>
+  <text x="230" y="322" fill="#6a6a64" font-size="10.5">survives as adopted_sha</text>
+
+  <path d="M444,290 L464,290" stroke="#6a6a64" stroke-width="1.4" marker-end="url(#flow)"/>
+
+  <rect x="470" y="252" width="218" height="76" rx="8" fill="#232320" stroke="#6a6a64" stroke-width="1.4"/>
+  <text x="486" y="274" fill="#ffffff" font-size="12.5">Its Containerfile</text>
+  <text x="486" y="292" fill="#c3c2b7" font-size="11.5">Committed under</text>
+  <text x="486" y="307" fill="#c3c2b7" font-size="10.5" font-family="ui-monospace, SFMono-Regular, Menlo, monospace">.greenhouse/live-revision/</text>
+  <text x="486" y="322" fill="#6a6a64" font-size="10.5">read at that same commit</text>
+
+  <rect x="716" y="252" width="262" height="76" rx="8" fill="#1e2a22" stroke="#5aa678" stroke-width="1.4"/>
+  <text x="732" y="274" fill="#5aa678" font-size="12.5" font-weight="600">✓ Launches</text>
+  <text x="732" y="295" fill="#c3c2b7" font-size="11.5">Rebuilt from the commit now in</text>
+  <text x="732" y="310" fill="#c3c2b7" font-size="11.5">the human's repo. Needs the</text>
+  <text x="732" y="325" fill="#c3c2b7" font-size="11.5">project to have configured one.</text>
+
+  <!-- ============ row 3: demo.zip, proposed ============ -->
+  <text x="22" y="402" fill="#ffffff" font-size="13" font-weight="600">.demo.zip</text>
+  <text x="22" y="420" fill="#3987e5" font-size="11" font-weight="600">proposed</text>
+  <text x="22" y="440" fill="#6a6a64" font-size="10.5" font-family="ui-monospace, SFMono-Regular, Menlo, monospace">podman build + run</text>
+
+  <rect x="214" y="380" width="474" height="76" rx="8" fill="#1d2733" stroke="#3987e5" stroke-width="1.4"/>
+  <text x="230" y="402" fill="#ffffff" font-size="12.5">The zip in the attachments store</text>
+  <text x="230" y="420" fill="#c3c2b7" font-size="11.5">Holding its own Containerfile and everything that builds it. The store is</text>
+  <text x="230" y="435" fill="#c3c2b7" font-size="11.5">global, so it outlives the request that wrote it, and goes only once no message names it.</text>
+  <text x="230" y="450" fill="#6a6a64" font-size="10.5" font-family="ui-monospace, SFMono-Regular, Menlo, monospace">attachment://demo/{uuid}.zip</text>
+
+  <rect x="716" y="380" width="262" height="76" rx="8" fill="#1e2a22" stroke="#5aa678" stroke-width="1.4"/>
+  <text x="732" y="402" fill="#5aa678" font-size="12.5" font-weight="600">✓ Launches</text>
+  <text x="732" y="423" fill="#c3c2b7" font-size="11.5">Nothing outside the store is</text>
+  <text x="732" y="438" fill="#c3c2b7" font-size="11.5">needed, so no project config</text>
+  <text x="732" y="453" fill="#c3c2b7" font-size="11.5">and no surviving commit either.</text>
+
+  <path d="M22,486 L978,486" stroke="#383835" stroke-width="1"/>
+  <rect x="22" y="504" width="13" height="13" rx="3" fill="#2a2019" stroke="#c2703f" stroke-width="1.4" stroke-dasharray="4 3"/>
+  <text x="45" y="515" fill="#c3c2b7" font-size="11.5">A dashed border and the ✕ mark a dependency the request's own lifecycle destroys. A solid one outlives the request.</text>
+  <text x="22" y="542" fill="#6a6a64" font-size="11.5">The cost the picture does not show: a serve_preview launch inherits a built tree, where the other two build one. See §9 for what that is worth in seconds.</text>
+</svg>
