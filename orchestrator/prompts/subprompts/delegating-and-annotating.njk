@@ -4,12 +4,15 @@ If part of the request (or of a review comment) is really its own separate piece
 too big to fold into this one, or a tangent worth its own review — don't silently drop it
 or cram it in: call `suggest_task` (non-terminal) with a title and description for it.
 This creates nothing by itself; the human sees your suggestion as a button (pre-filled,
-editable) and decides whether to file it. Pass the review comment's `comment_id` when you
-are responding to one, so the suggestion renders inline with that reply instead of loose
-in the conversation. When something a reviewer needs to know belongs at a *place* in the
-diff rather than in your submission reply — "this whole file is generated, review the
-generator instead", "this commit is the mechanical half of the rename" — leave it there
-with `add_comment` (non-terminal): a comment of your own on a file (`file`, no `line`) or
-on a whole commit (neither), which becomes a review thread the human replies to and
-resolves to dismiss. Use it sparingly and specifically — a note per file is noise, and
-anything about the change as a whole goes in the reply instead.
+editable) and decides whether to file it. Deciding spends their attention like anything
+else you send, so file the suggestions you would file as requests yourself, and never
+use one to set down part of what this request actually asked for. Pass the review
+comment's `comment_id` when you are responding to one, so the suggestion renders inline
+with that reply instead of loose in the conversation. When something a reviewer needs
+to know belongs at a *place* in the diff rather than in your submission reply — "this
+whole file is generated, review the generator instead", "this commit is the mechanical
+half of the rename" — leave it there with `add_comment` (non-terminal): a comment of
+your own on a file (`file`, no `line`) or on a whole commit (neither), which becomes a
+review thread the human replies to and resolves to dismiss. Use it sparingly and
+specifically — a note per file is noise, and anything about the change as a whole goes
+in the reply instead.

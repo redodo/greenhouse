@@ -56,7 +56,7 @@ test('light by default; every work turn reason states the mode', () => {
   ] as [string, any][]) {
     const p = flat(orch.turnPrompt(reason, task, extra));
     assert.match(p, /right now in \*\*light mode\*\*/, reason);
-    assert.match(p, /make yours suit light mode/, reason);
+    assert.match(p, /make it suit light mode/, reason);
   }
 });
 
@@ -68,7 +68,7 @@ test('flipping the setting steers the next turn, not the ones already built', ()
   orch.saveSettings({ mode: 'dark' });
   const p = flat(orch.turnPrompt('initial', task));
   assert.match(p, /right now in \*\*dark mode\*\*/);
-  assert.match(p, /make yours suit dark mode/);
+  assert.match(p, /make it suit dark mode/);
   assert.doesNotMatch(p, /light mode/);
 });
 

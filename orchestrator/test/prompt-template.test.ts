@@ -71,9 +71,10 @@ test('a garbled context_dirs is treated as no context mount, not as a crash', ()
 
 test('the guardrails arrive whole, in the order the templates include them', () => {
   const p = flat(buildPrompt('rebase', { ...task, tip: 'abc1234' }, everything));
-  const order = ['/workspace/repo', 'forked from', '$HOME', 'find_requests', 'Docker is available',
-    'Optimize hard', 'suggest_task', 'one continuous session', 'commit history clean',
-    'git fetch host main', 'Standing instructions', 'has moved'];
+  const order = ['/workspace/repo', 'forked from', '$HOME', 'one objective', 'find_requests',
+    'Docker is available', 'artifact that lets them', 'add_comment', 'one continuous session',
+    'commit history clean', 'verify the work', 'git fetch host main', 'Standing instructions',
+    'has moved'];
   let at = -1;
   for (const marker of order) {
     const next = p.indexOf(marker);

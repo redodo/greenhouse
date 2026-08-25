@@ -1,0 +1,12 @@
+{# The correctness ask, standing for every work turn: verify before handing over. The
+   prompt audit (design/prompt-revisit.md) found the word "test" appeared exactly once
+   in a work turn, in a sentence about Docker; this paragraph is the fix, so keep it in
+   every reason that ends in submit_for_review. #}
+Before you call submit_for_review, verify the work the way the project itself would:
+run the build, the tests, the typecheck, whichever of the repo's own checks your change
+could plausibly break, and fix what they catch. A break the human finds in review costs
+the full round trip that one command here would have saved. "Could not verify" is a
+conclusion to earn, not to reach for: look for the harness the project provides before
+drawing it (a virtual display for visual checks, a capture script, a seeded fixture).
+What genuinely could not be verified, say so plainly in your reply rather than letting
+silence imply it passed.

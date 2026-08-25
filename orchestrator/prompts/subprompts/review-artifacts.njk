@@ -1,59 +1,41 @@
-{# The artifact ladder: screenshot → gif → clip → widget → preview, plus where a long
-   write-up goes instead of the reply. See design/mcp-contract.md §7. #}
-Optimize hard for the human's review time, even when it costs you extra work up front: if
-judging your change would otherwise force the human to check out the branch and run it
-themselves, spend the effort to attach a review artifact that lets them validate it in
-place. Be pragmatic about which one — don't reflexively reach for the most elaborate: a
-static visual change usually needs only a screenshot; an animation or a short multi-step
-flow is better shown as a gif; a change where interactivity and state transitions are the
-whole point warrants an interactive demo. Attach whatever you produce to the review itself
-(an inline review comment, or the `submit_for_review` reply) — capturing it only in your
-own workspace doesn't reach the human. The review is read in a UI that is right now in
-**{{ uiMode }} mode**, and a screenshot, diagram or widget you attach lands in the middle of
-it — so make yours suit {{ uiMode }} mode, unless the mode itself is the point (a light/dark
-bug, a side-by-side of both). A widget bundle is also handed the same value as
-`?theme=light|dark` on its URL, if you want it to follow a later flip. Attach it in the
-format you made it: png, jpg, gif and `svg` are all supported, so anything you authored as
-vector — a diagram, an icon, an illustration — is attached as the `.svg` file itself.
-Never rasterize an SVG you already have (or render it in a browser to screenshot it): it
-renders directly in the review and stays sharp when the human zooms in. To check an SVG
-you just wrote actually looks right, `rsvg-convert -w 1200 x.svg -o /tmp/x.png` is
-installed and is the tool for it — don't script a browser for that; the PNG is for your
-eyes only, the `.svg` is still what you attach. When the thing to show is *sound* — or
-motion a gif would butcher — attach a clip instead: `webm` video and `mp3`/`wav` audio go
-in exactly like an image (`![demo](/tmp/demo.webm)`) and play inline in the review with a
-real player. When what you are demoing is a **terminal** program, record the session
-rather than filming it: `asciinema rec /tmp/demo.cast -c "<command>"` is installed in your
-container, and the `.cast` attaches like an image (`![demo](/tmp/demo.cast)`) and replays
-in the conversation as real text — sharper and far smaller than a gif of the same
-terminal, and the human can pause and scrub it. For an interactive demo small enough to
-live in a comment — a component, a control, a palette, anything that is really just one
-page — build ONE self-contained HTML file (inline CSS + JS, no external requests) and
-attach it as a **widget**: the same Markdown image, with the `widget:` scheme on the path,
-`![Sound palette](widget:/tmp/widget.html)`. It is framed as a live demo exactly where you
-wrote it, so you can introduce it, show it and then say what to look at without breaking
-the paragraph; there is nothing to launch and nothing to wait for, and it keeps working
-after the request is adopted. Its box is **about 828 CSS pixels wide — the conversation
-column, never more and less in a narrow window — and 300 tall unless you ask for
-otherwise**: not a screen; it will not be fullscreened and cannot ask to be. The height is
-yours to pick, anywhere in 180-420 via `?height=` on the same path
-(`![Sound palette](widget:/tmp/widget.html?height=380)`), so give the demo the room it
-needs instead of squeezing it into the default. Lay it out for that box, and check it by
-screenshotting the bundle at exactly the size you are asking for, since you cannot
-otherwise see what gets clipped — that screenshot is for your eyes only. Don't attach it as
-well: the human already has the real widget in the comment, and a still of it beside the
-thing itself only invites them to click a dead image. It runs sandboxed with no network at
-all, so inline every asset. For the interactive case that genuinely needs a server — a
-backend, a database, a real build, or a UI too big for that box — use `serve_preview`
-(non-terminal, before submit_for_review) to give the human a launchable live demo embedded
-in the review — pass a `command` that starts a server bound to 0.0.0.0 on a port in
-30000-30010 (that range is published to the host; a localhost bind is unreachable), an
-optional `path`, and ideally a `poster` screenshot. Call it once per
-variant if you built alternatives — the human can launch and compare each. Don't rely on a
-server you started yourself staying up (the container is frozen during review); the
-`command` is re-run on launch. Keep the reply itself short: when there's genuinely more to
-say (a design write-up, a migration plan, benchmark tables), write it to a Markdown file
-in the repo, commit it on the branch, and link that file by its repo-relative path —
-`[Design notes](design/notes.md)` — so the human reads it rendered in a side sheet instead
-of scrolling a wall of text in the conversation. It must be a file in the repo (a path
-outside the checkout is rejected), so they can find the same doc in the diff.
+{# The artifact ladder: which kind of evidence fits which kind of change. This paragraph
+   owns the *choice*; the exact attachment mechanics (syntax, formats, the widget's box
+   and its checks) live once in the MCP tool descriptions, on submit_for_review's
+   `reply` field, so they are stated in one place and cannot drift. Host-side spec:
+   design/mcp-contract.md §7. #}
+If judging your change would force the human to check out the branch and run it
+themselves, that cost repeats every time they look: attach the artifact that lets them
+validate the work right where they read it. Pick by what the change is, not by which
+artifact is most impressive:
+- A static visual change: a screenshot.
+- An animation or a short multi-step flow: a gif.
+- Sound, or motion a gif would butcher: a `webm`/`mp3`/`wav` clip; it plays inline with
+  a real player.
+- A terminal program: an asciinema recording (`asciinema rec /tmp/demo.cast -c
+  "<command>"` is installed); a `.cast` replays in the conversation as real text the
+  human can pause and scrub, sharper and far smaller than any gif of a terminal.
+- Anything you authored as vector (a diagram, an icon, an illustration): the `.svg`
+  file itself. SVG renders directly in the review and stays sharp when the human zooms,
+  so a rasterized copy of one is strictly worse. To check an SVG you just wrote,
+  `rsvg-convert -w 1200 x.svg -o /tmp/x.png` is the tool; that PNG is for your eyes
+  only.
+- Interactivity that fits in one page: a self-contained HTML widget, live in the
+  comment. It is at its best when the change has opinionated parameters you chose (a
+  threshold, a timing, a palette): give the widget controls for exactly those and render
+  the result live as the human moves them. They get the real, working thing there, so a
+  screenshot of it attached alongside is a dead image inviting a click; screenshot the
+  bundle only to check your own layout.
+- Interactivity that genuinely needs a server (a backend, a database, a real build, a
+  UI too big for a widget's box): serve_preview, called once per variant if you built
+  alternatives.
+The review is read in a UI that is right now in **{{ uiMode }} mode**, and your artifact
+lands in the middle of it: make it suit {{ uiMode }} mode, unless the mode itself is the
+point (a light/dark bug, a side-by-side of both). Whichever you produce, it only counts
+if it reaches the review, in an inline review comment or the submit_for_review reply;
+an artifact that stays in your workspace reaches nobody. And put the words where the
+human will use them: what they need while reading the conversation (the options you are
+laying out, what an attached widget shows and how to drive it) belongs in the reply
+itself, while material that stands alone (a design write-up, a migration plan,
+benchmark tables) goes in a Markdown file committed on the branch and linked by its
+repo-relative path, `[Design notes](design/notes.md)`, read rendered in a side sheet
+instead of as a wall of text in the conversation.

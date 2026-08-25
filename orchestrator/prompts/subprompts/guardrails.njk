@@ -1,6 +1,9 @@
-{# The per-turn contract, one paragraph per subprompt, in the order the agent reads them.
-   Two of them are included only when a fact about this task holds. #}
+{# The per-turn contract, one paragraph per subprompt, in the order the agent reads them:
+   where you are, what all of this is for, then how to work and how to hand it over. Two
+   subprompts are included only when a fact about this task holds. #}
 {% include "subprompts/workspace.njk" %}
+
+{% include "subprompts/objective.njk" %}
 
 {% if canFindRequests %}
 {% include "subprompts/find-requests.njk" %}
@@ -17,5 +20,7 @@
 {% include "subprompts/turn-discipline.njk" %}
 
 {% include "subprompts/commit-history.njk" %}
+
+{% include "subprompts/verification.njk" %}
 
 {% include "subprompts/rebasing.njk" %}

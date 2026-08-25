@@ -282,13 +282,16 @@ comments, and after a rebase.
 ```jsonc
 // input
 {
-  "reply": "string?",               // short conversational reply to the human
-                                    // (1-3 sentences, posted as the agent's
-                                    // comment in the request conversation,
-                                    // with the turn's activity attached). May
-                                    // carry a screenshot/gif, and may link a
-                                    // Markdown doc the human opens rendered in a
-                                    // side sheet — both §7
+  "reply": "string?",               // short conversational reply to the human,
+                                    // posted as the agent's comment in the
+                                    // request conversation with the turn's
+                                    // activity attached. Each turn's prompt says
+                                    // what the reply's job is (open the review,
+                                    // say what moved, report the rebase); none
+                                    // of them is restating the diff. May carry a
+                                    // screenshot/gif, and may link a Markdown
+                                    // doc the human opens rendered in a side
+                                    // sheet (both §7)
   "base_branch": "string",          // base this was built on
   "reason": "initial" | "addressed_comments" | "rebased"
 }

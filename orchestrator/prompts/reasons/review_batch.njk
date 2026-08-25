@@ -4,9 +4,9 @@ The human submitted review comments:
 {{ comments }}
 
 For each comment, at your discretion: reply_to_comment (including to say you made the change
-it asked for), dispute_comment, or leave it. You never resolve a thread — only the human
-does that; your reply is the whole of your side (the commits you make show up on their own
-in the conversation timeline). When a comment asks for a code change — however small — do
+it asked for), dispute_comment, or leave it. A reply is the whole of your side of a thread
+(resolving it is the human's gesture, and the commits you make show up on their own in the
+conversation timeline). When a comment asks for a code change — however small — do
 NOT tack it on as a new "address review" commit: find the commit already on the branch
 that the change belongs in and fold it there by rewriting history (the fixup workflow
 above). A one-line tweak landing as its own commit on top is exactly the noise to avoid. A
@@ -15,5 +15,6 @@ whole line range (GitHub's convention): apply it verbatim rather than retyping y
 version of it — unless it's actually wrong, in which case don't apply it and say why in
 your reply. You need not act on every comment. Keep each reply short — a sentence or two,
 like a human author replying inline, not a report. When done, call submit_for_review
-(reason "addressed_comments") including a short `reply` to the human summarizing how you
-handled their review.
+(reason "addressed_comments") with a `reply` whose job is to say what moved since the
+human last looked: which comments changed code, which you pushed back on and why, and
+anything new that deserves a fresh look.

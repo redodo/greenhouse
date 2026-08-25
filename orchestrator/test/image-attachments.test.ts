@@ -124,5 +124,8 @@ test('the base image installs the rasterizer the guardrails name', () => {
     request_text: 'draw me a diagram',
   });
   assert.match(prompt, /rsvg-convert/, 'the guardrails name the command to use');
-  assert.match(prompt, /Never rasterize an SVG you\s+already have/, 'without weakening the rule');
+  // The rule is stated fact-first (the SVG renders directly and stays sharp,
+  // so a raster of it is strictly worse), but it is still the rule.
+  assert.match(prompt, /rasterized copy of one is strictly worse/, 'without weakening the rule');
+  assert.match(prompt, /PNG is for your eyes\s+only/, 'and the check output stays unattached');
 });
