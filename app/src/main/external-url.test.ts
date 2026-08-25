@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { isAllowedExternalUrl, previewOrigin } from './external-url';
+import { browserUrl, isAllowedExternalUrl, isSameOrigin, previewOrigin } from './external-url';
 
 const HOSTS = new Set(['github.com', 'github.acme-corp.com']);
 
@@ -41,5 +41,34 @@ describe('previewOrigin', () => {
     expect(previewOrigin('attachment://file/a.png')).toBeNull();
     expect(previewOrigin('file:///etc/passwd')).toBeNull();
     expect(previewOrigin('not a url')).toBeNull();
+  });
+});
+
+describe('browserUrl', () => {
+  it('sends any web URL a human clicked to their browser, whoever wrote it', () => {
+    expect(browserUrl('https://example.com/docs')).toBe('https://example.com/docs');
+    expect(browserUrl('http://127.0.0.1:30000/')).toBe('http://127.0.0.1:30000/');
+    expect(browserUrl('https://github.com/acme/widgets/pull/7')).toBe('https://github.com/acme/widgets/pull/7');
+  });
+
+  it('hands the OS opener nothing that is not a web page', () => {
+    expect(browserUrl('file:///etc/passwd')).toBeNull();
+    expect(browserUrl('mailto:someone@example.com')).toBeNull();
+    expect(browserUrl('attachment://img/a.png')).toBeNull();
+    expect(browserUrl('javascript:alert(1)')).toBeNull();
+    expect(browserUrl('not a url')).toBeNull();
+  });
+});
+
+describe('isSameOrigin', () => {
+  it('keeps the app\'s own navigation in the window, dev server included', () => {
+    expect(isSameOrigin('http://localhost:5173/#task=1', 'http://localhost:5173/')).toBe(true);
+    expect(isSameOrigin('file:///app/renderer/index.html', 'file:///app/renderer/index.html')).toBe(true);
+  });
+
+  it('calls a link off to another site what it is', () => {
+    expect(isSameOrigin('https://example.com/', 'http://localhost:5173/')).toBe(false);
+    expect(isSameOrigin('http://localhost:5174/', 'http://localhost:5173/')).toBe(false);
+    expect(isSameOrigin('not a url', 'http://localhost:5173/')).toBe(false);
   });
 });

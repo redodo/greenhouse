@@ -841,6 +841,28 @@ this is what holds that in place: two real containers take turns on one real
 port in a real Electron, and it fails unless the second frame shows the second
 container. `scripts/check-preview-origin.ts` is its Electron half.
 
+## Checking that a link opens in the human's browser (headless)
+
+```sh
+bash scripts/check-external-link.sh     # ~10s, no podman needed
+```
+
+A web URL in a conversation, a request or an agent's reply belongs in the
+browser the human has configured at OS level, not in a window of ours — a
+BrowserWindow has no address bar, no back button and none of their sessions or
+extensions. `enableExternalLinks` in `src/main/external-links.ts` is what makes
+that happen, on every window the app opens: it denies the new window Chromium
+asks for on a `target="_blank"` link (which is every http(s) link
+`markdown.tsx` renders), it prevents the in-place navigation a plain link would
+otherwise perform on the app's own page, and it hands the URL to
+`shell.openExternal` either way.
+
+This drives both of those in a real Electron, with a stub `xdg-open` first on
+PATH standing in for the browser — so what proves the URL left the app is the
+file the OS opener wrote, not a mock of ours saying it did. It fails if either
+click misses the opener, if a second window appears, or if the window navigates
+off the app. `scripts/check-external-link.ts` is its Electron half.
+
 ## Claude login (subscription auth)
 
 The nav rail's **⚙ Config** item opens Configuration on its first section,

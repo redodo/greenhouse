@@ -32,6 +32,7 @@ import {
 import { launchEditor } from './editor';
 import { defaultTerminalCommand, launchTerminal, projectShellArgv } from './terminal';
 import { isAllowedExternalUrl, previewOrigin } from './external-url';
+import { enableExternalLinks } from './external-links';
 import {
   installNarration,
   narrationStatus,
@@ -586,6 +587,7 @@ function createWindow(): void {
   enableDevToolsGuard(mainWin);
   enableForceReload(mainWin);
   enableCrashRecovery(mainWin);
+  enableExternalLinks(mainWin);
   loadRenderer(mainWin);
   mainWin.on('close', () => saveMainWindowState(mainWin!));
   // Closing the main window closes all spawned (popout/compose) windows too.
@@ -637,6 +639,7 @@ function spawnWindow(
   enableDevToolsGuard(win);
   enableForceReload(win);
   enableCrashRecovery(win);
+  enableExternalLinks(win);
   win.once('ready-to-show', () => {
     win.show();
     win.focus();

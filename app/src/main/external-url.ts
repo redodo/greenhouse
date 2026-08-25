@@ -46,3 +46,44 @@ export function previewOrigin(url: string): string | null {
   if (u.hostname !== '127.0.0.1' && u.hostname !== 'localhost') return null;
   return u.origin;
 }
+
+// The URL a *clicked link* should be handed to the human's real browser at, or
+// null for anything that shouldn't leave the app at all.
+//
+// This is a different question from isAllowedExternalUrl above, which answers
+// for a URL the renderer asks us to open programmatically (`open-external`) and
+// so keeps its allowance to the two places the app itself points at. Here the
+// human has clicked a link that Chromium was already about to open — before
+// index.ts's window-open handler existed it opened in a chromeless Electron
+// window with no address bar, no back button and none of the human's own
+// profile — so the choice is which of the two shows it, not whether it opens.
+// The browser is the better of those for every web URL, and it is where a link
+// in a conversation belongs.
+//
+// Still only http(s): a `file:`, `mailto:` or app-registered scheme handed to
+// the OS opener is a different power than showing a page, and nothing the
+// renderer marks up as an outbound link uses one (markdown.tsx anchors http(s)
+// alone).
+export function browserUrl(url: string): string | null {
+  let u: URL;
+  try {
+    u = new URL(url);
+  } catch {
+    return null;
+  }
+  if (u.protocol !== 'http:' && u.protocol !== 'https:') return null;
+  return u.toString();
+}
+
+// Whether two URLs share an origin, which is how the `will-navigate` guard in
+// index.ts tells a link that would take the window out to the web from one
+// pointing back into the page it is already showing. It matters in dev, where
+// the renderer is itself served over loopback http by electron-vite and so is a
+// web URL by every other measure.
+export function isSameOrigin(url: string, current: string): boolean {
+  try {
+    return new URL(url).origin === new URL(current).origin;
+  } catch {
+    return false;
+  }
+}
