@@ -1680,7 +1680,8 @@ function CommentSwitch({
 // file's Viewed checkbox, the hunk's own, the header's fold triangle and its
 // "Open in editor".
 //
-// The two menus are one list with the hunk's mark on the front, since everything
+// The two menus are one list with the file's mark first and the hunk's right
+// under it, since the file's own action is the more common one and everything
 // below that line acts on the file either way. Each of the three pairs shows only
 // the direction the thing isn't already in — the same rule the request row's menu
 // follows for Mark as read/unread — which is also what frees 'c' and 'e' to be
@@ -1709,6 +1710,12 @@ function diffMenuItems({
   onOpenInEditor: () => void;
 }): ContextMenuItem[] {
   const items: ContextMenuItem[] = [];
+  items.push({
+    title: viewed ? 'Unmark file as viewed' : 'Mark file as viewed',
+    icon: viewed ? <MarkFileNotViewedIcon /> : <MarkFileViewedIcon />,
+    accel: 'v',
+    onClick: () => onToggleViewed(file, !viewed),
+  });
   if (hunk)
     items.push({
       title: hunk.viewed ? 'Unmark hunk as viewed' : 'Mark hunk as viewed',
@@ -1716,12 +1723,6 @@ function diffMenuItems({
       accel: 'h',
       onClick: () => onToggleHunkViewed(file, hunk.hash, !hunk.viewed),
     });
-  items.push({
-    title: viewed ? 'Unmark file as viewed' : 'Mark file as viewed',
-    icon: viewed ? <MarkFileNotViewedIcon /> : <MarkFileViewedIcon />,
-    accel: 'v',
-    onClick: () => onToggleViewed(file, !viewed),
-  });
   items.push(
     collapsed
       ? { title: 'Expand file', icon: <ExpandFileIcon />, accel: 'e', onClick: () => onToggleCollapse(file.path) }

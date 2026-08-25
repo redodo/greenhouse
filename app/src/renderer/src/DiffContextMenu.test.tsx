@@ -1,10 +1,10 @@
 // Right-clicking inside a file's diff (ReviewView.tsx's `diffMenuItems` +
 // context-menu.tsx). The header offers the file's own controls; a line of a hunk
-// offers that hunk's Viewed mark on top of them, and the *right* hunk's — which
-// is the thing a delegated handler over one shared line table can get wrong. The
-// same menu serves a request and a GitHub PR, since the diff is one component
-// either way. Each item's letter picks it while the menu is up, and a comment
-// thread in among the lines keeps Chromium's own menu instead.
+// offers that hunk's Viewed mark right under the file's, and the *right* hunk's —
+// which is the thing a delegated handler over one shared line table can get
+// wrong. The same menu serves a request and a GitHub PR, since the diff is one
+// component either way. Each item's letter picks it while the menu is up, and a
+// comment thread in among the lines keeps Chromium's own menu instead.
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
@@ -147,15 +147,15 @@ describe('the diff’s right-click menu', () => {
     expect(titles()).toEqual(['Mark file as viewed', 'Collapse file', 'Open file in editor']);
   });
 
-  it('puts the hunk’s own mark on top of them for a line inside it', async () => {
+  it('puts the hunk’s own mark right under the file’s for a line inside it', async () => {
     installApi();
     renderReview();
     await screen.findByText('src/many.ts');
 
     rightClickLine('src/many.ts', 1);
     expect(titles()).toEqual([
-      'Mark hunk as viewed',
       'Mark file as viewed',
+      'Mark hunk as viewed',
       'Collapse file',
       'Open file in editor',
     ]);
@@ -175,7 +175,7 @@ describe('the diff’s right-click menu', () => {
     // row's menu offers Mark as read or unread but never both. The hunk's lines
     // are folded away by then, so the `@@` row is what is left to right-click.
     rightClickHunkRow('src/many.ts', 2);
-    expect(titles()[0]).toBe('Unmark hunk as viewed');
+    expect(titles()[1]).toBe('Unmark hunk as viewed');
     act(() => screen.getByRole('menuitem', { name: 'Unmark hunk as viewed' }).click());
     await waitFor(() => expect(hunkBoxes('src/many.ts')[2].checked).toBe(false));
   });
@@ -268,7 +268,7 @@ describe('the diff’s right-click menu', () => {
     await waitFor(() => expect(fileEl('src/many.ts').querySelector('tr.split-row')).not.toBeNull());
 
     rightClickLine('src/many.ts', 1);
-    expect(titles()[0]).toBe('Mark hunk as viewed');
+    expect(titles()[1]).toBe('Mark hunk as viewed');
     act(() => screen.getByRole('menuitem', { name: 'Mark hunk as viewed' }).click());
     await waitFor(() => expect(hunkBoxes('src/many.ts').map((b) => b.checked)).toEqual([false, true, false]));
   });
