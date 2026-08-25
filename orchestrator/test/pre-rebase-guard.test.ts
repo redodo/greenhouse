@@ -31,10 +31,21 @@ const IDENT = {
   GIT_COMMITTER_EMAIL: 'jane@example.com',
 };
 
+// pre-commit's G4 check takes the address it expects from a file the container
+// entrypoint writes at `/etc/greenhouse/commit-identity`, never from its own
+// environment (which the committing git rewrites). That path doesn't exist out
+// here, so stand one in via the hook's test seam.
+const IDENTITY_FILE = path.join(
+  fs.mkdtempSync(path.join(os.tmpdir(), 'commit-identity-')),
+  'commit-identity',
+);
+fs.writeFileSync(IDENTITY_FILE, IDENT.GIT_AUTHOR_EMAIL + '\n');
+const HOOK_ENV = { ...IDENT, GREENHOUSE_COMMIT_IDENTITY_FILE: IDENTITY_FILE };
+
 function run(dir: string, args: string[], env: Record<string, string> = {}) {
   return spawnSync('git', ['-C', dir, ...args], {
     encoding: 'utf8',
-    env: { ...process.env, ...IDENT, ...env },
+    env: { ...process.env, ...HOOK_ENV, ...env },
   });
 }
 
@@ -93,7 +104,7 @@ function scratch({ merged = 3, own = 2 } = {}) {
       if (base) env.BASE_BRANCH = base;
       const r = spawnSync('git', ['-C', clone, 'rebase', ...args], {
         encoding: 'utf8',
-        env: { ...process.env, ...IDENT, ...env, ...(base ? {} : { BASE_BRANCH: '' }) },
+        env: { ...process.env, ...HOOK_ENV, ...env, ...(base ? {} : { BASE_BRANCH: '' }) },
       });
       return { ...r, refused: r.status !== 0 };
     },

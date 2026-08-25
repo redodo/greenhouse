@@ -94,11 +94,21 @@ else
 fi
 xin "git reset -q --hard && git checkout -q task/$TASK_ID" >/dev/null 2>&1 || true
 
-# G4: forged human identity is rejected
+# G4: forged human identity is rejected. Both routes a committing git has to
+# name an identity of its own: `-c user.email`, and git's own GIT_AUTHOR_EMAIL
+# env var. The hook takes its expectation from /etc/greenhouse/commit-identity,
+# which the entrypoint wrote, so neither reaches it.
 if xin "echo y >> app.txt && git add -A && git -c user.email=jane@acme.localhost -c user.name=Jane commit -q -m 'forged'" 2>/dev/null; then
   bad "G4 forged human-identity commit was ALLOWED"
 else
   ok "G4 forged human-identity commit rejected"
+fi
+xin "git reset -q --hard" >/dev/null 2>&1 || true
+
+if xin "echo y >> app.txt && git add -A && GIT_AUTHOR_EMAIL=human@example.com GIT_AUTHOR_NAME=Jane git commit -q -m 'forged'" 2>/dev/null; then
+  bad "G4 forged commit via GIT_AUTHOR_EMAIL was ALLOWED"
+else
+  ok "G4 forged commit via GIT_AUTHOR_EMAIL rejected"
 fi
 xin "git reset -q --hard" >/dev/null 2>&1 || true
 

@@ -26,7 +26,7 @@ network. This document pins each guarantee to a mechanism.
 | G1 | Agent has full access to its worktree/clone | RW volume at `/workspace` |
 | G2 | Host repo is only ever *read* | `<repo>/.git` bind-mounted `:ro`; kernel rejects writes |
 | G3 | Agent cannot push code into the host repo | Only git remote is the RO local mount; no network path to it |
-| G4 | Agent commits under one injected identity (normally the host user), never a forged third-party one | Injected `GIT_AUTHOR_*`/`GIT_COMMITTER_*` identity env + `pre-commit` hook (§6). Relaxed from the original "cannot commit as the human": since [`github-integration-spike.md`](./github-integration-spike.md) §1 the agent commits *as* the user on purpose, so nothing needs re-authoring on adopt/merge/publish — safe because nothing lands without a human-gated write-back. |
+| G4 | Agent commits under one injected identity (normally the host user), never a forged third-party one | Injected `GIT_AUTHOR_*`/`GIT_COMMITTER_*` identity env + `pre-commit` hook (§6), which compares the effective author *and* committer against the address the entrypoint recorded at `/etc/greenhouse/commit-identity`, outside the clone, so no `-c user.email=…` or `GIT_AUTHOR_EMAIL=…` on the committing git can move the expectation. Relaxed from the original "cannot commit as the human": since [`github-integration-spike.md`](./github-integration-spike.md) §1 the agent commits *as* the user on purpose, so nothing needs re-authoring on adopt/merge/publish — safe because nothing lands without a human-gated write-back. Enforced against a *misbehaving* agent, not a hostile root one: the agent is container-root, so it could always edit the hook or pass `--no-verify`. The write-back gate, not this hook, is what makes that harmless. |
 | G5 | Agent never commits to `master`/`main` | `pre-commit`/`pre-push` hook (§6) |
 | G5b | Agent never *rewrites* a commit the base branch already contains | `pre-rebase` hook (§6) |
 | G6 | No data exfiltration / rogue pushes to remotes | Egress allowlist → Anthropic API only (§8) |
@@ -548,6 +548,20 @@ entrypoint also mirrors them into `git config user.name/user.email` (falling
 back to `AGENT_*`), and the container can't see the host's global config. This
 is **still a single, known identity** — the agent cannot commit as an arbitrary
 third party, it just now commits as the *user* rather than as a bot.
+
+The entrypoint also writes that resolved address to
+**`/etc/greenhouse/commit-identity`**, once per container start, before the
+clone exists. That file is where the `pre-commit` hook gets its expectation, and
+the reason it is a file at all is that every in-band route is under the
+committing process's control. `git commit` resolves the identity first and
+exports it to its hooks as `GIT_AUTHOR_NAME`/`GIT_AUTHOR_EMAIL`, and that
+resolution already honours `-c user.email=<forged>`, so a hook reading the
+expectation from its own environment compares a forged address against itself
+and agrees. The container's own `AGENT_EMAIL` survives `-c` but is a plain env
+var that a shell can set for one command, and it names the bot rather than the
+host user, so it cannot serve as the expectation either. A file written at
+container setup is reachable by neither.
+
 Belt-and-suspenders hooks (`/opt/git-hooks`, enforced via `core.hooksPath`):
 
 `pre-commit`:
@@ -558,11 +572,25 @@ branch="$(git symbolic-ref --short HEAD)"
 case "$branch" in
   master|main) echo "refusing to commit on $branch" >&2; exit 1 ;;   # G5
 esac
-expected="${GIT_AUTHOR_EMAIL:-${AGENT_EMAIL:-agent@greenhouse.local}}"
-email="$(git config user.email || true)"
-[ "$email" = "$expected" ] || {                                       # G4
-  echo "refusing: commit identity is not $expected ($email)" >&2; exit 1; }
+IFS= read -r expected < /etc/greenhouse/commit-identity            # never from $GIT_AUTHOR_EMAIL
+email_of() { git var "$1" | sed -n 's/^.*<\(.*\)>.*/\1/p'; }       # EFFECTIVE identity
+for e in "$(email_of GIT_AUTHOR_IDENT)" "$(email_of GIT_COMMITTER_IDENT)"; do
+  [ "$e" = "$expected" ] || {                                       # G4
+    echo "refusing: commit identity is not $expected ($e)" >&2; exit 1; }
+done
 ```
+
+A missing or empty `/etc/greenhouse/commit-identity` refuses the commit rather
+than falling back to something guessable: the entrypoint writes it on every
+start, so its absence means the container was not set up by us. The hooks run
+from a checkout too, by the host-side `node:test` suite, which cannot create
+that path and names its own file in `$GREENHOUSE_COMMIT_IDENTITY_FILE` instead;
+the hook honours that variable only when it is *not* running as
+`/opt/git-hooks/pre-commit`, so inside a container the variable is dead and the
+seam is unreachable without having replaced the hooks first.
+`orchestrator/sandbox/scripts/demo.sh` asserts both forgery routes (`-c
+user.email=` and `GIT_AUTHOR_EMAIL=`) are rejected, which is the regression test
+for this.
 
 `pre-push` (defense-in-depth; there is no network remote to push to anyway):
 ```sh

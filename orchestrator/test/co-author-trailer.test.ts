@@ -32,6 +32,17 @@ const IDENT = {
   GIT_COMMITTER_EMAIL: 'jane@example.com',
 };
 
+// pre-commit's G4 check takes the address it expects from a file the container
+// entrypoint writes at `/etc/greenhouse/commit-identity`, never from its own
+// environment (which the committing git rewrites). That path doesn't exist out
+// here, so stand one in via the hook's test seam.
+const IDENTITY_FILE = path.join(
+  fs.mkdtempSync(path.join(os.tmpdir(), 'commit-identity-')),
+  'commit-identity',
+);
+fs.writeFileSync(IDENTITY_FILE, IDENT.GIT_AUTHOR_EMAIL + '\n');
+const HOOK_ENV = { ...IDENT, GREENHOUSE_COMMIT_IDENTITY_FILE: IDENTITY_FILE };
+
 // A clone laid out the way a task's workspace is (`<workspace_dir>/repo`), so
 // the same paths `recordModelInfo` writes are the ones the hook reads.
 function scratchRepo({ model }: { model: { id: string; name: string } | string | null }) {
@@ -41,7 +52,7 @@ function scratchRepo({ model }: { model: { id: string; name: string } | string |
   const g = (...args: string[]) => {
     const r = spawnSync('git', ['-C', dir, ...args], {
       encoding: 'utf8',
-      env: { ...process.env, ...IDENT },
+      env: { ...process.env, ...HOOK_ENV },
     });
     if (r.status !== 0) throw new Error(`git ${args.join(' ')} failed: ${r.stderr || r.stdout}`);
     return r.stdout;

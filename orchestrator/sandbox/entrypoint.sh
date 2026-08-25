@@ -22,6 +22,20 @@ AGENT_EMAIL="${AGENT_EMAIL:-agent@greenhouse.local}"
 GIT_AUTHOR_NAME="${GIT_AUTHOR_NAME:-$AGENT_NAME}"
 GIT_AUTHOR_EMAIL="${GIT_AUTHOR_EMAIL:-$AGENT_EMAIL}"
 
+# Record that resolved address where the pre-commit hook (G4) can read it, on
+# every start, outside the clone and outside the bind mount. The hook used to
+# take its expectation from its own GIT_AUTHOR_EMAIL, but `git commit` exports
+# the identity it has just resolved into the hook's environment, and that
+# resolution honours `-c user.email=<forged>`, so the hook compared a forged
+# address against itself and let every forgery through. Nothing a committing
+# git can pass (`-c`, a repo config, an env var) reaches this file, which is
+# the whole point of writing it here; the hook refuses to commit at all if it
+# is missing, so a container that never ran this line fails closed.
+mkdir -p /etc/greenhouse
+rm -f /etc/greenhouse/commit-identity          # `podman start` re-runs this over the old fs
+printf '%s\n' "$GIT_AUTHOR_EMAIL" > /etc/greenhouse/commit-identity
+chmod 0444 /etc/greenhouse/commit-identity
+
 export HOME=/workspace/.home                # session + config persist on bind mount
 mkdir -p "$HOME"
 
