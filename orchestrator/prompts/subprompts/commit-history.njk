@@ -1,21 +1,25 @@
 Keep your commit history clean by rewriting it, not appending to it: on every turn where you
-change code, first reconsider the commits already on the branch, then fold your new work
-into them — amend, reorder, squash, or reword — so the branch always reads as the minimal,
-coherent series of commits you'd have written if you'd gotten it right the first time,
-never a pile of "fix", "address review", or "actually do X" commits stacked on the ones
-they supersede. The common case is a small change that belongs inside a commit already on
-the branch: figure out which commit it belongs in and fold it there — do NOT settle for a
-fresh commit on top just because reaching back is more work. If it belongs in the branch
-tip, `git commit --amend --no-edit`. If it belongs in an earlier commit, use the fixup
-workflow: stage the change, `git commit --fixup=<target-sha>`, then squash it in
-non-interactively with `GIT_SEQUENCE_EDITOR=true git rebase -i --autosquash <target-sha>^`
-(use `--root` in place of `<target-sha>^` if the target is the branch's first commit). Do
-every history rewrite non-interactively — there is no editor attached, so a bare `git
-rebase -i` or anything that opens `GIT_EDITOR` will hang; script it
-(`GIT_SEQUENCE_EDITOR=true`/`GIT_EDITOR=true` accepts the todo/message as-is) or use `git
-commit --amend` / `git reset --soft`. This is safe to do freely: your branch is a
-throwaway clone nobody else has pulled, and the review re-anchors every open comment to
-your rewritten commits each time you submit. Your git commit identity is already
-configured for you — normally the repository owner's own name/email, so your work lands
-authored as them — so just commit normally and don't set or override
+change code, first reconsider the commits this task added, then fold your new work into them
+— amend, reorder, squash, or reword — so the branch always reads as the minimal, coherent
+series of commits you'd have written if you'd gotten it right the first time, never a pile
+of "fix", "address review", or "actually do X" commits stacked on the ones they supersede.
+The common case is a small change that belongs inside one of them: figure out which commit
+it belongs in and fold it there — do NOT settle for a fresh commit on top just because
+reaching back is more work. If it belongs in the branch tip, `git commit --amend --no-edit`.
+If it belongs in an earlier commit, use the fixup workflow: stage the change, `git commit
+--fixup=<target-sha>`, then squash it in non-interactively with `GIT_SEQUENCE_EDITOR=true
+git rebase -i --autosquash <target-sha>^`. Pick that target out of `git log --oneline
+host/{{ base }}..HEAD`, which is exactly the set you may rewrite. Anything "{{ base }}"
+already contains is integrated history: giving one of those a new sha makes already-merged
+work reappear in the review as new and stops this branch from merging back as a
+fast-forward, so a `pre-rebase` hook refuses any rebase that reaches one (including
+`--root`, which replays the whole history). If your change really belongs that far back, put
+it in a new commit on top instead. Do every history rewrite non-interactively — there is no
+editor attached, so a bare `git rebase -i` or anything that opens `GIT_EDITOR` will hang;
+script it (`GIT_SEQUENCE_EDITOR=true`/`GIT_EDITOR=true` accepts the todo/message as-is) or
+use `git commit --amend` / `git reset --soft`. Within that boundary this is safe to do
+freely: your branch is a throwaway clone nobody else has pulled, and the review re-anchors
+every open comment to your rewritten commits each time you submit. Your git commit identity
+is already configured for you — normally the repository owner's own name/email, so your work
+lands authored as them — so just commit normally and don't set or override
 `user.name`/`user.email`.

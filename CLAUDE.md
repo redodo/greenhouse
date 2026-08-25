@@ -340,7 +340,10 @@ Renderer (React, app/src/renderer)  ──ipcRenderer.invoke──►  Main (Ele
   up by `pre-commit`/`pre-push` hooks that reject commits to protected branches
   (`master`/`main`/`trunk`) or non-agent identities. See `orchestrator/sandbox/hooks/` for
   the actual hook scripts and [`container-sandbox.md`](./design/container-sandbox.md) §6 for the guarantee
-  table (G1–G7). A third hook there, `prepare-commit-msg`, credits the model as a
+  table (G1–G7). A `pre-rebase` hook beside them refuses any rebase that would
+  rewrite a commit the base branch already contains (G5b) — the review diff is
+  computed against the base, so an already-integrated commit handed a new sha
+  comes back as new work. A fourth hook, `prepare-commit-msg`, credits the model as a
   co-author (`Co-Authored-By: Claude Opus 5 <noreply@anthropic.com>`) when the
   agent's message doesn't already, naming the model the orchestrator recorded in
   `.agent/model.json` from Claude Code's `system`/`init` event (`recordModelInfo`,

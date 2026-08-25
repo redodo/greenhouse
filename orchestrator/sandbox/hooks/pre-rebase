@@ -1,0 +1,86 @@
+#!/usr/bin/env bash
+# G5b: never rewrite a commit the base branch already contains.
+#
+# `git rebase` replays <upstream>..<branch> and hands every replayed commit a new
+# sha. For the commits this task added that is the whole point. For a commit the
+# base already has it is a bug with consequences the agent never sees: the review
+# diff is computed against the base, so an already-integrated commit that comes
+# back under a new sha reads as brand-new work, and "Merge to base" can no longer
+# fast-forward a branch whose history no longer contains the base's own.
+#
+# The way an agent gets there is by picking a fixup target that is too old:
+# `git commit --fixup=<sha>` then `git rebase -i --autosquash <sha>^`, where <sha>
+# turned out to be a commit the human merged weeks ago rather than one this task
+# wrote. `pre-rebase` is the place to catch it, because git runs it before
+# touching anything, so a refusal leaves no half-finished rebase behind.
+#
+# Args (githooks(5)): $1 is the upstream being rebased onto, or the literal
+# "--root" for `git rebase --root`; $2 is the branch being rebased, omitted when
+# it is the current one.
+set -euo pipefail
+
+upstream="${1:-}"
+branch="${2:-HEAD}"
+
+# BASE_BRANCH is injected by the orchestrator (`podman run -e`). Without it this
+# is one of the standalone sandbox scripts, or some repo nobody named a base for,
+# and there is nothing to measure "already integrated" against.
+base="${BASE_BRANCH:-}"
+[ -n "$base" ] || exit 0
+
+# Resolved the same way the orchestrator resolves it host-side (resolveRef in
+# src/git.ts): the `host/<base>` mirror first, because the clone's LOCAL branch of
+# that name is frozen at clone time and never advances, and the bare name only as
+# a fallback for a base that exists nowhere else (an `origin/<x>` snapshot, a raw
+# sha).
+base_ref=
+for candidate in "host/$base" "$base"; do
+  if git rev-parse --verify --quiet "$candidate^{commit}" >/dev/null; then
+    base_ref="$candidate"
+    break
+  fi
+done
+[ -n "$base_ref" ] || exit 0
+
+# The newest commit the branch and the base share. Everything this branch can
+# reach that the base already has is an ancestor of it, so it is both the boundary
+# and the oldest upstream a rebase may legitimately start from.
+#
+# It reads the clone's own mirror of the base, which only advances when something
+# fetches, so a base that moved on the host since puts the boundary further back
+# than the truth. That is the safe direction: the guard can let through a rebase
+# it might have caught, but it never refuses a legitimate one.
+fork="$(git merge-base "$branch" "$base_ref" 2>/dev/null || true)"
+[ -n "$fork" ] || exit 0   # no shared history, so nothing of the base's to protect
+
+# A rebase replays exactly what its upstream cannot reach, so it stays clear of
+# the base precisely when the boundary is already behind that upstream. `--root`
+# reaches nothing at all, so it always replays the boundary itself.
+if [ -n "$upstream" ] && [ "$upstream" != "--root" ] &&
+   git merge-base --is-ancestor "$fork" "$upstream" 2>/dev/null; then
+  exit 0
+fi
+
+# Refusing. Name what would have been rewritten and what the safe target is: the
+# doomed commits are exactly <upstream>..<fork>, and the oldest of them is usually
+# the fixup target that was picked.
+if [ -n "$upstream" ] && [ "$upstream" != "--root" ]; then
+  doomed="$upstream..$fork"
+else
+  doomed="$fork"
+fi
+count="$(git rev-list --count "$doomed")"
+oldest="$(git log -1 --format='%h %s' "$(git rev-list "$doomed" | tail -1)")"
+boundary="$(git rev-parse --short "$fork")"
+
+cat >&2 <<EOF
+pre-rebase: refusing to rebase from '${upstream:---root}'.
+It would rewrite $count commit(s) that "$base" already contains, back to
+    $oldest
+Those are integrated history: rewriting one gives it a new sha, so already-merged work
+reappears in the review as new and the branch stops merging back into "$base" as a
+fast-forward. \`git log --oneline $base_ref..$branch\` lists the commits you may rewrite,
+and $boundary is the oldest upstream a rebase here may start from. If your change really
+belongs in a commit older than that, put it in a new commit on top instead.
+EOF
+exit 1

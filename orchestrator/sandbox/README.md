@@ -18,6 +18,7 @@ Containerfile          # node:22-slim + git + hooks + stub MCP server
 entrypoint.sh          # clone base from RO /origin.git, make task branch, set identity
 hooks/pre-commit       # G4/G5: reject protected-branch + non-agent commits
 hooks/pre-push         # G5: reject pushes to protected refs
+hooks/pre-rebase       # G5b: reject a rebase that would rewrite what base already has
 hooks/prepare-commit-msg # credit the model as Co-Authored-By when the message doesn't
 mcp-server/server.js   # stub MCP stdio server (6 tools → signals.jsonl)
 mcp-server/mcp.json    # registration (--mcp-config for real Claude Code runs)

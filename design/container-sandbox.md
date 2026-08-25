@@ -28,6 +28,7 @@ network. This document pins each guarantee to a mechanism.
 | G3 | Agent cannot push code into the host repo | Only git remote is the RO local mount; no network path to it |
 | G4 | Agent commits under one injected identity (normally the host user), never a forged third-party one | Injected `GIT_AUTHOR_*`/`GIT_COMMITTER_*` identity env + `pre-commit` hook (§6). Relaxed from the original "cannot commit as the human": since [`github-integration-spike.md`](./github-integration-spike.md) §1 the agent commits *as* the user on purpose, so nothing needs re-authoring on adopt/merge/publish — safe because nothing lands without a human-gated write-back. |
 | G5 | Agent never commits to `master`/`main` | `pre-commit`/`pre-push` hook (§6) |
+| G5b | Agent never *rewrites* a commit the base branch already contains | `pre-rebase` hook (§6) |
 | G6 | No data exfiltration / rogue pushes to remotes | Egress allowlist → Anthropic API only (§8) |
 | G7 | Subscription credential never persists in the image | Injected at `run` via env/secret (§7) |
 
@@ -432,7 +433,7 @@ if [ ! -d /workspace/repo/.git ]; then
   url="$(git --git-dir="$ORIGIN_GITDIR" config --get remote.origin.url || true)"
   [ -n "$url" ] && git remote add origin "$url" && \
     git fetch --prune --no-tags host "+refs/remotes/origin/*:refs/remotes/origin/*"
-  git config core.hooksPath /opt/git-hooks        # G4/G5 hooks
+  git config core.hooksPath /opt/git-hooks        # G4/G5/G5b hooks
   # Fork off TIP when set (existing work to rework, github-integration-spike.md
   # §4), else BASE_BRANCH. BASE_BRANCH stays the merge target either way.
   git checkout -b "task/$TASK_ID" "${TIP:-$BASE_BRANCH}"  # never work on the base branch
@@ -522,7 +523,7 @@ the container is stopped and restarted (freeze/thaw, §9).
 
 ---
 
-## 6. Git identity enforcement (G4, G5)
+## 6. Git identity and history enforcement (G4, G5, G5b)
 
 **Injected identity** via the task env-file (§7). Since
 [`github-integration-spike.md`](./github-integration-spike.md) §1 the commit identity is normally the **host
@@ -577,7 +578,63 @@ done
 The blast radius is nil regardless — all commits land in a throwaway clone that
 only reaches the host repo via the explicit, host-side **Adopt** pull.
 
-**Model credit.** Commits also carry the model as a co-author, added by a third
+**Rewriting integrated history (G5b).** G5 keeps the agent off the base branch;
+its sibling keeps the agent out of the base branch's *past*. `git rebase` replays
+`<upstream>..<branch>` and gives every replayed commit a new sha, which is right
+for the commits the task added and wrong for any commit the base already has: the
+review diff is computed against the base, so an already-integrated commit that
+comes back under a new sha reads as brand-new work, and **Merge to base** can no
+longer fast-forward a branch whose history no longer contains the base's own. The
+way an agent gets there is by picking a fixup target that is too old (`git commit
+--fixup=<sha>` then `git rebase -i --autosquash <sha>^`, where `<sha>` turned out
+to be a commit the human merged weeks ago).
+
+`pre-rebase` (git runs it before touching anything, so a refusal leaves no
+half-finished rebase behind):
+
+```sh
+#!/usr/bin/env bash
+upstream="${1:-}"; branch="${2:-HEAD}"               # "--root" when there is no upstream
+base_ref=host/$BASE_BRANCH                            # or bare $BASE_BRANCH; see below
+fork="$(git merge-base "$branch" "$base_ref")"        # newest commit the two share
+git merge-base --is-ancestor "$fork" "$upstream" && exit 0   # boundary already behind us
+n="$(git rev-list --count "$upstream..$fork")"                # what it would rewrite
+echo "refusing: $n commit(s) $BASE_BRANCH already has" >&2; exit 1            # G5b
+```
+
+![Which commits a rebase may rewrite](./rebase-boundary.svg)
+
+The whole check is that boundary commit. Everything the branch can reach that the
+base already has is an ancestor of it, and a rebase replays exactly what its
+upstream cannot reach, so the rebase stays clear of integrated history precisely
+when the boundary is already behind the upstream. That makes the boundary both
+the test and the advice the refusal prints: it is the oldest upstream a rebase
+here may start from. `--root` reaches nothing, so it always replays the boundary
+itself and is always refused.
+
+The base is resolved the way the orchestrator resolves it host-side
+(`resolveRef` in `src/git.ts`): `host/<base>` first, since the clone's *local*
+branch of that name is frozen at clone time and never advances, then the bare
+name for a base that exists nowhere else. That mirror only advances when
+something fetches, so a base that moved on the host since puts the boundary
+further back than the truth — the safe direction, since the guard can then let
+through a rebase it might have caught but never refuses a legitimate one.
+Rebasing onto a base that has moved (`git fetch host <base>` then `git rebase
+FETCH_HEAD`, which is what the turn prompt asks for) is unaffected either way:
+that fetch advances `host/<base>` too, and the boundary is an ancestor of
+`FETCH_HEAD` regardless. A container with no `BASE_BRANCH` injected — the
+standalone sandbox scripts — has nothing to measure "already integrated"
+against and is not second-guessed.
+
+Two things this deliberately does not do. It does not catch `git commit --amend`
+on a branch tip the base already contains: git tells no hook that a commit is an
+amend (`prepare-commit-msg` learns it only when no `-m` was passed), and the
+window for it is narrow, since a task that has committed anything of its own has
+a tip of its own to amend. And `git rebase --no-verify` skips it, like every
+other hook here — the guard is aimed at an agent getting the target wrong, not at
+one determined to route around it.
+
+**Model credit.** Commits also carry the model as a co-author, added by a fourth
 hook in the same directory:
 
 `prepare-commit-msg`:

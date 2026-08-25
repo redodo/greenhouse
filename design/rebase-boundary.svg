@@ -1,0 +1,80 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 860 400" width="860" height="400" role="img"
+     aria-label="A commit chain split at the fork point: commits the base branch already contains are immutable, commits the task added may be rewritten, and a rebase is refused when its upstream sits left of the fork point.">
+  <title>Which commits a rebase may rewrite</title>
+  <defs>
+    <pattern id="hatch" width="7" height="7" patternTransform="rotate(45)" patternUnits="userSpaceOnUse">
+      <line x1="0" y1="0" x2="0" y2="7" stroke="#7f93b0" stroke-opacity="0.16" stroke-width="2"/>
+    </pattern>
+    <marker id="tick-refused" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M0 0 L10 5 L0 10 Z" fill="#d97757"/>
+    </marker>
+    <marker id="tick-allowed" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M0 0 L10 5 L0 10 Z" fill="#7fb069"/>
+    </marker>
+  </defs>
+
+  <style>
+    .bg    { fill: #17181a; }
+    .h1    { font: 600 19px ui-sans-serif, -apple-system, "Segoe UI", Roboto, sans-serif; fill: #e8e6e1; }
+    .sub   { font: 400 13px ui-sans-serif, -apple-system, "Segoe UI", Roboto, sans-serif; fill: #9b978d; }
+    .cap   { font: 600 12.5px ui-sans-serif, -apple-system, "Segoe UI", Roboto, sans-serif; }
+    .note  { font: 400 12px ui-sans-serif, -apple-system, "Segoe UI", Roboto, sans-serif; fill: #9b978d; }
+    .sha   { font: 400 12px ui-monospace, "SF Mono", Menlo, monospace; fill: #b9b5ab; }
+    .cmd   { font: 400 12px ui-monospace, "SF Mono", Menlo, monospace; }
+    .verdict { font: 600 12px ui-sans-serif, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  </style>
+
+  <rect class="bg" x="0" y="0" width="860" height="400" rx="8"/>
+
+  <text class="h1" x="40" y="42">Which commits a rebase may rewrite</text>
+  <text class="sub" x="40" y="64">The fork point is the whole test: a rebase replays everything its upstream cannot reach.</text>
+  <text class="note" x="40" y="104" fill="#6f6b63">older</text>
+  <text class="note" x="820" y="104" text-anchor="end" fill="#6f6b63">newer</text>
+
+  <!-- band: integrated history (dashed border + hatch, so it reads without colour) -->
+  <rect x="40" y="128" width="480" height="150" rx="10" fill="url(#hatch)" stroke="#7f93b0"
+        stroke-width="1.5" stroke-dasharray="7 5" stroke-opacity="0.75"/>
+  <text class="cap" x="56" y="152" fill="#a8bcd8">Already on "main" &#183; immutable</text>
+  <text class="note" x="56" y="170">rewriting one gives integrated work a new sha</text>
+
+  <!-- band: this task's own commits (solid border) -->
+  <rect x="544" y="128" width="276" height="150" rx="10" fill="#7fb069" fill-opacity="0.10"
+        stroke="#7fb069" stroke-width="1.5" stroke-opacity="0.85"/>
+  <text class="cap" x="560" y="152" fill="#9ecb87">Added by this task</text>
+  <text class="note" x="560" y="170">yours to amend, squash and reorder</text>
+
+  <!-- the chain -->
+  <line x1="96" y1="222" x2="756" y2="222" stroke="#4a4d52" stroke-width="2"/>
+
+  <circle cx="110" cy="222" r="7" fill="#3a444f" stroke="#7f93b0" stroke-width="1.5"/>
+  <circle cx="220" cy="222" r="11" fill="#3a444f" stroke="#7f93b0" stroke-width="1.8"/>
+  <circle cx="340" cy="222" r="11" fill="#3a444f" stroke="#7f93b0" stroke-width="1.8"/>
+  <circle cx="452" cy="222" r="13" fill="#3a444f" stroke="#a8bcd8" stroke-width="2.4"/>
+  <circle cx="614" cy="222" r="11" fill="#2f4030" stroke="#7fb069" stroke-width="1.8"/>
+  <circle cx="726" cy="222" r="11" fill="#2f4030" stroke="#7fb069" stroke-width="1.8"/>
+
+  <text class="sha" x="220" y="256" text-anchor="middle">6a91fa5</text>
+  <text class="sha" x="340" y="256" text-anchor="middle">e5d3462</text>
+  <text class="sha" x="452" y="256" text-anchor="middle">f236bf2</text>
+
+  <!-- the fork point's ref -->
+  <rect x="404" y="176" width="96" height="21" rx="10.5" fill="#2b3c50" stroke="#a8bcd8" stroke-width="1"/>
+  <text class="sha" x="452" y="191" text-anchor="middle" fill="#cfe0f5">host/main</text>
+
+  <!-- the boundary -->
+  <line x1="532" y1="112" x2="532" y2="250" stroke="#cfe0f5" stroke-width="1.6" stroke-dasharray="4 4" stroke-opacity="0.65"/>
+  <text class="note" x="532" y="104" text-anchor="middle" fill="#cfe0f5">fork point</text>
+
+  <!-- verdicts: two candidate upstreams -->
+  <line x1="284" y1="316" x2="284" y2="240" stroke="#d97757" stroke-width="1.8" marker-end="url(#tick-refused)"/>
+  <line x1="284" y1="316" x2="252" y2="316" stroke="#d97757" stroke-width="1.8"/>
+  <text class="cmd" x="252" y="336" text-anchor="middle" fill="#e8a68c">git rebase -i --autosquash e5d3462^</text>
+  <text class="verdict" x="252" y="356" text-anchor="middle" fill="#d97757">&#10007; refused</text>
+  <text class="note" x="252" y="374" text-anchor="middle">replays 2 commits "main" already has</text>
+
+  <line x1="532" y1="316" x2="532" y2="240" stroke="#7fb069" stroke-width="1.8" marker-end="url(#tick-allowed)"/>
+  <line x1="532" y1="316" x2="632" y2="316" stroke="#7fb069" stroke-width="1.8"/>
+  <text class="cmd" x="632" y="336" text-anchor="middle" fill="#9ecb87">git rebase -i --autosquash f236bf2</text>
+  <text class="verdict" x="632" y="356" text-anchor="middle" fill="#7fb069">&#10003; allowed</text>
+  <text class="note" x="632" y="374" text-anchor="middle">the oldest upstream a rebase here may use</text>
+</svg>
