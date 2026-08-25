@@ -3,6 +3,10 @@ node_modules/
 
 # build output
 app/out/
+# packaged release artifacts + the orchestrator copy staged into them
+# (app/scripts/release.sh)
+app/dist-release/
+app/.orchestrator-stage/
 app/scripts/*.bundle.js
 app/scripts/*.bundle.css
 # capture-time fixtures a screenshot harness generates (screenshot-codebase-loc.sh)

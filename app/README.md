@@ -122,6 +122,15 @@ The gesture is reviewable headlessly, real bundle and all, with
   bundled by electron-vite, while the orchestrator is never compiled at all —
   node strips its types and runs the source, so the path spawned below is
   `../orchestrator/bin/server.ts` itself.
+- **A packaged build needs no Node at all.** The system-`node` requirement
+  above is a dev-checkout arrangement. `scripts/release.sh` +
+  `electron-builder.yml` stage the orchestrator (sources, prompts, sandbox
+  image sources, its production `node_modules`) under the app's `resources/`,
+  and an installed app spawns that copy with its **own** binary in
+  `ELECTRON_RUN_AS_NODE` mode (`src/main/orchestrator-client.ts`): Electron
+  ≥43 bundles Node 24, whose `node:sqlite` and default type stripping are all
+  `bin/server.ts` needs. Dev runs keep spawning system `node` exactly as
+  before — the packaged/dev fork is `process.defaultApp`.
 - **Electron's binary is ours to download.** `electron` on npm is a ~1MB package
   that fetches its ~120MB platform binary separately, and **electron 42.0.0
   removed the `postinstall` script** that used to do it (replaced by an

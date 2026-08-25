@@ -39,7 +39,13 @@ upgrade path other than `git pull`.
 
 ## Getting it running
 
-Prerequisites:
+If someone handed you a **packaged build** (an AppImage or a mac zip — see
+[Releasing](#releasing)), you can skip everything about Node and Bun below:
+the download carries its own runtime and the orchestrator with it. You still
+need rootless Docker (step 1), git, and the Claude Code CLI for auth — and
+steps in [First run](#3-first-run) apply unchanged.
+
+Prerequisites (for running from source):
 
 | Install | Why |
 | --- | --- |
@@ -136,3 +142,36 @@ copies. This repo is self-hosting, so its own
 | `Electron uninstall` from `bun run dev` | Electron's binary was never downloaded — `app/`'s `postinstall` didn't run. `cd app && node node_modules/electron/install.js`. |
 | The app can't find the orchestrator at startup | `bun run dev` was run from somewhere other than `app/`. |
 | A red banner says the orchestrator server died | Its last 60 stderr lines are in the banner; the fatal-error report is in `~/.greenhouse/diagnostics`. |
+
+## Releasing
+
+One command builds the downloadable artifacts, on a Linux machine with the
+normal dev toolchain (plus `zip`) and network:
+
+```sh
+bash app/scripts/release.sh          # both platforms; or `linux` / `mac` for one
+```
+
+It deposits three files into `app/dist-release/`:
+
+| Artifact | For |
+| --- | --- |
+| `greenhouse-<version>-linux-x86_64.AppImage` | Linux. `chmod +x` it and run it — browsers drop the execute bit. Needs `libfuse2` (most distros have it; without it, `--appimage-extract-and-run` works). |
+| `greenhouse-<version>-mac-arm64.zip` | Apple Silicon Macs. |
+| `greenhouse-<version>-mac-x64.zip` | Intel Macs. |
+
+Each is the whole product: the app plus the orchestrator staged under its
+`resources/`, which a packaged install runs with the app's **own** binary in
+`ELECTRON_RUN_AS_NODE` mode — so a machine that downloads one needs no Node,
+Bun, or checkout, just the [prerequisites](#getting-it-running) that aren't
+toolchain: rootless Docker, git, the Claude CLI, and optionally `rg`/`gh`.
+
+The mac bundles are **ad-hoc signed** (with [rcodesign](https://github.com/indygreg/apple-platform-rs),
+which the script fetches on first use — packaging invalidates the signature
+Electron ships with, and Apple Silicon refuses to launch a bundle whose
+resource seal is broken). Ad-hoc means launchable but not from an identified
+developer: the first open is right-click ▸ Open, or on newer macOS System
+Settings → Privacy & Security → **Open Anyway**, once per machine. Signing
+with a real Developer ID certificate and notarizing — both possible from
+Linux with the same rcodesign — would remove that step, when there's a
+certificate to do it with.

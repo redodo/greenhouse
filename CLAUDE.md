@@ -64,6 +64,8 @@ bun run build        # bundle main/preload/renderer, no display needed
 bun run preview      # preview a production build
 bun run test         # renderer component tests (Vitest + jsdom), one pass
 bun run typecheck    # tsc --noEmit over app, tests and scripts/ capture harnesses
+bash scripts/release.sh   # downloadable builds (Linux AppImage + ad-hoc-signed mac
+                          # zips, orchestrator included) into dist-release/ — README "Releasing"
 ```
 
 Vitest transpiles without typechecking (and neither `electron-vite` nor `esbuild`
@@ -172,8 +174,9 @@ machine unusable (or if a CI box wants the wall time back). The measured sweep
 behind each, and what it would take to make the suite genuinely cheaper, is
 [`test-suite-cost.md`](./design/test-suite-cost.md).
 
-Requires: system `node` on PATH (the orchestrator server is spawned by the app
-under system Node, not Electron's bundled one, because it needs `node:sqlite`),
+Requires: system `node` on PATH (a dev checkout's orchestrator server is
+spawned by the app under system Node — a packaged build uses the app's own
+binary instead, see the Architecture note below),
 rootless Podman configured, and the `greenhouse-agent:real` image built (see
 `orchestrator/sandbox/`) — or just let the orchestrator build it on first task
 creation via `ensureImage()`. Two host binaries are shelled out to and aren't
@@ -253,10 +256,16 @@ Renderer (React, app/src/renderer)  ──ipcRenderer.invoke──►  Main (Ele
   `app/src/main/orchestrator-client.ts` bridges the newline-JSON stdio protocol
   (`{id,cmd,args}` → `{type:'reply'|'event',...}`) into promises + an event
   emitter.
-- The orchestrator runs under **system Node** (spawned with
-  `--experimental-sqlite`) rather than Electron's bundled Node, purely because it
-  needs `node:sqlite`. This is why the app/orchestrator split exists as two
-  separate processes instead of one in-process module.
+- The orchestrator runs as its own process: in a dev checkout under **system
+  Node** (spawned with `--experimental-sqlite`), historically because Electron's
+  bundled Node lacked `node:sqlite` — the origin of the app/orchestrator split
+  as two processes instead of one in-process module. A **packaged build**
+  (`app/scripts/release.sh` + `electron-builder.yml`) instead runs the copy
+  staged under `resources/` with the app's **own binary** in
+  `ELECTRON_RUN_AS_NODE` mode — Electron ≥43 bundles Node 24, which has
+  `node:sqlite` — so an installed app needs no Node on the machine. The
+  dev/packaged fork is `serverInvocation()` in
+  `app/src/main/orchestrator-client.ts`.
 - When that server **dies**, the app says so instead of just going quiet: it is
   spawned with `--report-on-fatalerror` and its diagnostics pointed at
   `~/.greenhouse/diagnostics` (the fatal-error report needs

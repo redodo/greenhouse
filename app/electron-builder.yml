@@ -1,0 +1,49 @@
+# Packaging for the downloadable release (scripts/release.sh drives this).
+#
+# The application itself is just `out/` — main and preload import nothing from
+# node_modules (everything the renderer uses is bundled by electron-vite), so
+# node_modules is excluded outright rather than shipped as dead weight.
+#
+# The orchestrator rides along under resources/orchestrator: release.sh stages
+# a runtime copy (sources + prompts + sandbox image sources + its one
+# production dependency) into .orchestrator-stage/, and the packaged app runs
+# resources/orchestrator/bin/server.ts with its own binary in
+# ELECTRON_RUN_AS_NODE mode (src/main/orchestrator-client.ts) — no system Node
+# required on the machine that downloads this.
+appId: dev.greenhouse.app
+productName: Greenhouse
+directories:
+  buildResources: resources # icon.png (1024×1024; auto-converted to .icns for mac)
+  output: dist-release
+files:
+  - out/**
+  - '!node_modules/**'
+npmRebuild: false # no native modules anywhere in the tree
+# The stage holds a single orchestrator/ dir rather than being the orchestrator
+# dir itself: electron-builder's copier hardcodes "drop a root-level
+# node_modules" for every file set (app-builder-lib's createFilter), and the
+# orchestrator's production node_modules must ship. One directory down it's a
+# "subnode_modules", which the same filter deliberately allows.
+extraResources:
+  - from: .orchestrator-stage
+linux:
+  target:
+    - target: AppImage
+      arch: [x64]
+  category: Development
+  artifactName: greenhouse-${version}-linux-${arch}.${ext}
+  # Name the packaged .desktop entry after package.json's `desktopName`
+  # ("greenhouse" — Electron derives the window's Wayland app_id / X11 WM_CLASS
+  # from that field, and the entry's StartupWMClass must match for desktop
+  # environments to associate the window with its icon). Same id the dev-run
+  # desktop entry uses (installLinuxDesktopEntry in src/main/index.ts).
+  syncDesktopName: true
+mac:
+  # `dir` (a bare Greenhouse.app), not `zip`: release.sh ad-hoc signs the
+  # bundle with rcodesign first — cross-built apps arrive with a broken bundle
+  # seal, which Apple Silicon refuses to launch at all — and then zips it
+  # itself with symlinks preserved.
+  target:
+    - target: dir
+      arch: [arm64, x64]
+  category: public.app-category.developer-tools

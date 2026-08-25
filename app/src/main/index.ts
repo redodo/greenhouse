@@ -12,6 +12,7 @@ import {
   shell,
 } from 'electron';
 import { join } from 'path';
+import { execFileSync } from 'child_process';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
@@ -90,6 +91,29 @@ StartupWMClass=${LINUX_DESKTOP_ID}
   }
 }
 installLinuxDesktopEntry(icon);
+
+// A macOS app launched from Finder/the Dock inherits launchd's PATH
+// (/usr/bin:/bin:/usr/sbin:/sbin), not the login shell's — so the `docker`,
+// `git`, `gh`, `rg` a Homebrew user actually has would be invisible to the
+// orchestrator and to everything it spawns. Graft the login shell's PATH into
+// our environment once, before the orchestrator server (which inherits it) is
+// started. Packaged only: a dev run comes from a terminal that already has the
+// real PATH, and Linux desktop launches get a full PATH from the session.
+function adoptLoginShellPath(): void {
+  if (process.platform !== 'darwin' || !app.isPackaged) return;
+  try {
+    const shell = process.env.SHELL || '/bin/zsh';
+    const out = execFileSync(shell, ['-l', '-c', 'printf %s "$PATH"'], {
+      encoding: 'utf8',
+      timeout: 5_000,
+    });
+    if (out.trim()) process.env.PATH = out.trim();
+  } catch {
+    // best-effort: with the default PATH, missing tools still get reported
+    // by name where they're needed (git.ts, github.ts) instead of failing here
+  }
+}
+adoptLoginShellPath();
 
 // A second launch (e.g. double-clicking the icon while the first instance is
 // still starting up) would otherwise spawn its own orchestrator server against

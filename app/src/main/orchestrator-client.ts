@@ -4,10 +4,36 @@ import fs from 'fs';
 import { join } from 'path';
 import { resolveHomeDir } from './home-dir';
 
-// Spawns the orchestrator server under SYSTEM node (node:sqlite needs a newer
-// Node than Electron bundles) and bridges its newline-JSON stdio protocol into
-// request/reply promises + an 'event' EventEmitter channel.
-const SERVER = join(process.cwd(), '..', 'orchestrator', 'bin', 'server.ts');
+// Spawns the orchestrator server and bridges its newline-JSON stdio protocol
+// into request/reply promises + an 'event' EventEmitter channel.
+//
+// What runs it depends on how *we* were launched. A dev run (`bun run dev`,
+// started from app/) spawns the sibling checkout's server under system `node`
+// from PATH, exactly as it always has. A packaged install has neither a
+// checkout nor any Node of its own to lean on, so it runs the copy
+// scripts/release.sh staged under resources/ (electron-builder.yml's
+// extraResources) with the app's *own* binary in ELECTRON_RUN_AS_NODE mode:
+// Electron ≥43 bundles Node 24, whose node:sqlite and native type stripping
+// are all bin/server.ts needs — a downloaded app depends on no Node install.
+//
+// `process.defaultApp` is Electron's "launched as `electron .`" marker — set
+// for dev/preview runs, absent from a packaged binary (it's what
+// `app.isPackaged` is derived from). It's read directly so this module keeps
+// importing nothing from `electron` (see vitest.config.ts).
+function serverInvocation(): { bin: string; server: string; env: NodeJS.ProcessEnv | undefined } {
+  if (process.defaultApp) {
+    return {
+      bin: 'node',
+      server: join(process.cwd(), '..', 'orchestrator', 'bin', 'server.ts'),
+      env: undefined, // inherit ours
+    };
+  }
+  return {
+    bin: process.execPath,
+    server: join(process.resourcesPath, 'orchestrator', 'bin', 'server.ts'),
+    env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' },
+  };
+}
 
 // Where V8 leaves what it writes when the server dies: the fatal-error report,
 // and the .heapsnapshot if that's armed. Under the same ~/.greenhouse the rest of
@@ -66,9 +92,9 @@ export class OrchestratorClient extends EventEmitter {
   private stopping = false;
 
   start(): void {
-    // 'node' from PATH = the system Node. --experimental-sqlite is required on
-    // Node 22.5–23 and accepted as a no-op on 24+/26, so the same spawn works
-    // whether the machine runs Node 22 LTS or newer.
+    // --experimental-sqlite is required on Node 22.5–23 and accepted as a
+    // no-op on 24+/26, so the same spawn works whether the runtime is a
+    // machine's Node 22 LTS or the Node 24 inside our own packaged binary.
     const args = [
       '--experimental-sqlite',
       // On a fatal error (an OOM included) Node writes a ~20 KB JSON report:
@@ -102,7 +128,8 @@ export class OrchestratorClient extends EventEmitter {
     // stderr is piped rather than inherited so a crash can be shown *in the app*
     // (see onStderr) — it's still forwarded verbatim to our own stderr, so a
     // terminal-launched dev run reads exactly as it did before.
-    this.proc = spawn('node', [...args, SERVER], { stdio: ['pipe', 'pipe', 'pipe'] });
+    const { bin, server, env } = serverInvocation();
+    this.proc = spawn(bin, [...args, server], { stdio: ['pipe', 'pipe', 'pipe'], env });
     this.proc.stdout!.on('data', (d: Buffer) => this.onData(d));
     this.proc.stderr!.on('data', (d: Buffer) => this.onStderr(d));
     this.proc.on('exit', (code, signal) => this.onExit(code, signal));
