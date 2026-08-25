@@ -25,6 +25,32 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 ENV UV_INSTALL_DIR=/usr/local/bin
 RUN curl -LsSf https://astral.sh/uv/install.sh | sh
 
+# Pillow (the Python imaging library), installed into that same distro Python so
+# `python3 -c "from PIL import Image"` just works. It is here rather than left to
+# each task because image work is one of the things this sandbox exists for: an
+# agent asked for a screenshot, a GIF of a flow, a cropped or downscaled
+# attachment reaches for Pillow, finds nothing, and spends a turn (plus a
+# download) running exactly the line below before it can start. That is what
+# prompted this: the line was seen in a real agent log.
+#
+# `--system` because there is no virtualenv here and the agent's HOME moves to
+# the workspace bind mount at run time, so a user-level install would be both
+# invisible to root-run scripts and rebuilt per task; `--break-system-packages`
+# because Debian marks its Python externally-managed (PEP 668) and refuses a
+# system install without it. Nothing here is apt-managed Python, so there is no
+# distro package for this to break: it lands in
+# /usr/local/lib/python3.11/dist-packages, which apt does not own.
+#
+# The wheel is preferred over Debian's `python3-pil` on three counts, measured on
+# this image's own base: it is Pillow 12 against bookworm's 9.4, it bundles its
+# own libjpeg/zlib/libwebp/freetype instead of pulling those shared libraries in
+# (20MB for the wheel against 15MB for the apt package and its dependencies,
+# close enough that currency decides it), and it installs in 1.5s where apt takes
+# 19s. Pinned to the major, like the language servers a project installs further
+# down, so a Pillow 13 with a changed API cannot arrive silently.
+RUN uv pip install --system --break-system-packages 'pillow~=12.0' \
+    && python3 -c "import PIL; print('Pillow', PIL.__version__)"
+
 # Playwright (headless browser automation), so the agent can take screenshots
 # and run browser tests. Browsers are cached under a fixed system path rather
 # than the default $HOME/.cache/ms-playwright, since the entrypoint rewrites
