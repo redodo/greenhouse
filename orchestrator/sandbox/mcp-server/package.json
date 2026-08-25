@@ -1,0 +1,4 @@
+{
+  "//": "server.js is CommonJS. In a task container that is automatic (the bind mount at /opt/greenhouse-agent has no package above it), but run from this repo, node would otherwise walk up to orchestrator/package.json, read its \"type\": \"module\", and die on the first require(), which is exactly what happened to scripts/test-mcp.sh when the orchestrator went ESM. This pin makes the server runnable from anywhere; the orchestrator's snapshot copies it along harmlessly.",
+  "type": "commonjs"
+}

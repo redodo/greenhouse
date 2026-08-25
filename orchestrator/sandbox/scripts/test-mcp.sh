@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Drive the stub MCP server over stdio with a scripted JSON-RPC session and
+# Drive the MCP server over stdio with a scripted JSON-RPC session and
 # print its responses. Runnable standalone (host) or inside the container:
 #   node/bash test-mcp.sh [path-to-server.js]
 # Defaults to the source under mcp-server/ (the server isn't baked into the
