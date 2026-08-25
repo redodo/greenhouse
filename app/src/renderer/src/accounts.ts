@@ -14,3 +14,11 @@ export function defaultAccountSuffix(accounts: Account[]): string {
   const a = defaultAccount(accounts);
   return a ? ` (${a.label})` : '';
 }
+
+// Whether the human has an account choice to make at all. With one account
+// configured (or none), every request runs under it whatever the picker says,
+// so the picker and the request header's "account: X" badge are noise; both
+// appear only once a second account exists.
+export function hasAccountChoice(accounts: Account[]): boolean {
+  return accounts.length > 1;
+}

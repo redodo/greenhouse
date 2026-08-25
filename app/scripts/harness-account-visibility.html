@@ -1,0 +1,41 @@
+<!doctype html>
+<!--
+  Harness for the Claude-account picker and the "account: X" badge appearing
+  only once a second account exists: the REAL DraftDetail and RequestDetail on
+  a stubbed IPC layer, side by side; see harness-account-visibility.tsx.
+  ./harness-account-visibility.bundle.js is built on the fly by
+  scripts/screenshot-account-visibility.sh (esbuild, gitignored); not checked in.
+-->
+<html data-theme="blue" data-mode="dark">
+  <head>
+    <meta charset="utf-8" />
+    <link rel="stylesheet" href="../src/renderer/src/styles.css" />
+    <style>
+      html,
+      body,
+      #root {
+        height: 100%;
+      }
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--text);
+        font-family:
+          'IBM Plex Sans', system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      }
+      .harness-cols {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        height: 100%;
+      }
+      .harness-cols > .detail {
+        overflow: auto;
+        min-width: 0;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script src="./harness-account-visibility.bundle.js"></script>
+  </body>
+</html>

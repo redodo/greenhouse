@@ -46,7 +46,7 @@ import { saveComposerDraft } from './composer-draft';
 import ConversationComposer from './ConversationComposer';
 import ConfirmDialog from './confirm-dialog';
 import { useActionError, type ActionError } from './action-error';
-import { defaultAccount } from './accounts';
+import { defaultAccount, hasAccountChoice } from './accounts';
 
 // The task's linear conversation: backfills from getConversation, then appends
 // 'message:added' events and applies 'message:updated' ones in place (e.g. a
@@ -953,12 +953,13 @@ export default function RequestDetail({
     loading: conversationLoading,
   } = useConversation(task.id);
   // Fetched once for the "account: X" badge below — same config the compose
-  // forms (DraftDetail/NewRequestWindow) use to resolve account_id to a label.
+  // forms (DraftDetail/NewRequestWindow) use to resolve account_id to a label,
+  // and the same rule for when the account is worth naming at all.
   const [accounts, setAccounts] = useState<Account[]>([]);
   useEffect(() => {
     window.api.getConfig().then((c) => setAccounts(c.accounts));
   }, []);
-  const accountLabel = accounts.length
+  const accountLabel = hasAccountChoice(accounts)
     ? (accounts.find((a) => a.id === task.account_id) ?? defaultAccount(accounts))?.label
     : null;
 
