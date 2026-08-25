@@ -110,16 +110,23 @@ test('a bad recording reference is refused in-turn, with the mistake named', asy
 
 test('every image-bearing field tells the agent how to record one', async () => {
   const { result } = await rpc('tools/list', {});
+  const desc = (tool: string, field: string) =>
+    result.tools.find((t: { name: string; }) => t.name === tool).inputSchema.properties[field].description;
+  // The mechanics are stated once, on the reply an agent submits with; every
+  // other free-text field names the option and points there. The whole TOOLS
+  // array arrives in one tools/list reply, so the cross-reference is readable
+  // at the same moment as the field that carries it.
+  const reply = desc('submit_for_review', 'reply');
+  assert.match(reply, /asciinema rec/, 'the reply field names the recorder');
+  assert.match(reply, /\.cast/, 'the reply field names the file to attach');
   for (const [tool, field] of [
     ['ask_human', 'context'],
-    ['submit_for_review', 'reply'],
     ['answer_side_question', 'answer'],
     ['reply_to_comment', 'text'],
     ['dispute_comment', 'reasoning'],
   ]) {
-    const desc = result.tools.find((t: { name: string; }) => t.name === tool).inputSchema.properties[field].description;
-    assert.match(desc, /asciinema rec/, `${tool}.${field} names the recorder`);
-    assert.match(desc, /\.cast/, `${tool}.${field} names the file to attach`);
+    assert.match(desc(tool, field), /terminal recordings/, `${tool}.${field} names the option`);
+    assert.match(desc(tool, field), /submit_for_review's `reply`/, `${tool}.${field} points at the mechanics`);
   }
 });
 

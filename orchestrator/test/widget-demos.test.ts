@@ -175,12 +175,14 @@ test('every attaching field tells the agent the box it has to lay out for', asyn
   assert.match(reply, /180-420/);
   assert.match(reply, /never fullscreened and cannot ask to be/);
   assert.match(reply, /NO network/);
-  // The same note is shared by every free-text field, so a widget can be
-  // attached from a mid-review reply as readily as from a submission.
+  // Every other free-text field names widget demos among what attaches and
+  // points at the reply field's note, so a widget can still be attached from a
+  // mid-review reply as readily as from a submission.
   for (const name of ['ask_human', 'reply_to_comment', 'answer_side_question']) {
     const tool = result.tools.find((t: { name: string; }) => t.name === name);
     const field = Object.values<any>(tool.inputSchema.properties).find(
-      (p) => typeof p.description === 'string' && p.description.includes('widget:'),
+      (p) => typeof p.description === 'string' && /widget demos/.test(p.description)
+        && p.description.includes("submit_for_review's `reply`"),
     );
     assert.ok(field, `${name} has no field that mentions the widget form`);
   }

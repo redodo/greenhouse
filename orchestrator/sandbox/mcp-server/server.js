@@ -1,13 +1,15 @@
 #!/usr/bin/env node
 'use strict';
 /*
- * greenhouse-agent — stub MCP server (prototype).
+ * greenhouse-agent — the MCP server every task's Claude Code talks to.
  *
  * Dependency-free MCP stdio server implementing the tools of
  * design/mcp-contract.md §4. Every tool call appends one JSON line to the signal
- * channel (SIGNAL_FILE); terminal tools return { end_turn: true }. This stub
- * stands in for the real server so the sandbox mechanics can be exercised
- * without Claude Code. Protocol: newline-delimited JSON-RPC 2.0 over stdio.
+ * channel (SIGNAL_FILE); terminal tools return { end_turn: true }. The
+ * orchestrator snapshots this directory and bind-mounts it read-only at
+ * /opt/greenhouse-agent (orchestrator.ts's mcpServerDir), and it also runs
+ * standalone with no container at all, which is what scripts/test-mcp.sh and
+ * scripts/demo.sh do. Protocol: newline-delimited JSON-RPC 2.0 over stdio.
  */
 const fs = require('fs');
 const path = require('path');
@@ -113,11 +115,14 @@ const CAST_MAX_BYTES = 2 * 1024 * 1024;
 // Widget demos (design/widget-demos-spike.md, and design/widget-attachment-spike.md
 // for why this is an attachment rather than a tool). The width is the measured
 // inner width of a conversation card, and it is the number an agent actually
-// needs before it lays anything out — so it's stated in every attaching field's
-// own description rather than left to be discovered by clipping. Height is
-// clamped host-side to the same range (attachments.ts), and the size ceiling
-// matches attachments.ts's widget bucket: a bundle is parsed and run on render,
-// not streamed on demand.
+// needs before it lays anything out — so it's stated with the rest of the
+// attachment mechanics on submit_for_review's `reply`, which every other
+// attaching field points at, rather than left to be discovered by clipping.
+// Height is clamped host-side to the same range (attachments.ts), and the size
+// ceiling matches attachments.ts's widget bucket: a bundle is parsed and run
+// on render, not streamed on demand. test/display-facts.test.ts holds this
+// file, attachments.ts, WidgetCard.tsx and the conversation column's
+// stylesheet to the same numbers.
 const WIDGET_WIDTH_PX = 828;
 const WIDGET_HEIGHT_MIN = 180;
 const WIDGET_HEIGHT_MAX = 420;
@@ -125,13 +130,17 @@ const WIDGET_HEIGHT_DEFAULT = 300;
 const WIDGET_MAX_MB = 2;
 const WIDGET_MAX_BYTES = WIDGET_MAX_MB * 1024 * 1024;
 
-// The one sentence every free-text field below repeats about attaching an
-// image. Shared rather than copy-pasted per field so the wording can't drift —
-// in particular the part that keeps costing agents work: **`.svg` is a
-// first-class attachment type**, so a diagram or any other vector artwork is
-// attached as the SVG file itself. Every field used to name only `.png`, which
-// read as "raster only" and had agents rendering an SVG they already had
-// through a browser just to attach a screenshot of it.
+// The full attachment mechanics, stated ONCE, on submit_for_review's `reply`
+// (the field artifacts most often land in); every other free-text field points
+// there with ATTACH_LIKE_REPLY below. One statement instead of six because the
+// whole TOOLS array reaches the model in a single tools/list reply, where a
+// cross-reference is readable at the same moment: the wording cannot drift
+// between fields, and the list stops paying ~500 words five extra times per
+// session. The detail that keeps costing agents work when it goes missing:
+// **`.svg` is a first-class attachment type**, so a diagram or any other
+// vector artwork is attached as the SVG file itself. Every field used to name
+// only `.png`, which read as "raster only" and had agents rendering an SVG
+// they already had through a browser just to attach a screenshot of it.
 const IMAGE_ATTACH_NOTE =
   'May include an image as a plain Markdown image pointing at an absolute path to a file in ' +
   'your container — `![state](/workspace/repo/.agent/state.png)` or `![state](/tmp/state.png)`; ' +
@@ -170,6 +179,13 @@ const IMAGE_ATTACH_NOTE =
   'so inline every asset or use a data: URI; it inherits none of the app\'s styling either, so ' +
   'ship your own — the frame URL carries `?theme=light|dark` (the human\'s current mode) if you ' +
   'want to match it.';
+
+// What every free-text field other than submit_for_review's `reply` says in
+// place of the note above.
+const ATTACH_LIKE_REPLY =
+  'Free-text: images, clips, terminal recordings, Excalidraw scenes and widget demos all ' +
+  "attach here exactly as described on submit_for_review's `reply` field (a plain Markdown " +
+  'image or link at an absolute container path).';
 
 // A Markdown *document* reference travels differently from an image: the host
 // never copies it out — it reads the file live from the commit the agent's
@@ -728,7 +744,15 @@ const TOOLS = [
   {
     name: 'ask_human',
     description:
-      'Ask the human for clarification and stop. Terminal: end your turn after calling.',
+      'Ask the human for clarification and stop. The right call when the request is ambiguous ' +
+      'in a way that is costly to guess wrong (scope, data model, breaking behavior), or when a ' +
+      'decision is not yours to take, such as extending a contract other projects inherit. ' +
+      'Asking parks the task until the human returns, so batch every open question into this ' +
+      'one call, ground each in the code you read, and offer options wherever a pick beats an ' +
+      'essay. A wrong guess on scope costs the human more than the wait does, so do not avoid ' +
+      'this tool merely because it ends the turn, and do not reach for suggest_task instead: a ' +
+      'suggestion defers work, not the decision this request needs. Terminal: end your turn ' +
+      'after calling.',
     inputSchema: {
       type: 'object',
       required: ['questions'],
@@ -750,7 +774,7 @@ const TOOLS = [
         context: {
           type: 'string',
           description:
-            'Optional: why you are blocked. ' + IMAGE_ATTACH_NOTE,
+            'Optional: why you are blocked. ' + ATTACH_LIKE_REPLY,
         },
       },
     },
@@ -759,12 +783,9 @@ const TOOLS = [
     name: 'submit_for_review',
     description:
       'Hand off the branch for review. Put your sign-off message to the human in the `reply` ' +
-      'field here, along with any review artifact that lets them judge the change in place: a ' +
-      'screenshot, an animated gif or an SVG (reference the saved file with a plain Markdown ' +
-      'image at its absolute container path — a gif is the better pick for an animation or a ' +
-      'short multi-step flow; a diagram goes in as the `.svg` itself, never as a PNG render of ' +
-      'it), or — for a change ' +
-      'whose interactivity is the whole point — a live demo advertised beforehand with ' +
+      'field here, along with whatever review artifact lets them judge the change in place ' +
+      '(the `reply` field description carries the full menu and mechanics); a change whose ' +
+      'interactivity is the whole point wants a live demo advertised beforehand with ' +
       'serve_preview. A long write-up that would bloat the reply belongs in a Markdown file in ' +
       'the repo instead: commit it on the branch, link it (`[Design notes](design/notes.md)`), and ' +
       'the human opens it rendered in a side sheet. Terminal: this ends your turn — stop ' +
@@ -776,16 +797,19 @@ const TOOLS = [
         reply: {
           type: 'string',
           description:
-            'Short conversational reply (1–3 sentences) addressed directly to the human, ' +
-            'posted as your comment in the request conversation. Speak to them ("I did X ' +
-            'because Y — take a look at Z"). Keep it brief; the diff and commits speak for ' +
-            'themselves. ' + IMAGE_ATTACH_NOTE + ' May also reference a Markdown doc the ' +
+            'Conversational reply addressed directly to the human, posted as your comment in ' +
+            'the request conversation; the turn that asked you to submit says what this ' +
+            'reply\'s job is. Speak to them ("I did X because Y — take a look at ' +
+            'Z"); the diff and commits carry the detail, so a reply that ' +
+            'restates them spends their attention twice. ' + IMAGE_ATTACH_NOTE + ' May also reference a Markdown doc the ' +
             'same way, as a plain Markdown *link* to a .md file **in the repo** — normally one you ' +
             'just committed on the branch — by its repo-relative path, ' +
             '`[Design notes](design/notes.md)`: it renders as a link the human clicks to read the ' +
-            'doc in a side sheet (headed by that path), so keep the detail there and the reply ' +
-            'itself short. A doc outside the checkout (e.g. /tmp) is rejected — the human has to ' +
-            'be able to find the same file in the diff.',
+            'doc in a side sheet (headed by that path). That is for material that stands alone ' +
+            '(a design write-up, a plan, benchmark tables); what the human needs while reading ' +
+            'the conversation, like options you are laying out or what an attached widget ' +
+            'shows, belongs in the reply itself, not behind a link. A doc outside the checkout ' +
+            '(e.g. /tmp) is rejected — the human has to be able to find the same file in the diff.',
         },
         base_branch: { type: 'string' },
         reason: { enum: ['initial', 'addressed_comments', 'rebased'] },
@@ -812,7 +836,7 @@ const TOOLS = [
           type: 'string',
           description:
             'Short conversational Markdown answer addressed to the human — a few sentences, a ' +
-            'short code block only if it genuinely helps. ' + IMAGE_ATTACH_NOTE,
+            'short code block only if it genuinely helps. ' + ATTACH_LIKE_REPLY,
         },
       },
     },
@@ -871,7 +895,10 @@ const TOOLS = [
       'Propose filing a separate follow-up request for work you intentionally left out of scope ' +
       '(too big to fold into this one, or a tangent worth its own review). This creates NOTHING — ' +
       'the human sees a button with your title/description pre-filled and decides whether to ' +
-      'create it, edit it first, or ignore it. Non-terminal: keep working, or call your terminal ' +
+      'create it, edit it first, or ignore it. Deciding still spends their attention, so file ' +
+      'the suggestions you would file as requests yourself; it is not a place to set down part ' +
+      'of what this request asked for, nor a substitute for ask_human when the request cannot ' +
+      'proceed without the decision. Non-terminal: keep working, or call your terminal ' +
       'tool, right after.',
     inputSchema: {
       type: 'object',
@@ -957,7 +984,7 @@ const TOOLS = [
           type: 'string',
           description:
             'Short Markdown reply — a sentence or two, like a human author replying inline. ' +
-            IMAGE_ATTACH_NOTE,
+            ATTACH_LIKE_REPLY,
         },
       },
     },
@@ -983,7 +1010,7 @@ const TOOLS = [
           type: 'string',
           description:
             'Short Markdown note — a sentence or two, like a human author\'s inline comment. ' +
-            IMAGE_ATTACH_NOTE,
+            ATTACH_LIKE_REPLY,
         },
         file: {
           type: 'string',
@@ -1017,7 +1044,7 @@ const TOOLS = [
         reasoning: {
           type: 'string',
           description:
-            'Short Markdown reasoning — a sentence or two. ' + IMAGE_ATTACH_NOTE,
+            'Short Markdown reasoning — a sentence or two. ' + ATTACH_LIKE_REPLY,
         },
       },
     },

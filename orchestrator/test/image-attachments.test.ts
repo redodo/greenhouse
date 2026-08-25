@@ -83,19 +83,23 @@ test('an SVG attachment passes validation, an unsupported type does not', async 
 
 test('every image-bearing field says svg is supported and must not be rasterized', async () => {
   const { result } = await rpc('tools/list', {});
-  // The fields that carry an image: each §4 free-text field, plus the bare
-  // poster src. suggest_task's request_text deliberately takes no attachments.
-  const fields = [
+  const desc = (tool: string, field: string) =>
+    result.tools.find((t: { name: string; }) => t.name === tool).inputSchema.properties[field].description;
+  // The svg rule is stated once, on the reply field that carries the full
+  // attachment mechanics; the other §4 free-text fields point there rather
+  // than repeat it. suggest_task's request_text deliberately takes no
+  // attachments; the bare poster src names svg for itself.
+  const reply = desc('submit_for_review', 'reply');
+  assert.match(reply, /`svg`/, 'the reply field names svg as a supported type');
+  assert.match(reply, /rasterize/i, 'the reply field warns against rasterizing an SVG');
+  for (const [tool, field] of [
     ['ask_human', 'context'],
-    ['submit_for_review', 'reply'],
     ['answer_side_question', 'answer'],
     ['reply_to_comment', 'text'],
     ['dispute_comment', 'reasoning'],
-  ];
-  for (const [tool, field] of fields) {
-    const desc = result.tools.find((t: { name: string; }) => t.name === tool).inputSchema.properties[field].description;
-    assert.match(desc, /`svg`/, `${tool}.${field} names svg as a supported type`);
-    assert.match(desc, /rasterize/i, `${tool}.${field} warns against rasterizing an SVG`);
+  ]) {
+    assert.match(desc(tool, field), /images/, `${tool}.${field} says images attach here`);
+    assert.match(desc(tool, field), /submit_for_review's `reply`/, `${tool}.${field} points at the mechanics`);
   }
   const poster = result.tools.find((t: { name: string; }) => t.name === 'serve_preview').inputSchema.properties.poster;
   assert.match(poster.description, /svg/);

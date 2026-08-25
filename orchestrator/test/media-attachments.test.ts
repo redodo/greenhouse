@@ -105,15 +105,19 @@ test('a bad clip reference is refused in-turn, with the mistake named', async ()
 
 test('every image-bearing field points the agent at clips too', async () => {
   const { result } = await rpc('tools/list', {});
+  const desc = (tool: string, field: string) =>
+    result.tools.find((t: { name: string; }) => t.name === tool).inputSchema.properties[field].description;
+  // Full mechanics on the reply field; the other fields name clips among the
+  // kinds and point there.
+  assert.match(desc('submit_for_review', 'reply'), /webm/i, 'the reply field spells the formats out');
   for (const [tool, field] of [
     ['ask_human', 'context'],
-    ['submit_for_review', 'reply'],
     ['answer_side_question', 'answer'],
     ['reply_to_comment', 'text'],
     ['dispute_comment', 'reasoning'],
   ]) {
-    const desc = result.tools.find((t: { name: string; }) => t.name === tool).inputSchema.properties[field].description;
-    assert.match(desc, /webm/i, `${tool}.${field} mentions the audio/video option`);
+    assert.match(desc(tool, field), /clips/, `${tool}.${field} mentions the audio/video option`);
+    assert.match(desc(tool, field), /submit_for_review's `reply`/, `${tool}.${field} points at the mechanics`);
   }
 });
 
