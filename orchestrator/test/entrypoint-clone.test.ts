@@ -46,7 +46,26 @@ function makeHostRepo(name: string) {
 
 // Run the real entrypoint with /origin.git pointed at `mount` and the workspace
 // at a fresh temp dir.
-function runEntrypoint({ mount, baseBranch, taskId }: { mount: string; baseBranch: string; taskId: string }) {
+//
+// The child's environment is built from nothing rather than from `process.env`,
+// because the script is entirely environment-driven and this suite is routinely
+// run INSIDE a task container, whose own environment carries the very variables
+// the script reads. Inheriting them meant `TIP` (set on every task created with
+// a fork point) overrode the `BASE_BRANCH` each case sets, so all four died on
+// a fork point no case had asked for, and `DOCKER=1` had each run fork a
+// dockerd on its way out. PATH is all `bash`/`git` need from the ambient
+// environment; the script exports its own HOME.
+function runEntrypoint({
+  mount,
+  baseBranch,
+  taskId,
+  tip,
+}: {
+  mount: string;
+  baseBranch: string;
+  taskId: string;
+  tip?: string;
+}) {
   const workspace = path.join(root, `ws-${taskId}`);
   const script = path.join(root, `entrypoint-${taskId}.sh`);
   fs.writeFileSync(
@@ -60,7 +79,7 @@ function runEntrypoint({ mount, baseBranch, taskId }: { mount: string; baseBranc
   );
   const r = spawnSync('bash', [script], {
     encoding: 'utf8',
-    env: { ...process.env, TASK_ID: taskId, BASE_BRANCH: baseBranch },
+    env: { PATH: process.env.PATH ?? '', TASK_ID: taskId, BASE_BRANCH: baseBranch, TIP: tip ?? '' },
   });
   return { ...r, clone: path.join(workspace, 'repo') };
 }
@@ -92,6 +111,21 @@ test('still forks off a plain local base branch', () => {
   assert.equal(r.status, 0, r.stderr);
   assert.equal(git(r.clone, ['symbolic-ref', '--short', 'HEAD']), 'task/ccc33333');
   assert.equal(git(r.clone, ['rev-parse', 'HEAD']), git(r.clone, ['rev-parse', 'host/master']));
+});
+
+test('forks off TIP rather than the base branch when one is set', () => {
+  const host = makeHostRepo('host-tip');
+  // A branch ahead of master, so forking off it is visibly not forking off the base.
+  const spike = git(host, [
+    ...['-c', 'user.email=h@x', '-c', 'user.name=H'],
+    ...['commit-tree', 'HEAD^{tree}', '-p', 'HEAD', '-m', 'spike'],
+  ]);
+  git(host, ['update-ref', 'refs/heads/spike', spike]);
+  const r = runEntrypoint({ mount: host, baseBranch: 'master', taskId: 'eee55555', tip: 'spike' });
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(git(r.clone, ['symbolic-ref', '--short', 'HEAD']), 'task/eee55555');
+  assert.equal(git(r.clone, ['rev-parse', 'HEAD']), spike);
+  assert.notEqual(git(r.clone, ['rev-parse', 'HEAD']), git(r.clone, ['rev-parse', 'host/master']));
 });
 
 test('names the fork point it could not resolve instead of dying on host/<name>', () => {
