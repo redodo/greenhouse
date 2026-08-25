@@ -1150,3 +1150,119 @@ export function TrashIcon(): React.ReactElement {
     </MenuIcon>
   );
 }
+
+// The diff's right-click menu (ReviewView.tsx's `diffMenuItems`) marks a file or
+// a hunk as viewed, and these four are that grid: the thing being marked drawn as
+// a shape, with a badge at its corner saying which way the item would move the
+// mark. The shape carries the scope, because scope is what a mis-click gets
+// wrong; the badge carries the direction, checked for "Mark as viewed" and empty
+// for "Unmark as viewed", the way a done/not-done circle reads everywhere else.
+//
+// The badge sits *over* the corner of the shape it belongs to, so each base stops
+// short of where it lands and picks up again past it — the same trick
+// MarkUnreadIcon uses for its dot, since a stroked icon has no way to paint one
+// shape on top of another and the gap is what puts the badge in front.
+function ViewedBadge({ checked }: { checked: boolean }): React.ReactElement {
+  return (
+    <>
+      <circle cx="18.2" cy="18.2" r="4.6" />
+      {checked && <path d="m16.1 18.3 1.5 1.5 2.7-3.2" />}
+    </>
+  );
+}
+
+/** One whole file: a page with a dog-ear and two rules of text on it. */
+function FilePage(): React.ReactElement {
+  return (
+    <>
+      <path d="M11.6 2.2H5.1a1.7 1.7 0 0 0-1.7 1.7v15a1.7 1.7 0 0 0 1.7 1.7h7.4" />
+      <path d="M11.6 2.2l3.8 3.8v6.5" />
+      <path d="M11.6 2.2v3.8h3.8" />
+      <path d="M6.4 9h6.2" />
+      <path d="M6.4 12.6h4" />
+    </>
+  );
+}
+
+/** One hunk: a run of diff rows in a box. The markers down its left gutter are
+    what tell it apart from the page at a glance — a box of plain rules is just
+    another document. They are shapes rather than colours because the icon column
+    is one `currentColor` throughout (muted, up to full text colour under the
+    pointer), so a red `-` and a green `+` would be the only marks in it that
+    didn't answer the hover. */
+function HunkRows(): React.ReactElement {
+  return (
+    <>
+      <path d="M13.8 4.4H5A2.2 2.2 0 0 0 2.8 6.6v10.8A2.2 2.2 0 0 0 5 19.6h7.2" />
+      <path d="M13.8 4.4A2.2 2.2 0 0 1 16 6.6v5.8" />
+      <path d="M4.4 8h2" />
+      <path d="M8.6 8h4.6" />
+      <path d="M5.4 10.4v3.2" />
+      <path d="M3.8 12h3.2" />
+      <path d="M9 12h4.2" />
+      <path d="M4.4 16h2" />
+      <path d="M8.6 16h3" />
+    </>
+  );
+}
+
+export function MarkFileViewedIcon(): React.ReactElement {
+  return (
+    <MenuIcon>
+      <FilePage />
+      <ViewedBadge checked />
+    </MenuIcon>
+  );
+}
+
+export function MarkFileNotViewedIcon(): React.ReactElement {
+  return (
+    <MenuIcon>
+      <FilePage />
+      <ViewedBadge checked={false} />
+    </MenuIcon>
+  );
+}
+
+export function MarkHunkViewedIcon(): React.ReactElement {
+  return (
+    <MenuIcon>
+      <HunkRows />
+      <ViewedBadge checked />
+    </MenuIcon>
+  );
+}
+
+export function MarkHunkNotViewedIcon(): React.ReactElement {
+  return (
+    <MenuIcon>
+      <HunkRows />
+      <ViewedBadge checked={false} />
+    </MenuIcon>
+  );
+}
+
+// Folding a file's diff away and unfolding it again — the two chevrons every
+// desktop spells "collapse" and "expand" with, closing onto a rule or opening
+// away from it. The rule is the file header the fold leaves behind, and having
+// it in both is what makes the pair read as one control in two states rather
+// than as two unrelated arrows.
+export function CollapseFileIcon(): React.ReactElement {
+  return (
+    <MenuIcon>
+      <path d="M4.2 12h15.6" />
+      <path d="m8.2 5.4 3.8 3.8 3.8-3.8" />
+      <path d="m8.2 18.6 3.8-3.8 3.8 3.8" />
+    </MenuIcon>
+  );
+}
+
+export function ExpandFileIcon(): React.ReactElement {
+  return (
+    <MenuIcon>
+      <path d="M4.2 12h15.6" />
+      <path d="m8.2 9.2 3.8-3.8 3.8 3.8" />
+      <path d="m8.2 14.8 3.8 3.8 3.8-3.8" />
+    </MenuIcon>
+  );
+}

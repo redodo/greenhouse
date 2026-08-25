@@ -526,6 +526,33 @@ sometimes survives: it tracks the **hidden lines**, sitting at whatever is left
 of the gap, so it drifts away from the hunk boundary as the gap is eaten from
 one end — and vanishes when the gap closes.
 
+### Right-click: both marks at the pointer
+
+Sticking the boundary row solves reach for one control. **Right-clicking**
+solves it for the rest: anywhere in a file's diff, a menu opens at the pointer
+carrying that file's Viewed mark, its fold, and *Open in editor* — and, on a
+line of a hunk, that hunk's own mark on the front of the list. Every entry is a
+control the header already has; nothing here is a new capability, and the same
+menu serves a request and a GitHub PR because the diff is one component either
+way. Each item is also picked by a letter while the menu is up (`h` the hunk,
+`v` the file, `c`/`e` the fold, `o` the editor), which is `context-menu.tsx`'s
+accelerator mechanism, the same one the request rows use.
+
+Three rules keep it honest:
+
+- **Each pair shows only the direction the thing isn't already in** — *Mark as
+  viewed* or *Unmark as viewed*, *Collapse file* or *Expand file* — rather
+  than one item that means both. This is why `c` and `e` are two letters.
+- **A single-hunk file offers no hunk item**, for the reason it grows no hunk
+  checkbox: the file's own mark covers exactly the same lines.
+- **Which hunk is read off the row**, not off the pointer's y-coordinate: every
+  row of the line table is tagged with the hunk it belongs to, and a right-click
+  resolves the nearest tagged ancestor. Lines revealed by the expand arrows are
+  tagged as context and get the file's menu instead — they sit between two hunks
+  and belong to neither. Anything else in the table (a comment thread, an open
+  composer) carries no tag at all, so a right-click there falls through to
+  Chromium's own menu, which is the one with Copy and Paste in it.
+
 ---
 
 ## 10. Syntax highlighting is a function of the whole file

@@ -17,6 +17,25 @@ import type { LspSource } from './sheets';
 // Which editor is the human's choice, as a command template in Configuration →
 // Code review; with none set, the file goes to the platform's own handler for
 // its type.
+
+/** Hand a file to the human's editor and report a failure where the surface
+    wants one. Separate from the button because the diff's right-click menu
+    (ReviewView.tsx's `diffMenuItems`) offers the same action from an affordance
+    of its own, and what it would otherwise fork is the sentence the failure is
+    reported under. */
+export async function openInEditor(
+  source: LspSource,
+  path: string,
+  line: number | null,
+  onError?: ActionError['report'],
+): Promise<void> {
+  try {
+    await window.api.openInEditor(source, path, line);
+  } catch (e) {
+    onError?.('Opening in your editor', e);
+  }
+}
+
 export function OpenInEditorButton({
   source,
   path,
@@ -38,13 +57,8 @@ export function OpenInEditorButton({
   if (!source || !path) return null;
   const open = async (): Promise<void> => {
     setBusy(true);
-    try {
-      await window.api.openInEditor(source, path, line ?? null);
-    } catch (e) {
-      onError?.('Opening in your editor', e);
-    } finally {
-      setBusy(false);
-    }
+    await openInEditor(source, path, line ?? null, onError);
+    setBusy(false);
   };
   return (
     <button

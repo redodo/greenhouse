@@ -87,6 +87,11 @@ export const SHORTKEY_SECTIONS: ShortkeySection[] = [
       { chords: ['A'], what: 'Abandon / Unabandon' },
       { chords: ['C'], what: 'Configure', note: 'a project' },
       { chords: ['D'], what: 'Delete' },
+      { chords: ['H'], what: 'Mark the hunk as viewed', note: 'a diff hunk' },
+      { chords: ['V'], what: 'Mark the file as viewed', note: 'a diff file or hunk' },
+      { chords: ['C'], what: 'Collapse the file', note: 'an expanded diff file' },
+      { chords: ['E'], what: 'Expand the file', note: 'a collapsed diff file' },
+      { chords: ['O'], what: 'Open the file in your editor', note: 'a diff file or hunk' },
     ],
   },
   {

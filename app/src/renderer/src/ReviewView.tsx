@@ -21,6 +21,13 @@ import {
   CommentsAllIcon,
   CommentsUnresolvedIcon,
   CommentsHiddenIcon,
+  MarkFileViewedIcon,
+  MarkFileNotViewedIcon,
+  MarkHunkViewedIcon,
+  MarkHunkNotViewedIcon,
+  CollapseFileIcon,
+  ExpandFileIcon,
+  OpenExternalIcon,
 } from './icons';
 import ChecksTab from './ChecksTab';
 import { TaskSuggestionStrip } from './TaskSuggestion';
@@ -34,7 +41,8 @@ import Backdrop from './backdrop';
 import ConfirmDialog from './confirm-dialog';
 import { useActionError, type ActionError } from './action-error';
 import { useHoverTip } from './hover-tip';
-import { OpenInEditorButton } from './open-in-editor';
+import { OpenInEditorButton, openInEditor } from './open-in-editor';
+import { ContextMenu, type ContextMenuItem } from './context-menu';
 
 export type DiffLayout = 'unified' | 'split';
 
@@ -1664,6 +1672,74 @@ function CommentSwitch({
   );
 }
 
+// What right-clicking inside a file's diff offers — the header, or any line of
+// one of its hunks (context-menu.tsx does the drawing, and takes the keyboard
+// while the menu is up so each item's letter picks it). Every entry is a control
+// the diff already has, gathered at the pointer so reading a hunk halfway down a
+// long file doesn't mean travelling back up to the header to act on it: the
+// file's Viewed checkbox, the hunk's own, the header's fold triangle and its
+// "Open in editor".
+//
+// The two menus are one list with the hunk's mark on the front, since everything
+// below that line acts on the file either way. Each of the three pairs shows only
+// the direction the thing isn't already in — the same rule the request row's menu
+// follows for Mark as read/unread — which is also what frees 'c' and 'e' to be
+// two items rather than one toggle.
+function diffMenuItems({
+  file,
+  collapsed,
+  viewed,
+  hunk,
+  onToggleCollapse,
+  onToggleViewed,
+  onToggleHunkViewed,
+  onOpenInEditor,
+}: {
+  file: DiffFile;
+  collapsed: boolean;
+  viewed: boolean;
+  /** The hunk under the pointer, and whether it is already marked. Absent when
+      the header was right-clicked, when the line belongs to revealed context
+      rather than to a hunk, and on a single-hunk file — which grows no per-hunk
+      checkbox either, the file's own mark covering exactly the same lines. */
+  hunk: { hash: string; viewed: boolean } | null;
+  onToggleCollapse: (path: string) => void;
+  onToggleViewed: (file: DiffFile, viewed: boolean) => void;
+  onToggleHunkViewed: (file: DiffFile, hash: string, viewed: boolean) => void;
+  onOpenInEditor: () => void;
+}): ContextMenuItem[] {
+  const items: ContextMenuItem[] = [];
+  if (hunk)
+    items.push({
+      title: hunk.viewed ? 'Unmark hunk as viewed' : 'Mark hunk as viewed',
+      icon: hunk.viewed ? <MarkHunkNotViewedIcon /> : <MarkHunkViewedIcon />,
+      accel: 'h',
+      onClick: () => onToggleHunkViewed(file, hunk.hash, !hunk.viewed),
+    });
+  items.push({
+    title: viewed ? 'Unmark file as viewed' : 'Mark file as viewed',
+    icon: viewed ? <MarkFileNotViewedIcon /> : <MarkFileViewedIcon />,
+    accel: 'v',
+    onClick: () => onToggleViewed(file, !viewed),
+  });
+  items.push(
+    collapsed
+      ? { title: 'Expand file', icon: <ExpandFileIcon />, accel: 'e', onClick: () => onToggleCollapse(file.path) }
+      : { title: 'Collapse file', icon: <CollapseFileIcon />, accel: 'c', onClick: () => onToggleCollapse(file.path) },
+  );
+  // A deleted file has nothing left on disk to open, which is why the header's
+  // own button is disabled for one — and an item there is no way to disable is
+  // better left out than left there to do nothing.
+  if (file.status !== 'deleted')
+    items.push({
+      title: 'Open file in editor',
+      icon: <OpenExternalIcon />,
+      accel: 'o',
+      onClick: onOpenInEditor,
+    });
+  return items;
+}
+
 // Memoized: on a large diff, ReviewView re-renders far more often than any
 // individual file's content changes (toggling collapse/viewed on one file,
 // opening a composer, an unrelated busy/adopt-form state change, …). Without
@@ -1790,6 +1866,32 @@ const FileDiff = React.memo(function FileDiff({
   const hunkMarks = useMemo(() => (file.hunks.length > 1 ? hunkHashes(file) : null), [file]);
   const fileHeadRef = useFileHeadHeightRef();
   const renamed = file.oldPath && file.oldPath !== file.path;
+
+  // The right-click menu (diffMenuItems above), at the pointer: `hash` is the
+  // hunk it landed in, or null for the header's own menu. Kept here rather than
+  // review-wide because a prop that changed on every right-click anywhere would
+  // re-render every other file of the diff, which is the one thing this
+  // component is memoized to avoid; two files can't have a menu up at once
+  // anyway, since the right-click that opens the second is the press that
+  // closes the first.
+  const [menu, setMenu] = useState<{ x: number; y: number; hash: string | null } | null>(null);
+  const openMenu = (e: React.MouseEvent, hash: string | null): void => {
+    e.preventDefault(); // and so the main process's native menu stays away
+    setMenu({ x: e.clientX, y: e.clientY, hash });
+  };
+  // One handler for the whole line table rather than one per row: the rows are
+  // built in four places (unified and split, each of them both for a hunk's own
+  // lines and for the context revealed around it), and each tags itself with the
+  // hunk it belongs to. Anything else the table holds — a comment thread, an
+  // open composer — carries no tag and so keeps Chromium's own menu, the one
+  // with Copy and Paste in it.
+  const onBodyContextMenu = (e: React.MouseEvent): void => {
+    const row = (e.target as Element | null)?.closest?.('[data-hunk]');
+    if (!row) return;
+    // A revealed-context row says 'context', which is no index and so opens the
+    // file's menu: those lines sit between two hunks and belong to neither.
+    openMenu(e, hunkMarks?.[Number(row.getAttribute('data-hunk'))] ?? null);
+  };
 
   // GitHub-style range selection: press on a line's + and drag over further
   // lines (same side) to select a range; release to open the composer.
@@ -1961,7 +2063,9 @@ const FileDiff = React.memo(function FileDiff({
   // Shared row renderer for both a hunk's own lines and expanded-context
   // lines — same thread/composer/drag-select behavior either way, since
   // threads key on (file, side, line) regardless of how a line got rendered.
-  const renderLine = (l: DiffLine, key: string, lineHtml: string) => {
+  // `hunk` is which of the two it is, for the right-click menu to read back off
+  // the row (see onBodyContextMenu): a hunk's index, or 'context'.
+  const renderLine = (l: DiffLine, key: string, lineHtml: string, hunk: number | 'context') => {
     const side = l.type === 'del' ? 'LEFT' : 'RIGHT';
     const line = side === 'LEFT' ? l.oldNo! : l.newNo!;
     const tKey = `${file.path}:${side}:${line}`;
@@ -1974,6 +2078,7 @@ const FileDiff = React.memo(function FileDiff({
       <React.Fragment key={key}>
         <tr
           className={`row ${l.type}${selected ? ' sel' : ''}${covered ? ' thr-range' : ''}`}
+          data-hunk={hunk}
           onMouseEnter={drag && drag.side === side ? () => setDrag({ ...drag, b: line }) : undefined}
         >
           <td className="ln">{l.oldNo ?? ''}</td>
@@ -2098,14 +2203,14 @@ const FileDiff = React.memo(function FileDiff({
     const tailHtml = highlightDiffLines(state?.tailLines ?? [], lang, fileCtx);
     return (
       <React.Fragment key={gap.id}>
-        {state?.headLines.map((l, i) => renderLine(l, `${gap.id}-head-${i}`, headHtml[i]))}
+        {state?.headLines.map((l, i) => renderLine(l, `${gap.id}-head-${i}`, headHtml[i], 'context'))}
         {cells && (
-          <tr className="hunk gap-only">
+          <tr className="hunk gap-only" data-hunk="context">
             {cells}
             <td className="code" />
           </tr>
         )}
-        {state?.tailLines.map((l, i) => renderLine(l, `${gap.id}-tail-${i}`, tailHtml[i]))}
+        {state?.tailLines.map((l, i) => renderLine(l, `${gap.id}-tail-${i}`, tailHtml[i], 'context'))}
       </React.Fragment>
     );
   };
@@ -2246,14 +2351,14 @@ const FileDiff = React.memo(function FileDiff({
     );
   };
 
-  const renderSplitRow = (pair: SplitRow, key: string): React.ReactElement => {
+  const renderSplitRow = (pair: SplitRow, key: string, hunk: number | 'context'): React.ReactElement => {
     const { left, right } = pair;
     const leftLine = left && left.l.type === 'del' ? left.l.oldNo! : null;
     const rightLine =
       right && (right.l.type === 'add' || right.l.type === 'context') ? right.l.newNo! : null;
     return (
       <React.Fragment key={key}>
-        <tr className="row split-row">
+        <tr className="row split-row" data-hunk={hunk}>
           {renderSplitHalf(left, 'left')}
           {renderSplitHalf(right, 'right')}
         </tr>
@@ -2293,14 +2398,14 @@ const FileDiff = React.memo(function FileDiff({
     };
     return (
       <React.Fragment key={gap.id}>
-        {toPairs(state?.headLines ?? []).map((p, i) => renderSplitRow(p, `${gap.id}-head-${i}`))}
+        {toPairs(state?.headLines ?? []).map((p, i) => renderSplitRow(p, `${gap.id}-head-${i}`, 'context'))}
         {gutter && (
-          <tr className="hunk gap-only">
+          <tr className="hunk gap-only" data-hunk="context">
             {gutter}
             <td className="code" colSpan={3} />
           </tr>
         )}
-        {toPairs(state?.tailLines ?? []).map((p, i) => renderSplitRow(p, `${gap.id}-tail-${i}`))}
+        {toPairs(state?.tailLines ?? []).map((p, i) => renderSplitRow(p, `${gap.id}-tail-${i}`, 'context'))}
       </React.Fragment>
     );
   };
@@ -2319,7 +2424,7 @@ const FileDiff = React.memo(function FileDiff({
       ref={fileElRef}
       onMouseUp={onMouseUp}
     >
-      <div className="file-head" ref={fileHeadRef}>
+      <div className="file-head" ref={fileHeadRef} onContextMenu={(e) => openMenu(e, null)}>
         <button className="collapse-toggle" onClick={() => onToggleCollapse(file.path)} title={collapsed ? 'Expand' : 'Collapse'}>
           {collapsed ? '▸' : '▾'}
         </button>
@@ -2388,7 +2493,11 @@ const FileDiff = React.memo(function FileDiff({
       {!collapsed && visible && (
       // The size Chromium stands these rows up at while they are skipped off
       // screen. See the estimateFileHeight comment above.
-      <div className="file-body" style={{ containIntrinsicHeight: `auto ${estHeight}px` }}>
+      <div
+        className="file-body"
+        style={{ containIntrinsicHeight: `auto ${estHeight}px` }}
+        onContextMenu={onBodyContextMenu}
+      >
       <table className={`lines ${split ? 'split' : ''} ${drag ? 'dragging' : ''}`}>
         {split && (
           // Pin column widths independently of row structure: the `@@` header
@@ -2461,7 +2570,7 @@ const FileDiff = React.memo(function FileDiff({
                 <React.Fragment key={hi}>
                   {gap && revealed && renderSplitGap(gap)}
                   {boundary && (
-                    <tr className={cls}>
+                    <tr className={cls} data-hunk={hi}>
                       {gutter ?? <td className="ln" />}
                       <td className="code" colSpan={3}>
                         {cell}
@@ -2470,7 +2579,7 @@ const FileDiff = React.memo(function FileDiff({
                   )}
                   {!hunkViewed &&
                     pairSplit(h.lines.map((l, li) => ({ l, html: html![hi][li] }))).map((p, pi) =>
-                      renderSplitRow(p, String(pi)),
+                      renderSplitRow(p, String(pi), hi),
                     )}
                 </React.Fragment>
               );
@@ -2480,7 +2589,7 @@ const FileDiff = React.memo(function FileDiff({
               <React.Fragment key={hi}>
                 {gap && revealed && renderGap(gap)}
                 {boundary && (
-                  <tr className={cls}>
+                  <tr className={cls} data-hunk={hi}>
                     {headerCells ?? (
                       <>
                         <td className="ln" />
@@ -2490,7 +2599,7 @@ const FileDiff = React.memo(function FileDiff({
                     <td className="code">{cell}</td>
                   </tr>
                 )}
-                {!hunkViewed && h.lines.map((l: DiffLine, li) => renderLine(l, String(li), html![hi][li]))}
+                {!hunkViewed && h.lines.map((l: DiffLine, li) => renderLine(l, String(li), html![hi][li], hi))}
               </React.Fragment>
             );
           })}
@@ -2500,6 +2609,23 @@ const FileDiff = React.memo(function FileDiff({
       </div>
       )}
       {selActions}
+      {menu && (
+        <ContextMenu
+          x={menu.x}
+          y={menu.y}
+          onClose={() => setMenu(null)}
+          items={diffMenuItems({
+            file,
+            collapsed,
+            viewed,
+            hunk: menu.hash ? { hash: menu.hash, viewed: !!viewedHunks?.has(menu.hash) } : null,
+            onToggleCollapse,
+            onToggleViewed,
+            onToggleHunkViewed,
+            onOpenInEditor: () => void openInEditor(source, file.path, null, onError),
+          })}
+        />
+      )}
       {sheet && (
         // `askable` is the deep-dive gate: an integrated request's peek still
         // works (off the materialized revision) but its agent is long gone.
