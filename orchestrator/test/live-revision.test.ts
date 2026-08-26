@@ -114,6 +114,9 @@ function makeOrch() {
   orch.watcher.watch = () => {};
   // The port probe is the one thing a mocked podman can't answer for.
   orch.waitForPort = async () => ctl.serving;
+  // …and the allocator's bind probe reads the real machine, whose ports these
+  // deterministic base assertions must not depend on.
+  orch.hostPortFree = async () => true;
   return orch;
 }
 
@@ -348,11 +351,35 @@ test('collecting a live revision hands its host port back to the pool', async ()
   assert.ok(ctl.argv.some((a) => a[0] === 'rmi'), 'the image is collected, which is the disk');
   assert.equal(orch.db.prepare<{ c: number }>(`SELECT COUNT(*) c FROM host_port WHERE owner_kind='live_revision'`).get()!.c, 0);
   // …and the freed number is handed to the next thing that asks.
-  assert.equal(orch.reserveHostPorts('live_revision', 'someone-else', 1), hostPort);
+  assert.equal(await orch.reserveHostPorts('live_revision', 'someone-else', 1), hostPort);
   orch.stop().catch(() => {});
 });
 
-test('a task and a live revision allocate from one host-port pool', () => {
+test('a revision whose held port the host took while its container was away relaunches on a fresh one', async () => {
+  ctl.reset();
+  const { dir, sha } = repoWith({ '.greenhouse/live-revision/Containerfile': CONTAINERFILE });
+  const orch = makeOrch();
+  seedProject(orch, dir);
+  const source: CodeSource = { kind: 'codebase', projectId: 'p1', revision: sha };
+  const first = await orch.launchLiveRevision(source);
+  const key = orch.liveRevisionAvailability(source).key;
+
+  // The idle window's container stop leaves the reservation behind on purpose;
+  // here the host hands that port to something else before the human reopens.
+  await orch.liveRevisions.stop(key);
+  orch.hostPortFree = async (p: number) => p !== first.hostPort;
+
+  const second = await orch.launchLiveRevision(source);
+  assert.notEqual(second.hostPort, first.hostPort, 'the relaunch steps off the taken port');
+  assert.equal(
+    orch.db.prepare<{ port: number }>(`SELECT port FROM host_port WHERE owner_kind='live_revision'`).get()!.port,
+    second.hostPort,
+    'and the pool records the port actually served on',
+  );
+  orch.stop().catch(() => {});
+});
+
+test('a task and a live revision allocate from one host-port pool', async () => {
   const { dir, sha } = repoWith({ '.greenhouse/live-revision/Containerfile': CONTAINERFILE });
   const orch = makeOrch();
   seedProject(orch, dir);
@@ -365,8 +392,8 @@ test('a task and a live revision allocate from one host-port pool', () => {
     )
     .run(dir, path.join(orch.config.tasksRoot, 't1'), t, t);
 
-  const taskBase = orch.allocateHostPortBase(orch.requireTask('t1'));
-  const revPort = orch.reserveHostPorts('live_revision', `codebase:p1:${sha}`, 1);
+  const taskBase = await orch.allocateHostPortBase(orch.requireTask('t1'));
+  const revPort = await orch.reserveHostPorts('live_revision', `codebase:p1:${sha}`, 1);
   const blockSize = orch.config.previewPortMax - orch.config.previewPortMin + 1;
   assert.equal(taskBase, orch.config.hostPreviewPortBase);
   // Outside the task's whole published block, not merely different from its base
@@ -381,7 +408,7 @@ test('a task and a live revision allocate from one host-port pool', () => {
        VALUES ('t2','t','r','main',?, 'p1','00000000-0000-4000-8000-000000000002',?, 'WORKING','idle',?,?)`,
     )
     .run(dir, path.join(orch.config.tasksRoot, 't2'), t, t);
-  const secondBase = orch.allocateHostPortBase(orch.requireTask('t2'));
+  const secondBase = await orch.allocateHostPortBase(orch.requireTask('t2'));
   assert.ok(secondBase > revPort, `${secondBase} is clear of the live revision's port`);
   orch.stop().catch(() => {});
 });

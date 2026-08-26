@@ -150,6 +150,13 @@ const now = () => Date.now();
 // confined to these.
 const LIVE_CONTAINER_LIFECYCLES = ['WORKING', 'AWAITING_REVIEW', 'REBASING'];
 
+// How `podman run -p` says a host port it was asked to publish is taken —
+// rootlessport says "address already in use", pasta and the docker-compatible
+// layer say "port is already allocated". ensureContainer reads this off a
+// failed create to know the reserved block must be reallocated rather than
+// retried.
+const HOST_PORT_IN_USE = /address already in use|port is already allocated/i;
+
 const CHECK_TIMEOUT_MS = 10 * 60 * 1000;
 const CHECK_OUTPUT_MAX = 16 * 1024;
 const CHECK_STREAM_INTERVAL_MS = 200;
@@ -5429,14 +5436,33 @@ export class Orchestrator extends EventEmitter {
   // process restarts and never overlaps another live task's block. Returns the
   // block's base host port; the container port previewPortMin+i maps to host
   // base+i. Idempotent: a task that already has a base keeps it (so a recreated
-  // container re-binds the exact same host ports). A block is released back to
-  // the pool by destroyTask (host_port_base → null) when the container is gone.
-  allocateHostPortBase(task: TaskRow) {
-    if (task.host_port_base != null) return task.host_port_base;
+  // container re-binds the exact same host ports) — unless the preview range
+  // has since been widened past the held block, in which case reserveHostPorts
+  // trades it for a wide-enough one and the base recorded here moves with it.
+  // A block is released back to the pool by destroyTask (host_port_base → null)
+  // when the container is gone.
+  async allocateHostPortBase(task: TaskRow) {
     const range = this.config.previewPortMax - this.config.previewPortMin + 1;
-    const base = this.reserveHostPorts('task', task.id, range);
-    this.updateTask(task.id, { host_port_base: base });
+    const base = await this.reserveHostPorts('task', task.id, range);
+    if (task.host_port_base !== base) this.updateTask(task.id, { host_port_base: base });
     return base;
+  }
+
+  // Can this loopback port be bound right now? The pool below only bars our
+  // own allocators from each other — the host is free to have handed any port
+  // in the range to something else entirely (a dev server, a second Greenhouse
+  // install, an orphaned container), and `podman run -p` on such a port fails.
+  // A bind test is the same answer podman's forwarder will get, so an occupied
+  // port is skipped at reservation time instead of discovered at run time.
+  hostPortFree(port: number) {
+    return new Promise<boolean>((resolve) => {
+      const srv = net.createServer();
+      srv.unref();
+      srv.once('error', () => resolve(false));
+      srv.listen({ host: '127.0.0.1', port, exclusive: true }, () => {
+        srv.close(() => resolve(true));
+      });
+    });
   }
 
   // The host-port pool itself, one row per reservation (db.ts's `host_port`).
@@ -5447,23 +5473,57 @@ export class Orchestrator extends EventEmitter {
   // per-task scan this replaced was blind to it, and a fixed range of its own
   // would eventually be reached by the tasks marching up (spike §4.1).
   //
-  // Idempotent per owner: an owner that already holds a block keeps it, so a
-  // recreated container re-binds the exact same host ports.
-  reserveHostPorts(ownerKind: PortOwnerKind, ownerKey: string, count: number) {
-    const held = this.db
-      .prepare<Pick<HostPortRow, 'port'>>(`SELECT port FROM host_port WHERE owner_kind=? AND owner_key=?`)
-      .get(ownerKind, ownerKey);
-    if (held) return held.port;
-    const used = this.db.prepare<Pick<HostPortRow, 'port' | 'count'>>(`SELECT port, count FROM host_port`).all();
-    // A candidate collides if its [port, port+count) window touches a reserved
-    // one's — robust for blocks of different widths sharing the range.
-    const collides = (p: number) => used.some((u) => p < u.port + u.count && u.port < p + count);
-    let port = this.config.hostPreviewPortBase;
-    while (collides(port)) port++;
-    this.db
-      .prepare(`INSERT INTO host_port (port,count,owner_kind,owner_key,created_at) VALUES (?,?,?,?,?)`)
-      .run(port, count, ownerKind, ownerKey, now());
-    return port;
+  // Idempotent per owner: an owner that already holds a wide-enough block keeps
+  // it, so a recreated container re-binds the exact same host ports. A held
+  // block narrower than what is now asked for (the preview range was widened in
+  // config after it was reserved) is released and reallocated instead —
+  // publishing `count` ports from its base would spill into the neighbouring
+  // block.
+  async reserveHostPorts(ownerKind: PortOwnerKind, ownerKey: string, count: number) {
+    for (;;) {
+      const held = this.db
+        .prepare<Pick<HostPortRow, 'port' | 'count'>>(`SELECT port, count FROM host_port WHERE owner_kind=? AND owner_key=?`)
+        .get(ownerKind, ownerKey);
+      if (held && held.count >= count) return held.port;
+      if (held) this.releaseHostPorts(ownerKind, ownerKey);
+      const used = this.db.prepare<Pick<HostPortRow, 'port' | 'count'>>(`SELECT port, count FROM host_port`).all();
+      // A candidate collides if its [port, port+count) window touches a reserved
+      // one's — robust for blocks of different widths sharing the range.
+      const collides = (p: number) => used.some((u) => p < u.port + u.count && u.port < p + count);
+      let port = this.config.hostPreviewPortBase;
+      scan: for (;;) {
+        if (port + count > 65536) {
+          throw new Error(
+            `no free block of ${count} host ports between ${this.config.hostPreviewPortBase} and 65535 — ` +
+            `every candidate is reserved or already bound on this host`,
+          );
+        }
+        if (collides(port)) {
+          port++;
+          continue;
+        }
+        for (let p = port; p < port + count; p++) {
+          if (!(await this.hostPortFree(p))) {
+            port = p + 1;
+            continue scan;
+          }
+        }
+        break;
+      }
+      try {
+        this.db
+          .prepare(`INSERT INTO host_port (port,count,owner_kind,owner_key,created_at) VALUES (?,?,?,?,?)`)
+          .run(port, count, ownerKind, ownerKey, now());
+      } catch {
+        // The port column is the table's primary key, and another allocation
+        // slipped in between our scan and this insert — a concurrent one in
+        // this process (the bind probes above await) or another orchestrator
+        // process on the same DB. Its row is in `used` on the next pass, so
+        // rescan rather than fail the launch.
+        continue;
+      }
+      return port;
+    }
   }
 
   // Release one owner's block, or (with no key) every block of that kind.
@@ -5612,8 +5672,8 @@ export class Orchestrator extends EventEmitter {
       // exactly that.
       const MEMORY_MOUNT_DEST = '/workspace/.home/.claude/projects/-workspace-repo/memory';
       const project = this.getProject(task.project_id);
-      const memoryMounts = [];
-      const memoryEnv = [];
+      const memoryMounts: string[] = [];
+      const memoryEnv: string[] = [];
       if (project?.memories_enabled) {
         const memDir = this.projectMemoryDir(task.project_id);
         fs.mkdirSync(memDir, { recursive: true });
@@ -5656,11 +5716,14 @@ export class Orchestrator extends EventEmitter {
       // and then `podman start` couldn't re-bind it on thaw. A persistent,
       // collision-free block sidesteps that entirely. Bound to 127.0.0.1: the
       // demo is reachable from the app iframe / a local browser, never off-host.
-      const portBase = this.allocateHostPortBase(task);
-      const previewPorts = [];
-      for (let p = this.config.previewPortMin; p <= this.config.previewPortMax; p++) {
-        previewPorts.push('-p', `127.0.0.1:${portBase + (p - this.config.previewPortMin)}:${p}`);
-      }
+      let portBase = await this.allocateHostPortBase(task);
+      const previewPorts = (base: number) => {
+        const args = [];
+        for (let p = this.config.previewPortMin; p <= this.config.previewPortMax; p++) {
+          args.push('-p', `127.0.0.1:${base + (p - this.config.previewPortMin)}:${p}`);
+        }
+        return args;
+      };
       // Bind-mount the MCP-server source (server.js + mcp.json) read-only into the
       // container at /opt/greenhouse-agent, rather than baking it into the image —
       // an edited MCP contract reaches the next container with no image rebuild
@@ -5692,7 +5755,7 @@ export class Orchestrator extends EventEmitter {
       // child and `podman stop`'s SIGTERM still reaches it through catatonit.
       // Costs no memory and fixes no memory — a zombie is a PID and a task_struct,
       // so this is a correctness/PID-exhaustion fix, not a footprint one.
-      const { code, err } = await run([
+      const createContainer = (base: number) => run([
         'run', '-d', '--name', name, '--init', ...isolation, ...shm, ...cpuLimit, ...gpuDevices,
         '--env-file', envFile,
         '-e', `TASK_ID=${task.id}`, '-e', `BASE_BRANCH=${task.base_branch}`,
@@ -5701,7 +5764,7 @@ export class Orchestrator extends EventEmitter {
         '-e', `GIT_AUTHOR_NAME=${gitName}`, '-e', `GIT_AUTHOR_EMAIL=${gitEmail}`,
         '-e', `GIT_COMMITTER_NAME=${gitName}`, '-e', `GIT_COMMITTER_EMAIL=${gitEmail}`,
         ...memoryEnv,
-        ...previewPorts,
+        ...previewPorts(base),
         '-v', `${task.workspace_dir}:/workspace:rw`,
         '-v', `${task.host_gitdir}:/origin.git:ro`,
         '-v', `${mcpSrc}:/opt/greenhouse-agent:ro`,
@@ -5709,6 +5772,21 @@ export class Orchestrator extends EventEmitter {
         ...memoryMounts,
         image,
       ]);
+      let { code, err } = await createContainer(portBase);
+      if (code !== 0 && HOST_PORT_IN_USE.test(err)) {
+        // The reserved block only bars our own allocators: while no container
+        // held it (the task's was stopped, or this is its first create against
+        // a stale reservation), the host was free to give one of its ports to
+        // an unrelated process. Keeping the reservation would fail every
+        // recreate the same way — trade it for a freshly probed block and try
+        // once more. The failed `run` can leave a created-but-unstarted
+        // container claiming the name, so clear that first.
+        await rm(name).catch(() => {});
+        this.releaseHostPorts('task', task.id);
+        this.updateTask(task.id, { host_port_base: null });
+        portBase = await this.allocateHostPortBase(this.requireTask(task.id));
+        ({ code, err } = await createContainer(portBase));
+      }
       if (code !== 0) throw new Error(`podman run failed: ${err}`);
       this.updateTask(task.id, { container: name });
     }
@@ -6266,10 +6344,18 @@ export class Orchestrator extends EventEmitter {
     // One port per live revision, reserved here rather than at resolve time —
     // from the same pool as a task's preview block, so the two can never land on
     // each other (§4.1) — so merely *looking* at a revision reserves nothing.
-    return this.liveRevisions.launch({
-      ...src,
-      hostPort: this.reserveHostPorts('live_revision', src.key, 1),
-    });
+    let hostPort = await this.reserveHostPorts('live_revision', src.key, 1);
+    // The reservation deliberately outlives the container (stop() keeps it so a
+    // reopen serves on the same port), and while nothing of ours is bound to it
+    // the host can hand the port to an unrelated process. Only a revision whose
+    // container is gone gets the recheck: in every other phase the listener on
+    // that port is (or is about to be) our own container, which the launch
+    // below reuses or replaces on the same port.
+    if (['idle', 'error'].includes(this.liveRevisions.status(src.key).phase) && !(await this.hostPortFree(hostPort))) {
+      this.releaseHostPorts('live_revision', src.key);
+      hostPort = await this.reserveHostPorts('live_revision', src.key, 1);
+    }
+    return this.liveRevisions.launch({ ...src, hostPort });
   }
 
   // The human closed it: start both countdowns (container first, image after the

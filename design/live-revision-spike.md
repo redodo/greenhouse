@@ -342,6 +342,16 @@ rather than the task: one small table of `{host_port, owner_kind, owner_key}`
 that both allocators consult and release into. That keeps one pool, which is the
 property worth having.
 
+*(Amended as built:)* the pool also has to answer to the host itself, which is
+free to have given any port in the range to something outside Greenhouse.
+`reserveHostPorts` therefore bind-probes each candidate port before recording a
+block and skips occupied ones, and the two places a reservation can outlive
+whatever was bound to it recover instead of failing forever: a task container
+whose create fails because a reserved port was taken trades the block for a
+freshly probed one and retries once (`ensureContainer`), and a Live Revision
+whose held port was taken while its container was collected reallocates on the
+next launch (`launchLiveRevision`).
+
 Publishing itself needs nothing new. The constraint that shaped live previews
 ("ports can only be mapped at `podman run` time, and a frozen container cannot
 gain them on thaw") does not bite here, because a Live Revision container is
