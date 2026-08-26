@@ -121,7 +121,13 @@ that project, see its last two sections), and
 across all 14 themes x 2 modes with a real Chromium reading the real stylesheet:
 409 of 1652 graded pairs were below their floor, why the sidebar's selected row
 was the weakest thing in the list on eight of the light themes, which failures
-are deliberate, and the retune that followed; **landed**, see its §5).
+are deliberate, and the retune that followed; **landed**, see its §5), and
+[`macos-podman.md`](./macos-podman.md) (the podman layer audited for macOS,
+where the CLI is a remote client to a `podman machine` VM: the one hard
+breakage, `podman unshare` in workspace teardown, since fixed with a
+host-side delete on darwin, and why the layer's other verbs, builds, mounts,
+ports and signal tail already hold; **fix landed**, the rest awaits a run on
+real hardware).
 
 ---
 
