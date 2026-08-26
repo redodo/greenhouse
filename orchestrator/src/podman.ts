@@ -5,6 +5,26 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
+// When the app is launched from a GUI (Finder, Dock, launchctl) it inherits a
+// stripped PATH that often excludes /opt/podman/bin (the official macOS Podman
+// installer's location) and similar non-standard prefixes. Resolve the binary
+// once at module load so every spawn gets an absolute path rather than relying
+// on PATH being right at spawn time.
+function resolvePodman(): string {
+  if (process.env.GREENHOUSE_PODMAN) return process.env.GREENHOUSE_PODMAN;
+  const candidates = [
+    '/opt/podman/bin/podman',
+    '/usr/local/bin/podman',
+    '/opt/homebrew/bin/podman',
+    '/usr/bin/podman',
+  ];
+  for (const c of candidates) {
+    if (fs.existsSync(c)) return c;
+  }
+  return 'podman'; // last resort: let the shell find it
+}
+const PODMAN = resolvePodman();
+
 // How much of a child's stdout/stderr run() will hold in memory (the TAIL —
 // where a failure's explanation is), and how long a run of output with no
 // newline in it may get before onLine is handed it anyway. Nothing the
@@ -56,7 +76,7 @@ export function run(
   { outFile, onLine, onErrLine, onSpawn, input, maxOut = MAX_CAPTURE }: RunOptions = {},
 ): Promise<RunResult> {
   return new Promise<RunResult>((resolve) => {
-    const p = spawn('podman', args, { stdio: [input == null ? 'ignore' : 'pipe', 'pipe', 'pipe'] });
+    const p = spawn(PODMAN, args, { stdio: [input == null ? 'ignore' : 'pipe', 'pipe', 'pipe'] });
     if (onSpawn) onSpawn(p);
     if (input != null) p.stdin!.end(input);
     let out = '';
@@ -131,7 +151,7 @@ export function run(
 // lets us avoid `claude --resume`, whose per-resume cache rebuild is the whole
 // reason this exists (see ClaudeSession's header).
 export function spawnPodman(args: readonly string[]) {
-  return spawn('podman', args, { stdio: ['pipe', 'pipe', 'pipe'] });
+  return spawn(PODMAN, args, { stdio: ['pipe', 'pipe', 'pipe'] });
 }
 
 export async function execRepo(container: string, cmd: string) {
