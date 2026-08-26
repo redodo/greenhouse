@@ -5949,7 +5949,11 @@ export class Orchestrator extends EventEmitter {
           const baseSha =
             resolveBaseTip(this.hostRepoDir(task), repo, task.base_branch) ||
             resolveRef(repo, task.base_branch);
-          if (baseSha && prevHead && head) changelog = commitChangelog(repo, baseSha, prevHead, head);
+          // prevHead is legitimately null on the FIRST submission —
+          // commitChangelog then lists everything since base as one 'pushed'
+          // item. Requiring it here (as the strict-typing pass briefly did)
+          // silences the changelog on exactly that submission.
+          if (baseSha && head) changelog = commitChangelog(repo, baseSha, prevHead, head);
         } catch {
           /* leave changelog null */
         }

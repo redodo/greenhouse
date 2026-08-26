@@ -124,3 +124,59 @@ test('a merge of a moved base into the branch does not list the base commits', (
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+// The caller's side of the same contract: applySignal's submit_for_review has
+// to record the changelog as a timeline item on the FIRST submission too, where
+// task.head_commit is still null. A strict-typing pass once guarded the call on
+// prevHead being present, which silenced the "Agent committed" item on exactly
+// the submission that introduces all the work: commits showed in the Commits
+// tab (derived live from the branch) while the conversation listed none.
+test('the first submission records a commits timeline item, not just later ones', async () => {
+  const { Orchestrator } = await import('../src/orchestrator.ts');
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'changelog-signal-'));
+  const id = 'chg00001';
+  const ws = path.join(home, 'tasks', id);
+  const repo = path.join(ws, 'repo');
+  fs.mkdirSync(repo, { recursive: true });
+  git(repo, ['init', '-q', '-b', 'main']);
+  git(repo, ['config', 'user.name', 'Test']);
+  git(repo, ['config', 'user.email', 'test@example.com']);
+  commit(repo, 'base one');
+  git(repo, ['checkout', '-q', '-b', `task/${id}`]);
+  commit(repo, 'task one');
+  const head = commit(repo, 'task two');
+
+  const orch = new Orchestrator({
+    dbPath: path.join(home, 'db.sqlite'),
+    tasksRoot: path.join(home, 'tasks'),
+    attachmentsDir: path.join(home, 'attachments'),
+  });
+  orch.watcher.watch = () => {};
+  orch.hostRepoDir = () => repo;
+  const t0 = Date.now();
+  orch.db
+    .prepare(
+      `INSERT INTO task (id,title,request_text,base_branch,host_gitdir,project_id,session_id,
+         workspace_dir,lifecycle,run_state,created_at,updated_at)
+       VALUES (?,?,?,?,?,?,?,?, 'WORKING', 'running', ?, ?)`,
+    )
+    .run(id, 'T', 'req', 'main', path.join(repo, '.git'), 'proj', 's1', ws, t0, t0);
+
+  orch.applySignal(id, {
+    type: 'submit_for_review',
+    seq: 1,
+    payload: { base_branch: 'main', reason: 'initial', reply: 'done' },
+  });
+
+  const msg = orch.db
+    .prepare<{ payload: string }>(`SELECT payload FROM message WHERE task_id=? AND kind='commits'`)
+    .get(id);
+  assert.ok(msg, 'the first submission produced a commits timeline item');
+  const payload = JSON.parse(msg!.payload);
+  assert.equal(payload.action, 'pushed');
+  assert.deepEqual(payload.commits.map((c: { subject: string }) => c.subject), ['task one', 'task two']);
+  assert.equal(payload.to, head);
+  assert.equal(payload.from, null); // there was no previous tip to move from
+  orch.stop?.();
+  fs.rmSync(home, { recursive: true, force: true });
+});
