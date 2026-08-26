@@ -592,6 +592,23 @@ Renderer (React, app/src/renderer)  ──ipcRenderer.invoke──►  Main (Ele
   or subsystem touched — `app:`, `orchestrator:`, `conversation:`, `sandbox:`,
   `new-request:`, etc. — imperative mood, no period. Task branches are merged to
   `main` with `Merge branch '<topic>' into main`.
+- **Names in fixtures are fake, and their domains are local-only.** A test, a
+  demo repo or a capture harness that needs a person needs *a* person, not a
+  real one, so use an invented identity (`Ada Lovelace <ada@host.local>`, the
+  one the hook tests use) rather than the repository owner's own name, address
+  or home directory. Real ones read as data about a human that happens to be
+  checked in, and they follow the file into every clone and screenshot of it.
+  The domain half goes under a TLD reserved so that it can never resolve on the
+  public internet: `.local` (what `agent@greenhouse.local` already uses), or
+  `.test`/`.invalid` if a case wants to say "for testing" or "never resolves"
+  specifically. A registrable domain is somebody's, however inert it looks in a
+  fixture, which means an address under one can reach a real mailbox and a
+  hostname under one is something a harness can genuinely open a connection to.
+- **Don't cite a request id** in code, a comment or a commit message. A request
+  lives in one install's database, so its id means nothing to anyone reading the
+  repo later, and an 8-character hex id is indistinguishable from the short
+  commit sha it will be mistaken for. Say what was learned instead; a commit sha
+  is fine when the point is genuinely which commit changed something.
 - **Don't commit** a `package-lock.json` under `app/` (it uses `bun.lock`; a
   stray `package-lock.json` has been accidentally committed and reverted before
   — `orchestrator/package-lock.json` is npm's and does belong in git) or

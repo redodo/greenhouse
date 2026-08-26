@@ -88,15 +88,15 @@ async function main() {
       ? JSON.stringify(fs.readFileSync(path.join(repo, 'GREETING.txt'), 'utf8'))
       : '(missing)');
     // commits-as-user (github-integration-spike.md §1): the agent should author
-    // AND commit under the host repo's own git user (set to ada@example.com in
+    // AND commit under the host repo's own git user (set to ada@host.local in
     // makeHostRepo), not the bot identity — so nothing needs re-authoring on the
     // way back into the host repo.
     const authorEmail = g("log -1 --format=%ae");
     const committerEmail = g("log -1 --format=%ce");
     console.log('author     :', authorEmail, '/ committer:', committerEmail);
-    if (authorEmail !== 'ada@example.com' || committerEmail !== 'ada@example.com') {
+    if (authorEmail !== 'ada@host.local' || committerEmail !== 'ada@host.local') {
       throw new Error(
-        `expected the agent to commit as the host user (ada@example.com), got ` +
+        `expected the agent to commit as the host user (ada@host.local), got ` +
         `author=${authorEmail} committer=${committerEmail}`,
       );
     }

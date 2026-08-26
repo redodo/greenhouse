@@ -25,10 +25,10 @@ const HOOKS_DIR = fileURLToPath(new URL('../sandbox/hooks', import.meta.url));
 // The identity the sibling pre-commit hook enforces, so committing in the clone
 // (where core.hooksPath is set, as in a container) doesn't trip over G4.
 const IDENT = {
-  GIT_AUTHOR_NAME: 'Jane Doe',
-  GIT_AUTHOR_EMAIL: 'jane@example.com',
-  GIT_COMMITTER_NAME: 'Jane Doe',
-  GIT_COMMITTER_EMAIL: 'jane@example.com',
+  GIT_AUTHOR_NAME: 'Ada Lovelace',
+  GIT_AUTHOR_EMAIL: 'ada@host.local',
+  GIT_COMMITTER_NAME: 'Ada Lovelace',
+  GIT_COMMITTER_EMAIL: 'ada@host.local',
 };
 
 // pre-commit's G4 check takes the address it expects from a file the container
