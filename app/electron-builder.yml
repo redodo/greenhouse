@@ -18,6 +18,14 @@ directories:
 files:
   - out/**
   - '!node_modules/**'
+  # The main process resolves its icon as `<app>/resources/icon.png`, which is
+  # what electron-vite's `?asset` import compiles to (relative to out/main), so
+  # the file has to be inside the asar at that path. Without it `app.dock.setIcon`
+  # throws on macOS and takes the rest of startup down with it. `resources` is
+  # also the buildResources dir named above, which electron-builder excludes from
+  # the app package by default; naming the one file we need puts it back without
+  # dragging in icon.svg, the source art the PNG is exported from.
+  - resources/icon.png
 npmRebuild: false # no native modules anywhere in the tree
 # The stage holds a single orchestrator/ dir rather than being the orchestrator
 # dir itself: electron-builder's copier hardcodes "drop a root-level

@@ -800,8 +800,15 @@ app.whenReady().then(async () => {
   session.defaultSession.setSpellCheckerLanguages([]);
 
   // macOS ignores the per-window `icon` option (the dock/app icon comes from the
-  // bundle), so set it explicitly for dev/unpackaged runs.
-  app.dock?.setIcon(icon);
+  // bundle), so set it explicitly for dev/unpackaged runs. Best-effort: setIcon
+  // throws if the file will not load, and a decorative icon is never worth
+  // failing a launch over. The `files` entry in electron-builder.yml is what
+  // keeps it present in a packaged build; this is the belt to its braces.
+  try {
+    app.dock?.setIcon(icon);
+  } catch (e) {
+    console.error('[main] could not set the dock icon:', e);
+  }
 
   // Serve attachment://<bucket>/<name> off disk — out of the attachments store,
   // or out of a request's workspace for the one bucket kept there (attachmentFile
@@ -1129,6 +1136,23 @@ app.whenReady().then(async () => {
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow();
   });
+}).catch((err) => {
+  // Everything above runs inside one async callback, and createWindow() is its
+  // last statement, so anything that throws on the way there leaves the app
+  // running with no window and nothing said: processes appear, the orchestrator
+  // server starts, and the human sees nothing at all. (That is exactly how a
+  // packaged macOS build failed when the dock icon was missing from the asar.)
+  // Say what happened in a native dialog, since there is no window left to
+  // render it in and a packaged launch has no terminal to print to, then quit
+  // rather than linger as an invisible process the human has to hunt down.
+  console.error('[main] startup failed:', err);
+  try {
+    dialog.showErrorBox('Greenhouse failed to start', String((err as Error)?.stack || err));
+  } finally {
+    // In a `finally` so a dialog that cannot be shown still leaves the app in a
+    // state the human can act on, rather than back where this started.
+    app.quit();
+  }
 });
 
 app.on('window-all-closed', () => {
