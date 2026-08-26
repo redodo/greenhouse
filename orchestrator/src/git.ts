@@ -1,5 +1,6 @@
 import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 
 // Resolve a directory git can operate in from whatever the user gave as the
@@ -70,6 +71,29 @@ export function resolveRef(repoDir: string, ref: string) {
   return ref; // neither resolves — let the caller's own git call surface the error
 }
 
+// Resolve a task's base, a branch name the human picked (`main`, `origin/x`,
+// occasionally a raw sha), to a commit SHA in the host repo, trying the branch
+// namespaces before git's own bare-name order. A bare `rev-parse <name>` looks
+// at refs/tags/<name> BEFORE refs/heads/<name> (gitrevisions(7)), so a tag
+// that happens to share the base branch's name would silently win: the
+// mergeability check would run against the tag's commit, and mergeToBase's
+// closing compare-and-swap on refs/heads/<base> would then fail on an old
+// value the branch never had. The base is a branch by contract, so resolve it
+// as a local branch first, then as a remote-tracking one, and only then as
+// anything else. The ^{commit} peels an annotated tag or tag sha on that last
+// try. Returns null when nothing resolves, never the name itself, which is
+// what an unchecked `rev-parse <name>` echoes back on failure (that echo used
+// to leak the NAME to clone-side lookups, where it could resolve against the
+// clone's own frozen refs and report a verdict for a base the host had
+// deleted).
+export function resolveBaseSha(hostRepoDir: string, base: string) {
+  for (const ref of [`refs/heads/${base}`, `refs/remotes/${base}`, `${base}^{commit}`]) {
+    const r = git(hostRepoDir, ['rev-parse', '--verify', '--quiet', ref]);
+    if (r.code === 0 && r.out) return r.out;
+  }
+  return null;
+}
+
 // Resolve the base branch to a concrete commit SHA read from the HOST repo —
 // the real branch, the single source of truth — rather than from any ref
 // living inside the clone. `resolveRef` above only ever consults the clone's
@@ -90,7 +114,7 @@ export function resolveRef(repoDir: string, ref: string) {
 // base can't be resolved on the host (caller falls back to `resolveRef`, e.g.
 // a base branch that only ever exists inside the clone).
 export function resolveBaseTip(hostRepoDir: string, cloneRepoDir: string, baseBranch: string) {
-  const sha = git(hostRepoDir, ['rev-parse', '--verify', '--quiet', baseBranch]).out;
+  const sha = resolveBaseSha(hostRepoDir, baseBranch);
   if (!sha) return null;
   const present = () => git(cloneRepoDir, ['cat-file', '-e', `${sha}^{commit}`]).code === 0;
   if (!present()) {
@@ -109,7 +133,7 @@ export function resolveBaseTip(hostRepoDir: string, cloneRepoDir: string, baseBr
 // best a pointless network round-trip and at worst a hang or an error (no
 // `origin` configured, no credentials, offline). Note that a local ref wins
 // here even when a same-named remote-tracking ref exists, matching git's own
-// resolution order (and `recomputeMergeability`'s bare `rev-parse <base>`), so
+// resolution order (and resolveBaseSha's heads-then-remotes order), so
 // the remote we'd fetch is never one the base doesn't resolve through.
 // Returns the remote name, or null when the base is local (or unresolvable).
 export function baseRemote(hostRepoDir: string, baseBranch: string) {
@@ -390,14 +414,55 @@ export function materializeRevision(repoDir: string, commit: string, destDir: st
 }
 
 // --- mergeability (orchestrator.md §8) --------------------------------------
-// CLEAN if head applies onto base with no conflicts. `merge-tree --write-tree`
-// exits non-zero on conflict without touching any ref/worktree. Requires git
-// >= 2.38 (user has 2.54).
+// CLEAN if `head` would land on `base` without conflicts, the way "Merge to
+// base" actually lands it: mergeToBase() rebases the task branch onto the base
+// tip and fast-forwards, so this simulates exactly that rebase and reports its
+// outcome. It used to be a one-shot `git merge-tree --write-tree`, which
+// answers a different question (would a MERGE of the two tips conflict) and is
+// wrong about the rebase in both directions:
+//   - a branch that edits a line and then reverts the edit merges clean
+//     against a base that changed the same line, but replaying the edit commit
+//     conflicts (a false CLEAN, so the Merge button failed after the Checks
+//     tab promised otherwise);
+//   - a base that already absorbed one of the branch's commits conflicts as a
+//     merge of tips, but a rebase drops the duplicate and applies the rest (a
+//     false CONFLICTS, disabling a merge that would have worked).
+//
+// When the branch already contains the base tip the rebase is a no-op, so
+// that common case (the agent forked from, or just rebased onto, the current
+// tip) answers CLEAN without materializing anything. Otherwise the rebase
+// runs on a detached HEAD in a throwaway worktree under the OS temp dir, so
+// the clone's own worktree, index, HEAD and branches are never touched
+// (rebase.updateRefs is forced off for the same reason: on, it would move any
+// branch whose tip is among the replayed commits, i.e. the task branch). A
+// conflict stops a started rebase with its state dir on disk; failing to even
+// start leaves none, and reads as UNKNOWN rather than CONFLICTS. The worktree
+// is uniquely named and detached, so concurrent checks cannot collide.
+// Deliberately no `git worktree prune` here: the agent may have live
+// worktrees of its own at container paths the host cannot see, and pruning
+// would break those. If a crash strands this check's own admin entry under
+// .git/worktrees, git's gc expiry reclaims it.
 export function mergeability(repoDir: string, base: string, head: string) {
-  const r = git(repoDir, ['merge-tree', '--write-tree', base, head]);
-  if (r.code === 0) return 'CLEAN';
-  if (r.code === 1) return 'CONFLICTS';
-  return 'UNKNOWN';
+  const missing = (ref: string) =>
+    git(repoDir, ['rev-parse', '--verify', '--quiet', `${ref}^{commit}`]).code !== 0;
+  if (missing(base) || missing(head)) return 'UNKNOWN';
+  if (git(repoDir, ['merge-base', '--is-ancestor', base, head]).code === 0) return 'CLEAN';
+  const wt = fs.mkdtempSync(path.join(os.tmpdir(), 'greenhouse-mergecheck-'));
+  try {
+    if (git(repoDir, ['worktree', 'add', '--detach', wt, head]).code !== 0) return 'UNKNOWN';
+    const r = git(wt, ['-c', 'rebase.updateRefs=false', 'rebase', base]);
+    if (r.code === 0) return 'CLEAN';
+    const gitDir = git(wt, ['rev-parse', '--absolute-git-dir']).out;
+    const conflicted =
+      !!gitDir &&
+      (fs.existsSync(path.join(gitDir, 'rebase-merge')) ||
+        fs.existsSync(path.join(gitDir, 'rebase-apply')));
+    if (conflicted) git(wt, ['rebase', '--abort']);
+    return conflicted ? 'CONFLICTS' : 'UNKNOWN';
+  } finally {
+    git(repoDir, ['worktree', 'remove', '--force', wt]);
+    fs.rmSync(wt, { recursive: true, force: true });
+  }
 }
 
 // --- commit re-authoring (on adopt / merge) ---------------------------------
@@ -564,11 +629,25 @@ export function mergeToBase({ hostRepoDir, cloneRepoDir, taskBranch, base }: { h
   if (git(hostRepoDir, ['show-ref', '--verify', '--quiet', `refs/heads/${base}`]).code !== 0) {
     throw new Error(`base branch "${base}" does not exist in the host repo`);
   }
-  const baseSha = gitOrThrow(hostRepoDir, ['rev-parse', base]);
+  // The fully qualified spelling, not a bare `rev-parse <base>`: a tag sharing
+  // the branch's name would win a bare lookup (see resolveBaseSha) and the
+  // update-ref below would then fail on an old value the branch never had.
+  const baseSha = gitOrThrow(hostRepoDir, ['rev-parse', `refs/heads/${base}`]);
+
+  // An unclean clone worktree makes `git rebase` refuse before it looks at a
+  // single commit, and that refusal used to be reported as merge conflicts,
+  // triggering the ask-the-agent-to-rebase recovery for something no rebase
+  // can fix. Say what is actually wrong instead. Untracked files (the .agent/
+  // runtime state always present in a task clone) don't block a rebase, so
+  // only tracked-file changes count.
+  if (git(cloneRepoDir, ['status', '--porcelain', '-uno']).out) {
+    throw new Error('the task workspace has uncommitted changes; ask the agent to commit or discard them first');
+  }
 
   // Rebase the task branch onto the base tip inside the clone's own working
-  // tree, so the history that lands on base is linear.
-  gitOrThrow(cloneRepoDir, ['fetch', hostRepoDir, base]);
+  // tree, so the history that lands on base is linear. Fetch by SHA so the
+  // clone imports the exact commit resolved above.
+  gitOrThrow(cloneRepoDir, ['fetch', hostRepoDir, baseSha]);
   gitOrThrow(cloneRepoDir, ['checkout', taskBranch]);
   const preRebaseTip = gitOrThrow(cloneRepoDir, ['rev-parse', taskBranch]);
   const r = git(cloneRepoDir, ['rebase', baseSha]);
@@ -645,7 +724,9 @@ export function forceApplyToBase({ hostRepoDir, cloneRepoDir, taskBranch, base }
   if (git(hostRepoDir, ['show-ref', '--verify', '--quiet', `refs/heads/${base}`]).code !== 0) {
     throw new Error(`base branch "${base}" does not exist in the host repo`);
   }
-  const baseSha = gitOrThrow(hostRepoDir, ['rev-parse', base]);
+  // Fully qualified for the same reason as in mergeToBase: a same-named tag
+  // must not win the lookup.
+  const baseSha = gitOrThrow(hostRepoDir, ['rev-parse', `refs/heads/${base}`]);
 
   // re-author the agent's commits (those not already on base) to the host git
   // author before importing them

@@ -80,6 +80,7 @@ import {
   materializeRevision,
   resolveHostRepoDir,
   resolveRef,
+  resolveBaseSha,
   resolveBaseTip,
   listBranches as gitListBranches,
   readProjectContainerfile,
@@ -5159,11 +5160,11 @@ export class Orchestrator extends EventEmitter {
   // sit off this line — a missing answer rather than a wrong one.
   //
   // Memoized per (repo, branch) and revalidated against the branch's current tip
-  // — one `rev-parse` per call, a fresh walk only when the branch has moved.
+  // — a ref lookup per call, a fresh walk only when the branch has moved.
   // `pos7` is the same order keyed by 7-char prefix, since an abbreviated sha is
   // how a commit is written in prose (see resolveRequestRefs).
   baseCommitIndex(hostRepo: string, base: string) {
-    const tip = git(hostRepo, ['rev-parse', '--verify', '--quiet', base]).out;
+    const tip = resolveBaseSha(hostRepo, base);
     if (!tip) return null;
     const key = `${hostRepo}\u001f${base}`;
     if (!this.baseCommitIndexes) this.baseCommitIndexes = new Map();
@@ -6019,22 +6020,25 @@ export class Orchestrator extends EventEmitter {
     this.emitTask(taskId);
   }
 
-  // Host-side `git merge-tree` of the task branch onto the base (orchestrator.md §8).
-  // Resolves the base exactly the way the real merge (git.ts's mergeToBase)
-  // does — `rev-parse <base>` against the host repo directly — and pulls that
-  // exact commit into the clone by SHA before diffing. This deliberately
-  // avoids checking against the clone's own `origin/<base>`/local `<base>`
-  // ref: those only mirror the host's branch state as of the last clone or
-  // explicit refresh, so a base that has since moved (e.g. another task
-  // merged into it) left this check reporting a false CLEAN right up until
-  // the real merge hit the now-current, actually-conflicting tip.
+  // Host-side dry run of the task branch landing on the base (orchestrator.md
+  // §8). Resolves the base against the host repo directly, branch-first and
+  // verified (resolveBaseSha: a deleted base is UNKNOWN rather than a name a
+  // clone-side lookup could misread against its own frozen refs, and a tag
+  // sharing the branch's name cannot win), pulls that exact commit into the
+  // clone by SHA, then asks git.ts's mergeability, which simulates the very
+  // rebase mergeToBase performs. This deliberately avoids checking against
+  // the clone's own `origin/<base>`/local `<base>` ref: those only mirror the
+  // host's branch state as of the last clone or explicit refresh, so a base
+  // that has since moved (e.g. another task merged into it) left this check
+  // reporting a false CLEAN right up until the real merge hit the
+  // now-current, actually-conflicting tip.
   recomputeMergeability(taskId: string) {
     const task = this.requireTask(taskId);
     let m = 'UNKNOWN';
     try {
       const hostRepo = this.hostRepoDir(task);
       const repo = this.cloneRepoDir(task);
-      const baseSha = git(hostRepo, ['rev-parse', task.base_branch]).out;
+      const baseSha = resolveBaseSha(hostRepo, task.base_branch);
       if (baseSha) {
         git(repo, ['fetch', '--quiet', hostRepo, baseSha]);
         m = mergeability(repo, baseSha, `task/${task.id}`);

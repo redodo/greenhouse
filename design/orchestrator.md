@@ -314,17 +314,30 @@ All run on the **host**, against the bind-mounted clone and the real host repo �
 no container exec needed.
 
 - **Mergeability** (after every `submit_for_review`, on manual refresh, and
-  whenever a real merge attempt hits a conflict — see below): resolve the base
-  by `rev-parse <base>` against the **host repo directly** (the same
-  resolution the real merge uses), fetch that exact commit into the clone by
-  SHA, then `git merge-tree --write-tree` `task/<id>` onto it (conflict
-  detection without touching any working tree/ref) → `CLEAN` / `CONFLICTS`.
-  Store on `task.mergeability`; gates the Adopt/Merge-to-base buttons.
-  Deliberately does *not* check against the clone's own `host/<base>` or
-  local `<base>` ref — those only reflect the host's base branch as of the
-  last clone or explicit refresh, so a base that moved since (e.g. a sibling
-  task merged into it) would otherwise read back a false `CLEAN` right up
-  until a real merge hit the now-current, actually-conflicting tip.
+  whenever a real merge attempt hits a conflict; see below): resolve the base
+  against the **host repo directly**, branch-first and verified
+  (`resolveBaseSha`: `refs/heads/<base>`, then `refs/remotes/<base>`, then
+  anything else, so a tag sharing the branch's name cannot win the way it
+  wins a bare `rev-parse`, and a base that no longer resolves is `UNKNOWN`
+  rather than a name a clone-side lookup could misread against the clone's
+  own frozen refs). Fetch that exact commit into the clone by SHA, then
+  answer what "Merge to base" will actually do: when the branch already
+  contains the base tip, the rebase the merge performs is a no-op (`CLEAN`,
+  the common case right after a submit); otherwise simulate that very
+  `git rebase` on a detached HEAD in a throwaway worktree, and report
+  `CLEAN`/`CONFLICTS` from its outcome (`UNKNOWN` when it cannot even
+  start). A one-shot `git merge-tree` of the two tips answers a different
+  question and was wrong in both directions: an edit the branch later
+  reverts merges clean but replays with a conflict, and a base that already
+  absorbed one of the branch's commits conflicts as a merge while the rebase
+  drops the duplicate and applies the rest. Store on `task.mergeability`;
+  gates the Merge-to-base button (Adopt and Force apply are deliberately not
+  gated). Deliberately does *not* check against the clone's own
+  `host/<base>` or local `<base>` ref — those only reflect the host's base
+  branch as of the last clone or explicit refresh, so a base that moved
+  since (e.g. a sibling task merged into it) would otherwise read back a
+  false `CLEAN` right up until a real merge hit the now-current,
+  actually-conflicting tip.
 - **Rebase with agent** (triggered by a human clicking "Rebase onto `<base>`",
   or automatically when a Merge-to-base attempt fails with a real conflict):
   enqueue a `rebase` turn. The agent, inside the container — whose `host`

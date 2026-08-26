@@ -97,8 +97,9 @@ it in every lifecycle — "started" reading as "blank" is the bug that made this
 more than the DRAFT-only field it began as.
 
 `mergeability` is `CLEAN`, `CONFLICTS` or `UNKNOWN`, recomputed against the base
-branch's *current* tip after every submission (`git merge-tree`, never a trial
-merge in the human's repo). It is what makes `merge_request` something a client
+branch's *current* tip after every submission (a dry-run rebase in a throwaway
+worktree of the task's clone, never anything in the human's repo). It is what
+makes `merge_request` something a client
 can decide about rather than only attempt, and it is what a `request` frame has to
 say when a refresh recomputed it and nothing else moved.
 `integratedBranch`/`integratedSha` are null until the work lands, and afterwards

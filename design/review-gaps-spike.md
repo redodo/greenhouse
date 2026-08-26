@@ -194,7 +194,7 @@ This is the part that makes §4 honest. Read it as "do not propose these."
 | Per-file tree + rail, active-file tracking, narrow-window sheet; `f` to toggle | `FileTree` · `FileRailSheet` |
 | In-diff find with match stepping (`Mod+F`, Enter / Shift+Enter) | `DiffSearch` |
 | Commits tab → per-commit diff, `n`/`p` to step; force-push shown as such, orphaned commits struck through | `commitList` · `commitChangelog` · `CommitsAction` |
-| Checks tab: mergeability (`merge-tree`), agent state, per-project CI checks with live output in a sheet | `ChecksTab` · `checks.ts` · `CheckOutputSheet` |
+| Checks tab: mergeability, agent state, per-project CI checks with live output in a sheet | `ChecksTab` · `checks.ts` · `CheckOutputSheet` |
 | **LSP peek** — definition / references / hover — from any code surface, resolved in the project's own image | `lsp.ts` · `lsp-peek.tsx` · [`lsp-review-spike.md`](./lsp-review-spike.md) |
 | **Side questions** — select code anywhere, ask the agent, in a chat that never touches the lifecycle | [`review-view.md`](./review-view.md) §7 · `DeepDiveSheet.tsx` |
 | String **search** over the reviewed tree, and whole-**file** sheets at any revision, all on one stack | [`side-sheets.md`](./side-sheets.md) |

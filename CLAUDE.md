@@ -427,8 +427,8 @@ Renderer (React, app/src/renderer)  ──ipcRenderer.invoke──►  Main (Ele
   mention Merge-to-base or the `MERGED` lifecycle state at all — the design
   doc's Adopt description (rebase onto current base tip, then fast-forward)
   doesn't match what `adopt()` actually does either. Mergeability
-  (`CLEAN`/`CONFLICTS`, via `git merge-tree`) is recomputed after every
-  `submit_for_review`.
+  (`CLEAN`/`CONFLICTS`, by dry-running Merge-to-base's rebase in a throwaway
+  worktree) is recomputed after every `submit_for_review`.
 
 ### Review sources, and the GitHub PRs page
 
