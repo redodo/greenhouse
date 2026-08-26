@@ -1391,12 +1391,16 @@ export function migrateLine(repoDir: string, fileA: string, commitA: string, com
 
   let offset = 0;
   for (const h of f.hunks) {
-    const endOld = h.oldStart + h.oldCount;
-    if (endOld <= line) {
+    // A hunk with oldCount=0 is a pure insertion, and git's `-<n>,0` header
+    // names the old line *before* the insertion point: that line itself does
+    // not move, only the lines after it do. For a hunk that does cover old
+    // lines, the last one covered is oldStart+oldCount-1.
+    const lastOld = h.oldCount === 0 ? h.oldStart : h.oldStart + h.oldCount - 1;
+    if (lastOld < line) {
       offset += h.newCount - h.oldCount; // hunk entirely before the line
       continue;
     }
-    if (h.oldStart <= line && line < endOld) return 'TOUCHED'; // line is inside a change
+    if (h.oldCount > 0 && h.oldStart <= line) return 'TOUCHED'; // line is inside a change
     break; // hunk starts after the line
   }
   return line + offset;

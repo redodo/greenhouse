@@ -18,7 +18,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-import { structuredDiff } from '../src/git.ts';
+import { structuredDiff, migrateLine } from '../src/git.ts';
 
 function gitOut(dir: string, args: string[]) {
   return execFileSync('git', ['-C', dir, ...args], { encoding: 'utf8' }).trim();
@@ -87,5 +87,28 @@ test('non-ASCII and spaced paths parse as real paths under default quotePath', (
   // header's tab terminator for the embedded space.
   assert.equal(files[0].path, 'süß name.txt');
   assert.equal(files[0].oldPath, 'süß name.txt');
+});
+
+test('migrateLine keeps a line put when lines are inserted right after it', () => {
+  const { dir, commit } = makeRepo();
+  const a = commit({ 'f.txt': 'a\nb\nc\n' }, 'A');
+  const b = commit({ 'f.txt': 'a\nb\nX\nY\nc\n' }, 'B');
+
+  // Old line 2 ('b') is untouched: the insertion's `-2,0` hunk names the line
+  // BEFORE the insertion point, which itself does not move. It used to be
+  // shifted by the inserted count, landing the comment thread on 'Y'.
+  assert.equal(migrateLine(dir, 'f.txt', a, b, 1), 1);
+  assert.equal(migrateLine(dir, 'f.txt', a, b, 2), 2);
+  assert.equal(migrateLine(dir, 'f.txt', a, b, 3), 5);
+});
+
+test('migrateLine still reports an edited line as TOUCHED and a shrunk file as shifted', () => {
+  const { dir, commit } = makeRepo();
+  const a = commit({ 'f.txt': 'a\nb\nc\nd\n' }, 'A');
+  const b = commit({ 'f.txt': 'a\nc2\nd\n' }, 'B');
+
+  assert.equal(migrateLine(dir, 'f.txt', a, b, 2), 'TOUCHED'); // deleted
+  assert.equal(migrateLine(dir, 'f.txt', a, b, 3), 'TOUCHED'); // rewritten
+  assert.equal(migrateLine(dir, 'f.txt', a, b, 4), 3); // shifted up past the change
 });
 
