@@ -65,9 +65,15 @@ import type { ProjectRow, TaskRow } from './rows.ts';
 import { errorMessage } from './errors.ts';
 import type { Settings } from './settings.ts';
 
-// A task row as listRequestRows hands it over: the columns the projection
-// reads, plus the filed request text it selects alongside them.
-type RequestRow = TaskRow & { text?: string | null };
+// A task row as listRequestRows returns it: exactly the columns that query
+// selects, derived from its return type rather than restated, so removing a
+// column from the projection makes every reader of it a compile error here.
+//
+// `text` is optional because the other caller is `get_request`, which passes a
+// whole task row from `getTask` and has no such column; `requestView` reads the
+// filed text separately in that case.
+type RequestRow =
+  Omit<ReturnType<Orchestrator['listRequestRows']>[number], 'text'> & { text?: string | null };
 
 // Bumped only for a breaking change to the shapes below. A client asks `hello`
 // first and refuses a major it does not know; so do we, if it names one.
@@ -105,7 +111,7 @@ export type RequestView = {
   text?: string;
 };
 
-function requestFacts(task: TaskRow): RequestView {
+function requestFacts(task: RequestRow): RequestView {
   return {
     id: task.id,
     projectId: task.project_id,
@@ -141,7 +147,7 @@ function requestView(orch: Orchestrator, task: RequestRow) {
  * `filedRequestText` reads it from. A client that shows a request's text wants it
  * whatever lifecycle the request is in, so "started" must not read as "blank".
  */
-function requestText(orch: Orchestrator, task: TaskRow) {
+function requestText(orch: Orchestrator, task: RequestRow) {
   return orch.filedRequestText(task.id);
 }
 
@@ -333,7 +339,7 @@ export function apiVerbs() {
         since: Number.isFinite(Number(since)) ? Number(since) : null,
         limit: Number.isFinite(Number(limit)) ? Number(limit) : null,
       });
-      return rows.map((task: TaskRow) => requestView(orch, task));
+      return rows.map((task) => requestView(orch, task));
     },
 
     get_request: (orch: Orchestrator, { id }: ApiArgs = {}) => {

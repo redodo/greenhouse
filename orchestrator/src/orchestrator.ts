@@ -7,26 +7,22 @@ import os from 'node:os';
 import path from 'node:path';
 
 import { config as defaultConfig } from './config.ts';
-import { openDb } from './db.ts';
+import { openDb, q } from './db.ts';
+import { sql } from 'kysely';
+import type { Updateable } from 'kysely';
+import type { Database } from './schema.ts';
 import type { LspQueryParams } from './lsp.ts';
 import type {
   Author,
-  ChalkboardRow,
   Side,
   PortOwnerKind,
   Lifecycle,
+  Mergeability,
   TurnReason,
   CheckStatus,
-  CommentRow,
-  GithubPrRow,
-  HostPortRow,
-  MessageRow,
   ProjectRow,
-  SideMessageRow,
   SideQuestionRow,
   TaskRow,
-  TaskSuggestionRow,
-  ThreadRow,
   TurnRow,
 } from './rows.ts';
 import {
@@ -120,7 +116,6 @@ import { countTree } from './scc.ts';
 import { labelArgs, listAllContainers, listRunningContainers } from './containers.ts';
 import type { RunningContainer } from './containers.ts';
 import { distillLog } from './activity.ts';
-import type { SQLInputValue } from 'node:sqlite';
 import {
   demoPath,
   extractAttachments,
@@ -131,7 +126,7 @@ import {
   storeActivityImageFile,
   storedAttachmentNames,
 } from './attachments.ts';
-import { buildRequestIndex, excerpt, type IndexInputTask } from './request-index.ts';
+import { buildRequestIndex, excerpt } from './request-index.ts';
 import {
   fetchPrObjects,
   githubRepoFor,
@@ -233,7 +228,12 @@ const APP_ROW_LIFECYCLE = { request_text: 'DRAFT', pending_payload: 'CLARIFYING'
 // The request as it was filed, as one SQL expression over `task` — the single
 // definition `filedRequestText` and `listRequestRows` both read it through, so a
 // one-row read and a whole-page read can't drift apart on what "the request" is.
-const FILED_REQUEST_TEXT_SQL = `
+// The request as the human filed it, as one SQL expression: `request_text`
+// while the task is a DRAFT, and the conversation's opening message after that.
+// A `sql` fragment rather than a builder chain because it is a correlated
+// subquery inside a CASE inside a COALESCE, which reads far better as the SQL it
+// is; `.as('text')` gives it a typed name wherever it is selected.
+const filedRequestText = sql<string>`
   COALESCE(
     CASE WHEN task.lifecycle = 'DRAFT' THEN task.request_text
          ELSE (SELECT body FROM message
@@ -617,17 +617,19 @@ export type NewSideQuestion = {
 // Every project the app is handed carries its GitHub remote alongside its row.
 export type ProjectView = ProjectRow & { github: GitHubRepo | null };
 
-// A task row as getTask hands it over: the columns, plus the running turn's own
-// counters, selected alongside so the live "agent is working" readout shows this
-// turn's usage rather than the task's accumulated total. Null when no turn is
+// The running turn's own counters, which getTask selects alongside the task row
+// so the live "agent is working" readout shows this turn's usage rather than the
+// task's accumulated total. One list defines both the query and its return type,
+// so a column cannot be added to one without the other.
+const RUNNING_TURN_COLUMNS = [
+  'tokens_used', 'cache_read_tokens', 'input_tokens', 'output_tokens',
+  'cache_creation_tokens', 'cost_usd',
+] as const;
+
+// A task row as getTask returns it. The counters are null when no turn is
 // running, which is most of the time.
 export type TaskView = TaskRow & {
-  current_turn_tokens_used: number | null;
-  current_turn_cache_read_tokens: number | null;
-  current_turn_input_tokens: number | null;
-  current_turn_output_tokens: number | null;
-  current_turn_cache_creation_tokens: number | null;
-  current_turn_cost_usd: number | null;
+  [K in (typeof RUNNING_TURN_COLUMNS)[number] as `current_turn_${K}`]: number | null;
 };
 
 // The two ends of a review's diff, and the repository holding both. Either end
@@ -707,9 +709,11 @@ const REVIEW_SOURCE_KINDS = {
       // rather than showing ticks for a revision that no longer exists. No event:
       // nothing else is watching a PR, and its list refresh is the human's own.
       writeMarks: (column: MarkColumn, json: string) => {
-        orch.db
-          .prepare(`UPDATE github_pr SET ${column}=?, head_oid=?, updated_at=? WHERE id=?`)
-          .run(json, pr.headRefOid ?? null, now(), `${project.id}:${number}`);
+        orch.db.run(
+          q.updateTable('github_pr')
+            .set({ [column]: json, head_oid: pr.headRefOid ?? null, updated_at: now() })
+            .where('id', '=', `${project.id}:${number}`),
+        );
       },
     };
   },
@@ -1124,7 +1128,7 @@ export class Orchestrator extends EventEmitter {
   // never a container the human explicitly paused (task.paused), which must
   // stay exactly as they left it.
   async unpauseSystemPaused() {
-    const rows = this.db.prepare<Pick<TaskRow, 'id' | 'container'>>(`SELECT id, container FROM task WHERE system_paused=1`).all();
+    const rows = this.db.all(q.selectFrom('task').select(['id', 'container']).where('system_paused', '=', 1));
     for (const { id, container } of rows) {
       if (container) await unpause(container).catch(() => {});
       this.updateTask(id, { system_paused: 0 });
@@ -1136,14 +1140,16 @@ export class Orchestrator extends EventEmitter {
   // reset it to idle and requeue its in-flight turn so it replays (resumed via
   // --resume, since the session persists on the workspace volume).
   reconcile() {
-    const stale = this.db.prepare<Pick<TaskRow, 'id'>>(`SELECT id FROM task WHERE run_state='running'`).all();
+    const stale = this.db.all(q.selectFrom('task').select('id').where('run_state', '=', 'running'));
     for (const { id } of stale) {
       this.updateTask(id, { run_state: 'idle' });
       // mark that the session likely exists so replay resumes rather than recreates
       this.updateTask(id, { session_started: 1 });
-      const t = this.db
-        .prepare<Pick<TurnRow, 'id'>>(`SELECT id FROM turn WHERE task_id=? AND status='running' ORDER BY enqueued_at DESC LIMIT 1`)
-        .get(id);
+      const t = this.db.get(
+        q.selectFrom('turn').select('id')
+          .where('task_id', '=', id).where('status', '=', 'running')
+          .orderBy('enqueued_at', 'desc').limit(1),
+      );
       if (t) this.updateTurn(t.id, { status: 'queued', started_at: null });
     }
     if (stale.length) this.emit('reconciled', { count: stale.length });
@@ -1159,13 +1165,12 @@ export class Orchestrator extends EventEmitter {
   // showed exactly these). No window can be holding one at boot, so the ones
   // still here are all leftovers: sweep them.
   async pruneEmptyDrafts() {
-    const rows = this.db
-      .prepare<Pick<TaskRow, 'id' | 'project_id' | 'context_dirs'>>(
-        `SELECT id, project_id, context_dirs FROM task
-          WHERE lifecycle='DRAFT' AND draft_saved=0
-            AND trim(title)='' AND trim(request_text)=''`,
-      )
-      .all();
+    const rows = this.db.all(
+      q.selectFrom('task').select(['id', 'project_id', 'context_dirs'])
+        .where('lifecycle', '=', 'DRAFT').where('draft_saved', '=', 0)
+        .where(sql<string>`trim(title)`, '=', '')
+        .where(sql<string>`trim(request_text)`, '=', ''),
+    );
     let pruned = 0;
     for (const row of rows) {
       const project = this.getProject(row.project_id);
@@ -1214,9 +1219,10 @@ export class Orchestrator extends EventEmitter {
     // (LiveRevisionManager#reapLeftovers), the same bound a close gives it.
     await this.liveRevisions.stopAll().catch(() => {});
 
-    const containers = this.db
-      .prepare<Pick<TaskRow, 'id' | 'container'>>(`SELECT id, container FROM task WHERE container IS NOT NULL AND paused=0`)
-      .all();
+    const containers = this.db.all(
+      q.selectFrom('task').select(['id', 'container'])
+        .where('container', 'is not', null).where('paused', '=', 0),
+    );
     const pausedIds = new Set<string>();
     await Promise.all(
       containers.map(async ({ id, container }) => {
@@ -1277,18 +1283,20 @@ export class Orchestrator extends EventEmitter {
     const t = now();
     // New projects join the end of the nav rail — one past the current max
     // sort_order (COALESCE handles the very first project, where MAX is NULL).
-    const { next } = this.db.prepare<{ next: number }>(`SELECT COALESCE(MAX(sort_order) + 1, 0) AS next FROM project`).get()!;
+    const { next } = this.db.get(
+      q.selectFrom('project').select((eb) => eb.fn.coalesce(eb(eb.fn.max('sort_order'), '+', 1), eb.lit(0)).as('next')),
+    )!;
     // memories_enabled is written here rather than left to the column's DEFAULT:
     // an install whose database predates the default flip still has the column
     // declared `DEFAULT 0` (SQLite has no ALTER COLUMN, and db.ts's migrate()
     // skips a column that already exists), so only an explicit value gives every
     // install the same answer for a new project.
-    this.db
-      .prepare(
-        `INSERT INTO project (id,name,host_gitdir,sort_order,last_used_branch,memories_enabled,created_at,updated_at)
-         VALUES (?,?,?,?,?,1,?,?)`,
-      )
-      .run(id, n, dir, next, branch, t, t);
+    this.db.run(
+      q.insertInto('project').values({
+        id, name: n, host_gitdir: dir, sort_order: next, last_used_branch: branch,
+        memories_enabled: 1, created_at: t, updated_at: t,
+      }),
+    );
     const project = this.requireProject(id);
     this.emit('project:created', project);
     return project;
@@ -1296,13 +1304,12 @@ export class Orchestrator extends EventEmitter {
 
   listProjects() {
     return this.db
-      .prepare<ProjectRow>(`SELECT * FROM project ORDER BY sort_order ASC`)
-      .all()
+      .all(q.selectFrom('project').selectAll().orderBy('sort_order', 'asc'))
       .map((p) => this.withGitHubRemote(p));
   }
 
   getProject(id: string) {
-    const row = this.db.prepare<ProjectRow>(`SELECT * FROM project WHERE id=?`).get(id);
+    const row = this.db.get(q.selectFrom('project').selectAll().where('id', '=', id));
     return row ? this.withGitHubRemote(row) : undefined;
   }
 
@@ -1362,11 +1369,10 @@ export class Orchestrator extends EventEmitter {
     const ranked = projects.slice();
     ranked.splice(to, 0, ...ranked.splice(from, 1));
     const t = now();
-    const update = this.db.prepare(`UPDATE project SET sort_order=?, updated_at=? WHERE id=?`);
     const moved = [];
     for (const [i, p] of ranked.entries()) {
       if (p.sort_order === i) continue;
-      update.run(i, t, p.id);
+      this.db.run(q.updateTable('project').set({ sort_order: i, updated_at: t }).where('id', '=', p.id));
       moved.push(p.id);
     }
     // Announced only once the whole ranking is written, so nothing listening can
@@ -1414,10 +1420,9 @@ export class Orchestrator extends EventEmitter {
       fields.icon = normalizeProjectIcon(icon);
     }
     if (Object.keys(fields).length) {
-      const sets = Object.keys(fields).map((k) => `${k}=?`).join(', ');
-      this.db
-        .prepare(`UPDATE project SET ${sets}, updated_at=? WHERE id=?`)
-        .run(...(Object.values(fields) as any[]), now(), id);
+      this.db.run(
+        q.updateTable('project').set({ ...fields, updated_at: now() }).where('id', '=', id),
+      );
     }
     const updated = this.getProject(id);
     // After the write, like every other reclaim: the picture an icon used to be
@@ -1441,7 +1446,7 @@ export class Orchestrator extends EventEmitter {
   async deleteProject(id: string) {
     const project = this.getProject(id);
     if (!project) throw new Error('no such project');
-    const taskIds = this.db.prepare<Pick<TaskRow, 'id'>>(`SELECT id FROM task WHERE project_id=?`).all(id).map((r) => r.id);
+    const taskIds = this.db.all(q.selectFrom('task').select('id').where('project_id', '=', id)).map((r) => r.id);
     for (const taskId of taskIds) await this.deleteTask(taskId);
     // Tear down any Codebase-tab LSP server/container for this project and drop
     // its materialized revision checkout.
@@ -1449,13 +1454,13 @@ export class Orchestrator extends EventEmitter {
     fs.rmSync(path.join(this.config.lspTreesRoot, `cb-${id}`), { recursive: true, force: true });
     await this.lsp.closeProjectPrs(id).catch(() => {});
     fs.rmSync(path.join(this.config.lspTreesRoot, `pr-${id}`), { recursive: true, force: true });
-    this.db.prepare(`DELETE FROM github_pr WHERE project_id=?`).run(id);
+    this.db.run(q.deleteFrom('github_pr').where('project_id', '=', id));
     this._githubRemotes.delete(project.host_gitdir);
     this._prLists.delete(id);
     // Drop this project's own persistent state (currently just its Claude Code
     // auto-memory store, projectMemoryDir) — Greenhouse's, not the host repo's.
     fs.rmSync(path.join(this.config.projectsDir, id), { recursive: true, force: true });
-    this.db.prepare(`DELETE FROM project WHERE id=?`).run(id);
+    this.db.run(q.deleteFrom('project').where('id', '=', id));
     this.reclaimAttachments(storedAttachmentNames(project.icon)); // after the row is gone, so it no longer counts as a reference
     this.emit('project:deleted', { projectId: id });
     return true;
@@ -1821,20 +1826,19 @@ export class Orchestrator extends EventEmitter {
     this.requireCloneableRepo(hostRepoDir);
     this.requireRefsExist(hostRepoDir, base, tipRef);
     this.requireContextDirs(ctx);
-    this.db
-      .prepare(
-        `INSERT INTO task (id,title,request_text,base_branch,tip,host_gitdir,project_id,session_id,
-           workspace_dir,context_dirs,model,effort,account_id,vendor,lifecycle,run_state,created_at,updated_at)
-         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?, 'QUEUED','idle', ?, ?)`,
-      )
-      .run(
-        id, title, requestBody, base, tipRef, project.host_gitdir, projectId, uuid, ws,
-        JSON.stringify(ctx), effectiveModel, effectiveEffort, acctId, vendor, t, t,
-      );
+    this.db.run(
+      q.insertInto('task').values({
+        id, title, request_text: requestBody, base_branch: base, tip: tipRef,
+        host_gitdir: project.host_gitdir, project_id: projectId, session_id: uuid,
+        workspace_dir: ws, context_dirs: JSON.stringify(ctx), model: effectiveModel,
+        effort: effectiveEffort, account_id: acctId, vendor,
+        lifecycle: 'QUEUED', run_state: 'idle', created_at: t, updated_at: t,
+      }),
+    );
     // Remembered so the new-request form can default to it next time (per project).
-    this.db
-      .prepare(`UPDATE project SET last_used_branch=?, updated_at=? WHERE id=?`)
-      .run(base, t, projectId);
+    this.db.run(
+      q.updateTable('project').set({ last_used_branch: base, updated_at: t }).where('id', '=', projectId),
+    );
     const task = this.requireTask(id);
     // the request is nothing special: it's the first message of the conversation
     this.addMessage(id, { author: 'human', kind: 'request', body: requestText, ts: t });
@@ -1879,13 +1883,14 @@ export class Orchestrator extends EventEmitter {
     } catch {
       inheritedCtx = [];
     }
-    this.db
-      .prepare(
-        `INSERT INTO task (id,title,request_text,base_branch,host_gitdir,project_id,session_id,
-           workspace_dir,context_dirs,lifecycle,run_state,draft_saved,created_at,updated_at)
-         VALUES (?,?,?,?,?,?,?,?,?, 'DRAFT','idle',0, ?, ?)`,
-      )
-      .run(id, '', '', baseBranch, project.host_gitdir, projectId, uuid, ws, JSON.stringify(inheritedCtx), t, t);
+    this.db.run(
+      q.insertInto('task').values({
+        id, title: '', request_text: '', base_branch: baseBranch,
+        host_gitdir: project.host_gitdir, project_id: projectId, session_id: uuid,
+        workspace_dir: ws, context_dirs: JSON.stringify(inheritedCtx),
+        lifecycle: 'DRAFT', run_state: 'idle', draft_saved: 0, created_at: t, updated_at: t,
+      }),
+    );
     const task = this.requireTask(id);
     this.emitTask(task);
     return id;
@@ -2006,9 +2011,10 @@ export class Orchestrator extends EventEmitter {
       draft_saved: 0,
       updated_at: t,
     });
-    this.db
-      .prepare(`UPDATE project SET last_used_branch=?, updated_at=? WHERE id=?`)
-      .run(task.base_branch, t, task.project_id);
+    this.db.run(
+      q.updateTable('project').set({ last_used_branch: task.base_branch, updated_at: t })
+        .where('id', '=', task.project_id),
+    );
     const started = this.requireTask(taskId);
     this.addMessage(taskId, { author: 'human', kind: 'request', body: requestText, ts: t });
     this.enqueueTurn(taskId, 'initial', this.turnPrompt('initial', started));
@@ -2323,9 +2329,10 @@ export class Orchestrator extends EventEmitter {
     this.updateTask(taskId, { base_branch: next, updated_at: t });
     // Remembered per project so the next request defaults to it, same as
     // createTask/startDraft.
-    this.db
-      .prepare(`UPDATE project SET last_used_branch=?, updated_at=? WHERE id=?`)
-      .run(next, t, task.project_id);
+    this.db.run(
+      q.updateTable('project').set({ last_used_branch: next, updated_at: t })
+        .where('id', '=', task.project_id),
+    );
     this.recomputeMergeability(taskId);
     // Already-reviewed work: re-root it so the review reflects the new base.
     if (task.head_commit) {
@@ -2545,48 +2552,49 @@ export class Orchestrator extends EventEmitter {
   saveTaskScroll(taskId: string, tab: ReviewScrollTab, scrollTop: number) {
     const column = REVIEW_SCROLL_COLUMNS[tab];
     if (!column) throw new Error(`not a review tab: ${tab}`);
-    this.db.prepare(`UPDATE task SET ${column}=? WHERE id=?`).run(scrollTop, taskId);
+    this.db.run(q.updateTable('task').set(column, scrollTop).where('id', '=', taskId));
   }
 
   saveProjectScroll(projectId: string, scrollTop: number) {
-    this.db.prepare(`UPDATE project SET list_scroll=? WHERE id=?`).run(scrollTop, projectId);
+    this.db.run(q.updateTable('project').set({ list_scroll: scrollTop }).where('id', '=', projectId));
   }
 
   // Remembers, per project, which request was last open (nav-rail "server"
   // switch restores it) — the DB-column analog of last_used_branch above.
   saveLastSelectedTask(projectId: string, taskId: string) {
-    this.db.prepare(`UPDATE project SET last_selected_task_id=? WHERE id=?`).run(taskId, projectId);
+    this.db.run(q.updateTable('project').set({ last_selected_task_id: taskId }).where('id', '=', projectId));
   }
 
   // Codebase tab "where you left off": which directories are expanded in the
   // tree, which file is open, and that file's scroll offset — same
   // row-column, no-separate-read approach as the scroll/last-open state above.
   saveCodebaseExpanded(projectId: string, expandedDirs: string[]) {
-    this.db
-      .prepare(`UPDATE project SET codebase_expanded_dirs=? WHERE id=?`)
-      .run(JSON.stringify(expandedDirs), projectId);
+    this.db.run(
+      q.updateTable('project').set({ codebase_expanded_dirs: JSON.stringify(expandedDirs) })
+        .where('id', '=', projectId),
+    );
   }
 
   saveCodebaseActiveFile(projectId: string, filePath: string) {
-    this.db.prepare(`UPDATE project SET codebase_active_file=?, codebase_scroll_top=0 WHERE id=?`).run(filePath, projectId);
+    this.db.run(q.updateTable('project').set({ codebase_active_file: filePath, codebase_scroll_top: 0 }).where('id', '=', projectId));
   }
 
   saveCodebaseScroll(projectId: string, scrollTop: number) {
-    this.db.prepare(`UPDATE project SET codebase_scroll_top=? WHERE id=?`).run(scrollTop, projectId);
+    this.db.run(q.updateTable('project').set({ codebase_scroll_top: scrollTop }).where('id', '=', projectId));
   }
 
   // The Codebase tab's selected revision (branch/commit, or null/@worktree for
   // the working tree). Persisted like the other per-project "where you left off"
   // state so reopening the tab lands on the same revision.
   saveCodebaseRevision(projectId: string, revision: string) {
-    this.db.prepare(`UPDATE project SET codebase_revision=? WHERE id=?`).run(revision || null, projectId);
+    this.db.run(q.updateTable('project').set({ codebase_revision: revision || null }).where('id', '=', projectId));
   }
 
   // Which statistic the Codebase tree shows on its rows. The id is the
   // renderer's (codebase-metrics.ts) and is stored opaquely — an id we no longer
   // know falls back to the default there rather than failing here.
   saveCodebaseMetric(projectId: string, metric: string) {
-    this.db.prepare(`UPDATE project SET codebase_metric=? WHERE id=?`).run(metric || null, projectId);
+    this.db.run(q.updateTable('project').set({ codebase_metric: metric || null }).where('id', '=', projectId));
   }
 
   // The project's chalkboard — the detail pane with no request selected. Stored
@@ -2595,7 +2603,7 @@ export class Orchestrator extends EventEmitter {
   // Unlike the "where you left off" state above this is fetched on its own
   // rather than carried on the project row — see the table comment in db.ts.
   getChalkboard(projectId: string) {
-    return this.db.prepare<Pick<ChalkboardRow, 'data'>>(`SELECT data FROM chalkboard WHERE project_id=?`).get(projectId)?.data ?? null;
+    return this.db.get(q.selectFrom('chalkboard').select('data').where('project_id', '=', projectId))?.data ?? null;
   }
 
   // Null deletes the row rather than storing "nothing drawn" — wiping a
@@ -2606,15 +2614,17 @@ export class Orchestrator extends EventEmitter {
     if (!projectId) return;
     const board = typeof data === 'string' ? data : '';
     if (!board) {
-      this.db.prepare(`DELETE FROM chalkboard WHERE project_id=?`).run(projectId);
+      this.db.run(q.deleteFrom('chalkboard').where('project_id', '=', projectId));
       return;
     }
-    this.db
-      .prepare(
-        `INSERT INTO chalkboard (project_id, data, updated_at) VALUES (?,?,?)
-         ON CONFLICT(project_id) DO UPDATE SET data=excluded.data, updated_at=excluded.updated_at`,
-      )
-      .run(projectId, board, now());
+    this.db.run(
+      q.insertInto('chalkboard')
+        .values({ project_id: projectId, data: board, updated_at: now() })
+        .onConflict((oc) => oc.column('project_id').doUpdateSet({
+          data: (eb) => eb.ref('excluded.data'),
+          updated_at: (eb) => eb.ref('excluded.updated_at'),
+        })),
+    );
   }
 
   answerClarification(taskId: string, answers: string) {
@@ -2829,11 +2839,11 @@ export class Orchestrator extends EventEmitter {
     // The last turn that was actually *work* — a side question the human asked
     // in the meantime (which never fails the task, see failTurn) is not what
     // "Retry" means, and replaying it would leave the real failure unretried.
-    const last = this.db
-      .prepare<TurnRow>(
-        `SELECT * FROM turn WHERE task_id=? AND reason != 'side_question' ORDER BY enqueued_at DESC LIMIT 1`,
-      )
-      .get(taskId);
+    const last = this.db.get(
+      q.selectFrom('turn').selectAll()
+        .where('task_id', '=', taskId).where('reason', '!=', 'side_question')
+        .orderBy('enqueued_at', 'desc').limit(1),
+    );
     if (!last) throw new Error('no turn to retry');
     // A retry is an explicit "run this now", so clear any leftover system-pause
     // and thaw the container first — otherwise the replayed turn is stranded
@@ -2863,16 +2873,14 @@ export class Orchestrator extends EventEmitter {
   // messages pass turnId so the UI can attach that turn's activity to the reply.
   addMessage(taskId: string, { author, kind, body, payload, turnId, ts }: any) {
     const id = randomUUID().slice(0, 8);
-    this.db
-      .prepare(
-        `INSERT INTO message (id,task_id,author,kind,body,payload,turn_id,created_at)
-         VALUES (?,?,?,?,?,?,?,?)`,
-      )
-      .run(
-        id, taskId, author, kind, body || '',
-        payload ? JSON.stringify(payload) : null, turnId || null, ts ?? now(),
-      );
-    const message = this.db.prepare<MessageRow>(`SELECT * FROM message WHERE id=?`).get(id);
+    this.db.run(
+      q.insertInto('message').values({
+        id, task_id: taskId, author, kind, body: body || '',
+        payload: payload ? JSON.stringify(payload) : null,
+        turn_id: turnId || null, created_at: ts ?? now(),
+      }),
+    );
+    const message = this.db.get(q.selectFrom('message').selectAll().where('id', '=', id));
     this.emit('message:added', { taskId, message });
     return id;
   }
@@ -2881,24 +2889,27 @@ export class Orchestrator extends EventEmitter {
   // tokens_used/cost_usd (see the sawTerminal branch in runTurn for why this
   // can't just be set when the message is created).
   finalizeTurnCost(taskId: string, turnId: string) {
-    const t = this.db
-      .prepare<Pick<TurnRow, 'tokens_used' | 'cache_read_tokens' | 'input_tokens' | 'output_tokens' | 'cache_creation_tokens' | 'cost_usd' | 'started_at' | 'ended_at'>>(
-        `SELECT tokens_used, cache_read_tokens, input_tokens, output_tokens, cache_creation_tokens, cost_usd,
-                started_at, ended_at
-         FROM turn WHERE id=?`,
-      )
-      .get(turnId);
+    const t = this.db.get(
+      q.selectFrom('turn')
+        .select([
+          'tokens_used', 'cache_read_tokens', 'input_tokens', 'output_tokens',
+          'cache_creation_tokens', 'cost_usd', 'started_at', 'ended_at',
+        ])
+        .where('id', '=', turnId),
+    );
     // 'answer' is the human message that ended this turn (sendMessage with
     // interrupt): the only message an interrupted turn has, so the timeline's
     // activity card reads the duration/cost off it. The ORDER BY keeps a real
     // terminal message ahead of it in the race where the agent submitted just
     // as the human interrupted.
-    const msg = this.db
-      .prepare<Pick<MessageRow, 'id' | 'payload'>>(
-        `SELECT id, payload FROM message WHERE turn_id=? AND kind IN ('questions','submission','answer')
-         ORDER BY CASE WHEN kind='answer' THEN 1 ELSE 0 END, created_at LIMIT 1`,
-      )
-      .get(turnId);
+    const msg = this.db.get(
+      q.selectFrom('message').select(['id', 'payload'])
+        .where('turn_id', '=', turnId)
+        .where('kind', 'in', ['questions', 'submission', 'answer'])
+        .orderBy(sql`CASE WHEN kind = 'answer' THEN 1 ELSE 0 END`)
+        .orderBy('created_at')
+        .limit(1),
+    );
     if (!t || !msg) return;
     // How long the agent actually worked this turn (started_at → ended_at, both
     // host-stamped) — surfaced in the UI's "Agent has worked" row.
@@ -2913,8 +2924,8 @@ export class Orchestrator extends EventEmitter {
       cost_usd: t.cost_usd || 0,
       duration_ms,
     };
-    this.db.prepare(`UPDATE message SET payload=? WHERE id=?`).run(JSON.stringify(payload), msg.id);
-    const message = this.db.prepare<MessageRow>(`SELECT * FROM message WHERE id=?`).get(msg.id);
+    this.db.run(q.updateTable('message').set({ payload: JSON.stringify(payload) }).where('id', '=', msg.id));
+    const message = this.db.get(q.selectFrom('message').selectAll().where('id', '=', msg.id));
     this.emit('message:updated', { taskId, message });
   }
 
@@ -2923,14 +2934,16 @@ export class Orchestrator extends EventEmitter {
   // left 'running' (watcher poll race), the newest turn is the right owner.
   runningTurnId(taskId: string) {
     const t =
-      this.db
-        .prepare<Pick<TurnRow, 'id'>>(
-          `SELECT id FROM turn WHERE task_id=? AND status='running' ORDER BY started_at DESC LIMIT 1`,
-        )
-        .get(taskId) ||
-      this.db
-        .prepare<Pick<TurnRow, 'id'>>(`SELECT id FROM turn WHERE task_id=? ORDER BY enqueued_at DESC LIMIT 1`)
-        .get(taskId);
+      this.db.get(
+        q.selectFrom('turn').select('id')
+          .where('task_id', '=', taskId).where('status', '=', 'running')
+          .orderBy('started_at', 'desc').limit(1),
+      ) ||
+      this.db.get(
+        q.selectFrom('turn').select('id')
+          .where('task_id', '=', taskId)
+          .orderBy('enqueued_at', 'desc').limit(1),
+      );
     return t ? t.id : null;
   }
 
@@ -2942,9 +2955,9 @@ export class Orchestrator extends EventEmitter {
   // does not pay for (FILED_REQUEST_TEXT_SQL is the same expression
   // listRequestRows selects for a whole page of requests in one statement).
   filedRequestText(taskId: string) {
-    const row = this.db
-      .prepare<{ text: string | null }>(`SELECT ${FILED_REQUEST_TEXT_SQL} AS text FROM task WHERE id=?`)
-      .get(taskId);
+    const row = this.db.get(
+      q.selectFrom('task').select(filedRequestText.as('text')).where('id', '=', taskId),
+    );
     return row?.text || '';
   }
 
@@ -2961,27 +2974,18 @@ export class Orchestrator extends EventEmitter {
    * watermark; re-sending a row a client can match by id is the cheaper mistake.
    */
   listRequestRows({ projectId = null, since = null, limit = null }: any = {}) {
-    const where = [];
-    const params = [];
-    if (projectId) {
-      where.push('project_id = ?');
-      params.push(String(projectId));
-    }
-    if (Number.isFinite(since)) {
-      where.push('updated_at >= ?');
-      params.push(Number(since));
-    }
-    let sql = `SELECT id, project_id, title, lifecycle, base_branch, mergeability,
-                      adopted_branch, adopted_sha, created_at, updated_at,
-                      ${FILED_REQUEST_TEXT_SQL} AS text
-                 FROM task
-                ${where.length ? `WHERE ${where.join(' AND ')}` : ''}
-                ORDER BY created_at DESC`;
-    if (Number.isFinite(limit)) {
-      sql += ' LIMIT ?';
-      params.push(Math.max(0, Math.trunc(limit)));
-    }
-    return this.db.prepare<TaskRow & { text: string | null }>(sql).all(...params);
+    let query = q
+      .selectFrom('task')
+      .select([
+        'id', 'project_id', 'title', 'lifecycle', 'base_branch', 'mergeability',
+        'adopted_branch', 'adopted_sha', 'created_at', 'updated_at',
+      ])
+      .select(filedRequestText.as('text'))
+      .orderBy('created_at', 'desc');
+    if (projectId) query = query.where('project_id', '=', String(projectId));
+    if (Number.isFinite(since)) query = query.where('updated_at', '>=', Number(since));
+    if (Number.isFinite(limit)) query = query.limit(Math.max(0, Math.trunc(limit)));
+    return this.db.all(query);
   }
 
   // The task's conversation, oldest first. Tasks created before the message
@@ -2991,8 +2995,10 @@ export class Orchestrator extends EventEmitter {
     const task = this.getTask(taskId);
     if (!task) throw new Error('no such task');
     let messages = this.db
-      .prepare<MessageRow>(`SELECT * FROM message WHERE task_id=? ORDER BY created_at, rowid`)
-      .all(taskId);
+      .all(
+        q.selectFrom('message').selectAll().where('task_id', '=', taskId)
+          .orderBy('created_at').orderBy(sql`rowid`),
+      );
     if (!messages.length) {
       messages = [
         {
@@ -3456,7 +3462,7 @@ export class Orchestrator extends EventEmitter {
   }
 
   prRow(projectId: string, number: number) {
-    return this.db.prepare<GithubPrRow>(`SELECT * FROM github_pr WHERE id=?`).get(`${projectId}:${number}`);
+    return this.db.get(q.selectFrom('github_pr').selectAll().where('id', '=', `${projectId}:${number}`));
   }
 
   // What we know about a PR *right now*: the live list if it's been fetched this
@@ -3478,11 +3484,19 @@ export class Orchestrator extends EventEmitter {
   // answers, and the row the reviewer's own viewed marks hang off.
   rememberPrs(projectId: string, prs: PullRequest[]) {
     const t = now();
-    const ins = this.db.prepare(
-      `INSERT INTO github_pr (id,project_id,number,snapshot,updated_at) VALUES (?,?,?,?,?)
-         ON CONFLICT(id) DO UPDATE SET snapshot=excluded.snapshot, updated_at=excluded.updated_at`,
-    );
-    for (const pr of prs) ins.run(`${projectId}:${pr.number}`, projectId, pr.number, JSON.stringify(pr), t);
+    for (const pr of prs) {
+      this.db.run(
+        q.insertInto('github_pr')
+          .values({
+            id: `${projectId}:${pr.number}`, project_id: projectId, number: pr.number,
+            snapshot: JSON.stringify(pr), updated_at: t,
+          })
+          .onConflict((oc) => oc.column('id').doUpdateSet({
+            snapshot: (eb) => eb.ref('excluded.snapshot'),
+            updated_at: (eb) => eb.ref('excluded.updated_at'),
+          })),
+      );
+    }
   }
 
   // A page of this project's pull requests. Answers from cache immediately unless
@@ -3536,8 +3550,10 @@ export class Orchestrator extends EventEmitter {
   // page shows when `gh` can't be reached at all.
   cachedPrSnapshots(projectId: string) {
     return this.db
-      .prepare<Pick<GithubPrRow, 'snapshot'>>(`SELECT snapshot FROM github_pr WHERE project_id=? AND snapshot IS NOT NULL`)
-      .all(projectId)
+      .all(
+        q.selectFrom('github_pr').select('snapshot')
+          .where('project_id', '=', projectId).where('snapshot', 'is not', null),
+      )
       .map((r) => {
         try {
           return JSON.parse(r.snapshot!);
@@ -3584,9 +3600,10 @@ export class Orchestrator extends EventEmitter {
       throw new Error(`could not fetch pull request #${pr.number}: ${error}`);
     }
     const t = now();
-    this.db
-      .prepare(`UPDATE github_pr SET fetched_at=?, updated_at=? WHERE id=?`)
-      .run(t, t, `${project.id}:${pr.number}`);
+    this.db.run(
+      q.updateTable('github_pr').set({ fetched_at: t, updated_at: t })
+        .where('id', '=', `${project.id}:${pr.number}`),
+    );
   }
 
   // A PR review's payload: the same code half every review has, and none of the
@@ -3686,9 +3703,11 @@ export class Orchestrator extends EventEmitter {
   // Per-project "return me where I was" for the PR page, matching the request
   // list's own last_selected_task_id / list_scroll.
   saveLastSelectedPr(projectId: string, number: number) {
-    this.db
-      .prepare(`UPDATE project SET last_selected_pr=?, updated_at=? WHERE id=?`)
-      .run(number == null ? null : Number(number), now(), projectId);
+    this.db.run(
+      q.updateTable('project')
+        .set({ last_selected_pr: number == null ? null : Number(number), updated_at: now() })
+        .where('id', '=', projectId),
+    );
   }
 
   // Which page (Requests / GitHub PRs / Codebase) this project's tab strip was
@@ -3696,13 +3715,15 @@ export class Orchestrator extends EventEmitter {
   // opaquely — one we no longer know falls back to Requests there, the same way
   // codebase_metric's does.
   saveLastSelectedPage(projectId: string, page: string) {
-    this.db.prepare(`UPDATE project SET last_selected_page=? WHERE id=?`).run(page || null, projectId);
+    this.db.run(q.updateTable('project').set({ last_selected_page: page || null }).where('id', '=', projectId));
   }
 
   savePrListScroll(projectId: string, scrollTop: number) {
-    this.db
-      .prepare(`UPDATE project SET pr_list_scroll=?, updated_at=? WHERE id=?`)
-      .run(Math.max(0, Math.round(Number(scrollTop) || 0)), now(), projectId);
+    this.db.run(
+      q.updateTable('project')
+        .set({ pr_list_scroll: Math.max(0, Math.round(Number(scrollTop) || 0)), updated_at: now() })
+        .where('id', '=', projectId),
+    );
   }
 
   taskReview(task: TaskRow) {
@@ -3711,13 +3732,11 @@ export class Orchestrator extends EventEmitter {
     const { diff, diffError, commits } = this.reviewCode(refs);
     const suggestions = this.listTaskSuggestions(taskId);
     const threads = this.db
-      .prepare<ThreadRow>(`SELECT * FROM thread WHERE task_id=? ORDER BY created_at`)
-      .all(taskId)
+      .all(q.selectFrom('thread').selectAll().where('task_id', '=', taskId).orderBy('created_at'))
       .map((t) => ({
         ...t,
         comments: this.db
-          .prepare<CommentRow>(`SELECT * FROM comment WHERE thread_id=? ORDER BY created_at`)
-          .all(t.id),
+          .all(q.selectFrom('comment').selectAll().where('thread_id', '=', t.id).orderBy('created_at')),
         // An array, not just the newest one: the agent can suggest_task the
         // same comment_id more than once across review rounds (e.g. to refine
         // an earlier suggestion), and every one of them deserves its own
@@ -3753,15 +3772,16 @@ export class Orchestrator extends EventEmitter {
 
   // Current checks for a task (latest run of each), for the review's Checks tab.
   getChecks(taskId: string) {
-    return this.db
-      .prepare<CheckRunView>(
-        `SELECT id, name, command, status,
-                exit_code AS exitCode, output,
-                head_commit AS headCommit,
-                started_at AS startedAt, finished_at AS finishedAt
-           FROM check_run WHERE task_id=? ORDER BY created_at`,
-      )
-      .all(taskId);
+    return this.db.all(
+      q.selectFrom('check_run')
+        .select([
+          'id', 'name', 'command', 'status', 'output',
+          'exit_code as exitCode', 'head_commit as headCommit',
+          'started_at as startedAt', 'finished_at as finishedAt',
+        ])
+        .where('task_id', '=', taskId)
+        .orderBy('created_at'),
+    );
   }
 
   // Does this task's repo define a `.greenhouse/checks.yaml`? True also when a
@@ -3770,7 +3790,10 @@ export class Orchestrator extends EventEmitter {
   hasChecks(task: TaskRow) {
     const clone = this.cloneRepoDir(task);
     if (fs.existsSync(clone) && hasChecksConfig(clone, this.projectConfigOverlayDir(task.project_id))) return true;
-    return this.db.prepare<{ 1: number }>(`SELECT 1 FROM check_run WHERE task_id=? LIMIT 1`).get(task.id) != null;
+    return this.db.get(
+      q.selectFrom('check_run').select((eb) => eb.lit(1).as('one'))
+        .where('task_id', '=', task.id).limit(1),
+    ) != null;
   }
 
   // Run the repo's `.greenhouse/checks.yaml` checks against the task's head, in
@@ -3797,19 +3820,20 @@ export class Orchestrator extends EventEmitter {
     try {
       const cfg = readChecksConfig(this.cloneRepoDir(task), this.projectConfigOverlayDir(task.project_id));
       // A fresh run replaces the prior one entirely (snapshot, not history).
-      this.db.prepare(`DELETE FROM check_run WHERE task_id=?`).run(taskId);
+      this.db.run(q.deleteFrom('check_run').where('task_id', '=', taskId));
       if (!cfg.checks.length) {
         this.emit('checks:updated', { taskId });
         return { checks: [], errors: cfg.errors };
       }
       const head = task.head_commit || null;
-      const ins = this.db.prepare(
-        `INSERT INTO check_run (id,task_id,name,command,status,head_commit,created_at)
-         VALUES (?,?,?,?,'pending',?,?)`,
-      );
       const rows = cfg.checks.map((c) => {
         const id = randomUUID().slice(0, 8);
-        ins.run(id, taskId, c.name, c.run, head, now());
+        this.db.run(
+          q.insertInto('check_run').values({
+            id, task_id: taskId, name: c.name, command: c.run,
+            status: 'pending', head_commit: head, created_at: now(),
+          }),
+        );
         return { id, ...c };
       });
       this.emit('checks:updated', { taskId });
@@ -3821,15 +3845,14 @@ export class Orchestrator extends EventEmitter {
       // our own finally block below hands it back.
       await unpause(container).catch(() => {});
       if (!(await isRunning(container).catch(() => false))) await run(['start', container]).catch(() => {});
-      const upd = this.db.prepare(
-        `UPDATE check_run SET status=?, exit_code=?, output=?, started_at=?, finished_at=? WHERE id=?`,
-      );
       // Run every check concurrently against the same container — independent
       // exec sessions, so they don't block on each other the way a sequential
       // loop would.
       await Promise.all(
         rows.map(async (r) => {
-          this.db.prepare(`UPDATE check_run SET status='running', started_at=? WHERE id=?`).run(now(), r.id);
+          this.db.run(
+            q.updateTable('check_run').set({ status: 'running', started_at: now() }).where('id', '=', r.id),
+          );
           this.emit('checks:updated', { taskId });
           const startedAt = now();
           // Live tail (feature: CI check output side sheet): broadcast a whole
@@ -3845,7 +3868,7 @@ export class Orchestrator extends EventEmitter {
             if (!force && t - lastEmit < CHECK_STREAM_INTERVAL_MS) return;
             lastEmit = t;
             const snapshot = tailString(buf, CHECK_OUTPUT_MAX);
-            this.db.prepare(`UPDATE check_run SET output=? WHERE id=?`).run(snapshot, r.id);
+            this.db.run(q.updateTable('check_run').set({ output: snapshot }).where('id', '=', r.id));
             this.emit('checks:output', { taskId, checkId: r.id, output: snapshot });
           };
           const { code, out, timedOut } = await execCheck(container, r.run, CHECK_TIMEOUT_MS, (line: string) => {
@@ -3859,20 +3882,24 @@ export class Orchestrator extends EventEmitter {
             CHECK_OUTPUT_MAX,
           );
           const status = timedOut ? 'error' : code === 0 ? 'passed' : 'failed';
-          upd.run(status, code, output, startedAt, now(), r.id);
+          this.db.run(
+            q.updateTable('check_run')
+              .set({ status, exit_code: code, output, started_at: startedAt, finished_at: now() })
+              .where('id', '=', r.id),
+          );
           this.emit('checks:output', { taskId, checkId: r.id, output });
           this.emit('checks:updated', { taskId });
         }),
       );
     } catch (e) {
       // Surface a whole-run failure as an errored placeholder rather than crashing.
-      this.db.prepare(`DELETE FROM check_run WHERE task_id=?`).run(taskId);
-      this.db
-        .prepare(
-          `INSERT INTO check_run (id,task_id,name,command,status,output,created_at)
-           VALUES (?,?,?,?,'error',?,?)`,
-        )
-        .run(randomUUID().slice(0, 8), taskId, 'checks', '', String(errorMessage(e) || e), now());
+      this.db.run(q.deleteFrom('check_run').where('task_id', '=', taskId));
+      this.db.run(
+        q.insertInto('check_run').values({
+          id: randomUUID().slice(0, 8), task_id: taskId, name: 'checks', command: '',
+          status: 'error', output: String(errorMessage(e) || e), created_at: now(),
+        }),
+      );
       this.emit('checks:updated', { taskId });
     } finally {
       // Restore the review-frozen state if nothing else needs it running (no
@@ -4142,9 +4169,10 @@ export class Orchestrator extends EventEmitter {
   // which is also exactly how long a picture exists: destroyTask takes it with
   // the rest of the workspace on Adopt/Merge.
   activityImage(imageId: string) {
-    const rows = this.db
-      .prepare<Pick<TaskRow, 'workspace_dir'>>(`SELECT workspace_dir FROM task WHERE workspace_dir IS NOT NULL AND workspace_dir != ''`)
-      .all();
+    const rows = this.db.all(
+      q.selectFrom('task').select('workspace_dir')
+        .where('workspace_dir', 'is not', null).where('workspace_dir', '!=', ''),
+    );
     return readActivityImage(imageId, rows.map((r) => r.workspace_dir));
   }
 
@@ -4169,18 +4197,18 @@ export class Orchestrator extends EventEmitter {
       anchorLine != null && startLine != null && Number.isInteger(startLine) && startLine < anchorLine
         ? startLine
         : null;
-    this.db
-      .prepare(
-        `INSERT INTO thread (id,task_id,anchor_commit,anchor_file,anchor_side,anchor_line,
-           anchor_start_line,display_line,status,submitted,created_at)
-         VALUES (?,?,?,?,?,?,?,?, 'open', ?, ?)`,
-      )
-      .run(tid, taskId, anchorCommit, anchorFile, side || 'RIGHT', anchorLine, start, anchorLine, submitted, t);
-    this.db
-      .prepare(
-        `INSERT INTO comment (id,thread_id,author,body,created_at) VALUES (?,?,?,?,?)`,
-      )
-      .run(randomUUID().slice(0, 8), tid, author, body, t);
+    this.db.run(
+      q.insertInto('thread').values({
+        id: tid, task_id: taskId, anchor_commit: anchorCommit, anchor_file: anchorFile,
+        anchor_side: side || 'RIGHT', anchor_line: anchorLine, anchor_start_line: start,
+        display_line: anchorLine, status: 'open', submitted, created_at: t,
+      }),
+    );
+    this.db.run(
+      q.insertInto('comment').values({
+        id: randomUUID().slice(0, 8), thread_id: tid, author, body, created_at: t,
+      }),
+    );
     this.emit('thread:updated', { taskId });
     return tid;
   }
@@ -4223,13 +4251,17 @@ export class Orchestrator extends EventEmitter {
   // unsent content so the next Submit re-sends it (with full conversation) to
   // the agent. A reply on a resolved thread reopens it.
   replyToThread({ taskId, threadId, body }: { taskId: string; threadId: string; body: string }) {
-    const th = this.db.prepare<ThreadRow>(`SELECT * FROM thread WHERE id=? AND task_id=?`).get(threadId, taskId);
+    const th = this.db.get(
+      q.selectFrom('thread').selectAll().where('id', '=', threadId).where('task_id', '=', taskId),
+    );
     if (!th) throw new Error('no such thread');
-    this.db
-      .prepare(`INSERT INTO comment (id,thread_id,author,body,created_at) VALUES (?,?,?,?,?)`)
-      .run(randomUUID().slice(0, 8), threadId, 'human', body, now());
+    this.db.run(
+      q.insertInto('comment').values({
+        id: randomUUID().slice(0, 8), thread_id: threadId, author: 'human', body, created_at: now(),
+      }),
+    );
     const status = th.status === 'resolved' ? 'open' : th.status;
-    this.db.prepare(`UPDATE thread SET submitted=0, status=? WHERE id=?`).run(status, threadId);
+    this.db.run(q.updateTable('thread').set({ submitted: 0, status }).where('id', '=', threadId));
     this.emit('thread:updated', { taskId, threadId });
   }
 
@@ -4237,10 +4269,14 @@ export class Orchestrator extends EventEmitter {
   // the agent only ever replies to a thread (recordAgentReply); nothing it does
   // flips thread status.
   setThreadStatus({ taskId, threadId, status }: { taskId: string; threadId: string; status: string }) {
-    if (!['open', 'resolved'].includes(status)) throw new Error(`bad status: ${status}`);
-    const th = this.db.prepare<Pick<ThreadRow, 'id'>>(`SELECT id FROM thread WHERE id=? AND task_id=?`).get(threadId, taskId);
+    // Narrowed here rather than cast at the write: the app hands this in over
+    // IPC, so `status` really is an unchecked string until this line.
+    if (status !== 'open' && status !== 'resolved') throw new Error(`bad status: ${status}`);
+    const th = this.db.get(
+      q.selectFrom('thread').select('id').where('id', '=', threadId).where('task_id', '=', taskId),
+    );
     if (!th) throw new Error('no such thread');
-    this.db.prepare(`UPDATE thread SET status=? WHERE id=?`).run(status, threadId);
+    this.db.run(q.updateTable('thread').set({ status }).where('id', '=', threadId));
     this.emit('thread:updated', { taskId, threadId });
   }
 
@@ -4251,30 +4287,32 @@ export class Orchestrator extends EventEmitter {
   // is "unsent" when it's pending (submitted=0), the agent hasn't acted on it,
   // and it contains no agent-authored comments.
   deleteThread({ taskId, threadId }: { taskId: string; threadId: string }) {
-    const th = this.db
-      .prepare<ThreadRow>(`SELECT * FROM thread WHERE id=? AND task_id=?`)
-      .get(threadId, taskId);
+    const th = this.db.get(
+      q.selectFrom('thread').selectAll().where('id', '=', threadId).where('task_id', '=', taskId),
+    );
     if (!th) throw new Error('no such thread');
-    const agentComment = this.db
-      .prepare<{ 1: number }>(`SELECT 1 FROM comment WHERE thread_id=? AND author='agent' LIMIT 1`)
-      .get(threadId);
+    const agentComment = this.db.get(
+      q.selectFrom('comment').select((eb) => eb.lit(1).as('one'))
+        .where('thread_id', '=', threadId).where('author', '=', 'agent').limit(1),
+    );
     // suggest_task can attach a suggestion to a thread without also replying to
     // or disputing it, so agent_action/agentComment alone don't prove
     // the agent left it untouched — check task_suggestion directly too, or a
     // later human reply (which resets submitted back to 0, mcp-contract.md
     // §4.4) would make an already-suggested-from thread look freshly unsent.
-    const hasSuggestion = this.db
-      .prepare<{ 1: number }>(`SELECT 1 FROM task_suggestion WHERE comment_id=? LIMIT 1`)
-      .get(threadId);
+    const hasSuggestion = this.db.get(
+      q.selectFrom('task_suggestion').select((eb) => eb.lit(1).as('one'))
+        .where('comment_id', '=', threadId).limit(1),
+    );
     if (th.submitted !== 0 || th.agent_action || agentComment || hasSuggestion) {
       throw new Error('only an unsent pending comment can be deleted');
     }
     const named = new Set<string>();
-    for (const c of this.db.prepare<Pick<CommentRow, 'body'>>(`SELECT body FROM comment WHERE thread_id=?`).all(threadId)) {
+    for (const c of this.db.all(q.selectFrom('comment').select('body').where('thread_id', '=', threadId))) {
       for (const name of storedAttachmentNames(c.body)) named.add(name);
     }
-    this.db.prepare(`DELETE FROM comment WHERE thread_id=?`).run(threadId);
-    this.db.prepare(`DELETE FROM thread WHERE id=?`).run(threadId);
+    this.db.run(q.deleteFrom('comment').where('thread_id', '=', threadId));
+    this.db.run(q.deleteFrom('thread').where('id', '=', threadId));
     this.reclaimAttachments(named); // the comment is gone, so its screenshots can go too
     this.emit('thread:updated', { taskId, threadId });
   }
@@ -4282,15 +4320,14 @@ export class Orchestrator extends EventEmitter {
   // Submit the pending comments as one review batch to the agent.
   submitReview(taskId: string, note: string | null = null) {
     const task = this.requireTask(taskId);
-    const pending = this.db
-      .prepare<ThreadRow>(`SELECT * FROM thread WHERE task_id=? AND submitted=0`)
-      .all(taskId);
+    const pending = this.db.all(
+      q.selectFrom('thread').selectAll().where('task_id', '=', taskId).where('submitted', '=', 0),
+    );
     if (!pending.length && !note) throw new Error('no pending comments to submit');
 
     const lines = pending.map((th) => {
       const convo = this.db
-        .prepare<Pick<CommentRow, 'author' | 'body'>>(`SELECT author, body FROM comment WHERE thread_id=? ORDER BY created_at`)
-        .all(th.id)
+        .all(q.selectFrom('comment').select(['author', 'body']).where('thread_id', '=', th.id).orderBy('created_at'))
         .map((c) => `    ${c.author}: ${c.body}`)
         .join('\n');
       // Coarser anchors read as what they are rather than as a bogus line 0
@@ -4310,7 +4347,10 @@ export class Orchestrator extends EventEmitter {
       `Threads (reply/dispute/resolve each by its comment_id; the conversation so far is shown):\n` +
       lines.join('\n');
 
-    this.db.prepare(`UPDATE thread SET submitted=1 WHERE task_id=? AND submitted=0`).run(taskId);
+    this.db.run(
+      q.updateTable('thread').set({ submitted: 1 })
+        .where('task_id', '=', taskId).where('submitted', '=', 0),
+    );
     // a review is a conversation message: the overall note plus the code threads
     this.addMessage(taskId, {
       author: 'human', kind: 'review', body: note || '',
@@ -4336,30 +4376,38 @@ export class Orchestrator extends EventEmitter {
   // enough to hand over whole: the sheet finds its own by anchor and the rest
   // costs nothing.
   listSideQuestions(taskId: string) {
-    const questions = this.db
-      .prepare<SideQuestionRow>(`SELECT * FROM side_question WHERE task_id=? ORDER BY created_at`)
-      .all(taskId);
-    const msgs = this.db.prepare<Pick<SideMessageRow, 'id' | 'author' | 'body' | 'turn_id' | 'created_at'>>(
-      `SELECT id, author, body, turn_id, created_at FROM side_message WHERE question_id=? ORDER BY created_at, rowid`,
+    const questions = this.db.all(
+      q.selectFrom('side_question').selectAll().where('task_id', '=', taskId).orderBy('created_at'),
     );
-    return questions.map((q) => ({ ...q, messages: msgs.all(q.id) }));
+    return questions.map((question) => ({
+      ...question,
+      messages: this.db.all(
+        q.selectFrom('side_message').select(['id', 'author', 'body', 'turn_id', 'created_at'])
+          .where('question_id', '=', question.id)
+          .orderBy('created_at').orderBy(sql`rowid`),
+      ),
+    }));
   }
 
   sideQuestionForTurn(turn: Pick<TurnRow, 'id'>) {
-    const m = this.db
-      .prepare<Pick<SideMessageRow, 'question_id'>>(`SELECT question_id FROM side_message WHERE turn_id=? ORDER BY created_at LIMIT 1`)
-      .get(turn.id);
-    return m ? this.db.prepare<SideQuestionRow>(`SELECT * FROM side_question WHERE id=?`).get(m.question_id) : null;
+    const m = this.db.get(
+      q.selectFrom('side_message').select('question_id')
+        .where('turn_id', '=', turn.id).orderBy('created_at').limit(1),
+    );
+    return m
+      ? this.db.get(q.selectFrom('side_question').selectAll().where('id', '=', m.question_id))
+      : null;
   }
 
   addSideMessage(taskId: string, questionId: string, author: Author, body: string, turnId: string | null) {
     const t = now();
-    this.db
-      .prepare(
-        `INSERT INTO side_message (id,question_id,author,body,turn_id,created_at) VALUES (?,?,?,?,?,?)`,
-      )
-      .run(randomUUID().slice(0, 8), questionId, author, body || '', turnId || null, t);
-    this.db.prepare(`UPDATE side_question SET updated_at=? WHERE id=?`).run(t, questionId);
+    this.db.run(
+      q.insertInto('side_message').values({
+        id: randomUUID().slice(0, 8), question_id: questionId, author,
+        body: body || '', turn_id: turnId || null, created_at: t,
+      }),
+    );
+    this.db.run(q.updateTable('side_question').set({ updated_at: t }).where('id', '=', questionId));
     this.emit('side_question:updated', { taskId, questionId });
   }
 
@@ -4378,53 +4426,60 @@ export class Orchestrator extends EventEmitter {
     }
     if (!String(body || '').trim()) throw new Error('empty question');
 
-    let q: SideQuestionRow | undefined = questionId
-      ? this.db.prepare<SideQuestionRow>(`SELECT * FROM side_question WHERE id=? AND task_id=?`).get(questionId, taskId)
-      : this.db
-          .prepare<SideQuestionRow>(
-            `SELECT * FROM side_question WHERE task_id=? AND file=? AND start_line=? AND end_line=?`,
-          )
-          .get(taskId, file, startLine, endLine);
-    if (!q) {
+    let question: SideQuestionRow | undefined = questionId
+      ? this.db.get(
+          q.selectFrom('side_question').selectAll()
+            .where('id', '=', questionId).where('task_id', '=', taskId),
+        )
+      : this.db.get(
+          q.selectFrom('side_question').selectAll()
+            .where('task_id', '=', taskId).where('file', '=', file)
+            .where('start_line', '=', startLine).where('end_line', '=', endLine),
+        );
+    if (!question) {
       const t = now();
       const id = randomUUID().slice(0, 8);
-      this.db
-        .prepare(
-          `INSERT INTO side_question (id,task_id,file,start_line,end_line,snippet,head_commit,created_at,updated_at)
-           VALUES (?,?,?,?,?,?,?,?,?)`,
-        )
-        .run(id, taskId, file, startLine, endLine, snippet || '', task.head_commit || null, t, t);
-      q = this.db.prepare<SideQuestionRow>(`SELECT * FROM side_question WHERE id=?`).get(id)!;
+      this.db.run(
+        q.insertInto('side_question').values({
+          id, task_id: taskId, file, start_line: startLine, end_line: endLine,
+          snippet: snippet || '', head_commit: task.head_commit || null,
+          created_at: t, updated_at: t,
+        }),
+      );
+      question = this.db.get(q.selectFrom('side_question').selectAll().where('id', '=', id))!;
     }
 
     const conversation = [
-      ...this.db
-        .prepare<Pick<SideMessageRow, 'author' | 'body'>>(`SELECT author, body FROM side_message WHERE question_id=? ORDER BY created_at, rowid`)
-        .all(q.id),
+      ...this.db.all(
+        q.selectFrom('side_message').select(['author', 'body'])
+          .where('question_id', '=', question.id)
+          .orderBy('created_at').orderBy(sql`rowid`),
+      ),
       { author: 'human', body },
     ]
       .map((m) => `${m.author}: ${m.body}`)
       .join('\n\n');
     // The human's message carries the turn it kicks off, which is also how the
     // turn finds its way back to this question (sideQuestionForTurn).
-    const turnId = this.enqueueTurn(taskId, 'side_question', buildSideQuestionPrompt({ question: q, conversation }));
-    this.addSideMessage(taskId, q.id, 'human', body, turnId);
+    const turnId = this.enqueueTurn(taskId, 'side_question', buildSideQuestionPrompt({ question, conversation }));
+    this.addSideMessage(taskId, question.id, 'human', body, turnId);
     // Deliberately no task row write (not even updated_at/unread): asking a
     // side question is not a turn-take on the request, so it must not reorder
     // or re-flag it in the inbox. The chat's own event is what the sheet reads.
     this.tick();
-    return { questionId: q.id, turnId };
+    return { questionId: question.id, turnId };
   }
 
   // The agent's answer (answer_side_question, mcp-contract.md §4.6). Marks the
   // request unread like every other ai→human hand-off, so an answer that lands
   // after the reviewer moved on is still visible in the inbox.
   recordSideAnswer(taskId: string, questionId: string, text: string) {
-    const q = this.db
-      .prepare<SideQuestionRow>(`SELECT * FROM side_question WHERE id=? AND task_id=?`)
-      .get(questionId, taskId);
-    if (!q) return; // unknown question_id — ignore rather than crash the turn
-    this.addSideMessage(taskId, q.id, 'agent', text, this.runningTurnId(taskId));
+    const question = this.db.get(
+      q.selectFrom('side_question').selectAll()
+        .where('id', '=', questionId).where('task_id', '=', taskId),
+    );
+    if (!question) return; // unknown question_id — ignore rather than crash the turn
+    this.addSideMessage(taskId, question.id, 'agent', text, this.runningTurnId(taskId));
     this.updateTask(taskId, { updated_at: now(), unread: 1 }); // turn-take: ai -> human
   }
 
@@ -4649,9 +4704,9 @@ export class Orchestrator extends EventEmitter {
     const task = this.requireTask(taskId);
     if (!task.head_commit) return;
     const repo = this.cloneRepoDir(task);
-    const threads = this.db
-      .prepare<ThreadRow>(`SELECT * FROM thread WHERE task_id=? AND status='open'`)
-      .all(taskId);
+    const threads = this.db.all(
+      q.selectFrom('thread').selectAll().where('task_id', '=', taskId).where('status', '=', 'open'),
+    );
     for (const th of threads) {
       if (!th.anchor_commit || th.anchor_commit === task.head_commit) continue;
       // A commit-level anchor has nothing to migrate: it names a commit, and a
@@ -4667,9 +4722,10 @@ export class Orchestrator extends EventEmitter {
         } catch {
           continue;
         }
-        if (path === 'GONE') this.db.prepare(`UPDATE thread SET status='outdated' WHERE id=?`).run(th.id);
-        else if (path !== th.display_file) {
-          this.db.prepare(`UPDATE thread SET display_file=? WHERE id=?`).run(path, th.id);
+        if (path === 'GONE') {
+          this.db.run(q.updateTable('thread').set({ status: 'outdated' }).where('id', '=', th.id));
+        } else if (path !== th.display_file) {
+          this.db.run(q.updateTable('thread').set({ display_file: path }).where('id', '=', th.id));
         }
         continue;
       }
@@ -4680,9 +4736,9 @@ export class Orchestrator extends EventEmitter {
         continue;
       }
       if (mapped === 'TOUCHED' || mapped === 'GONE') {
-        this.db.prepare(`UPDATE thread SET status='outdated' WHERE id=?`).run(th.id);
+        this.db.run(q.updateTable('thread').set({ status: 'outdated' }).where('id', '=', th.id));
       } else {
-        this.db.prepare(`UPDATE thread SET display_line=? WHERE id=?`).run(mapped, th.id);
+        this.db.run(q.updateTable('thread').set({ display_line: mapped }).where('id', '=', th.id));
       }
     }
   }
@@ -5266,28 +5322,38 @@ export class Orchestrator extends EventEmitter {
   // ---- scheduler -----------------------------------------------------------
 
   runningCount() {
-    return this.db.prepare<{ n: number }>(`SELECT COUNT(*) n FROM task WHERE run_state='running'`).get()!.n;
+    return Number(
+      this.db.get(
+        q.selectFrom('task').select((eb) => eb.fn.countAll<number>().as('n'))
+          .where('run_state', '=', 'running'),
+      )!.n,
+    );
   }
 
   nextQueuedTurn() {
-    return this.db
-      .prepare<TurnRow>(
-        // An ABANDONED task keeps its queued turn (Unabandon ticks again) but
-        // must never be picked up while abandoned — its container is stopped.
-        `SELECT tn.* FROM turn tn JOIN task tk ON tk.id = tn.task_id
-         WHERE tn.status='queued' AND tk.run_state='idle' AND tk.paused=0 AND tk.system_paused=0
-           AND tk.lifecycle != 'ABANDONED'
-         ORDER BY tn.enqueued_at LIMIT 1`,
-      )
-      .get();
+    return this.db.get(
+      // An ABANDONED task keeps its queued turn (Unabandon ticks again) but
+      // must never be picked up while abandoned — its container is stopped.
+      q.selectFrom('turn as tn')
+        .innerJoin('task as tk', 'tk.id', 'tn.task_id')
+        .selectAll('tn')
+        .where('tn.status', '=', 'queued')
+        .where('tk.run_state', '=', 'idle')
+        .where('tk.paused', '=', 0)
+        .where('tk.system_paused', '=', 0)
+        .where('tk.lifecycle', '!=', 'ABANDONED')
+        .orderBy('tn.enqueued_at')
+        .limit(1),
+    );
   }
 
   // Move any blocked task whose backoff has elapsed back to idle so the
   // scheduler can replay its still-queued turn.
   unblockElapsed() {
-    const rows = this.db
-      .prepare<Pick<TaskRow, 'id'>>(`SELECT id FROM task WHERE run_state='blocked' AND blocked_until <= ?`)
-      .all(now());
+    const rows = this.db.all(
+      q.selectFrom('task').select('id')
+        .where('run_state', '=', 'blocked').where('blocked_until', '<=', now()),
+    );
     for (const { id } of rows) {
       this.updateTask(id, { run_state: 'idle', blocked_until: null, error: null });
       this.emitTask(id);
@@ -5386,12 +5452,14 @@ export class Orchestrator extends EventEmitter {
           ...(context === null ? {} : { context_tokens: context }),
           cost_usd: (cur.cost_usd || 0) + cost,
         });
-        const curTurn = this.db
-          .prepare<Pick<TurnRow, 'tokens_used' | 'cache_read_tokens' | 'input_tokens' | 'output_tokens' | 'cache_creation_tokens' | 'cost_usd'>>(
-            `SELECT tokens_used, cache_read_tokens, input_tokens, output_tokens, cache_creation_tokens, cost_usd
-             FROM turn WHERE id=?`,
-          )
-          .get(turn.id);
+        const curTurn = this.db.get(
+          q.selectFrom('turn')
+            .select([
+              'tokens_used', 'cache_read_tokens', 'input_tokens', 'output_tokens',
+              'cache_creation_tokens', 'cost_usd',
+            ])
+            .where('id', '=', turn.id),
+        );
         this.updateTurn(turn.id, {
           tokens_used: (curTurn?.tokens_used || 0) + tokens,
           cache_read_tokens: (curTurn?.cache_read_tokens || 0) + cacheRead,
@@ -5549,9 +5617,10 @@ export class Orchestrator extends EventEmitter {
         // classified off its own terminal signal having landed instead.
         const sawTerminal =
           turn.reason === 'side_question'
-            ? !!this.db
-                .prepare<{ 1: number }>(`SELECT 1 FROM side_message WHERE turn_id=? AND author='agent'`)
-                .get(turn.id)
+            ? !!this.db.get(
+                q.selectFrom('side_message').select((eb) => eb.lit(1).as('one'))
+                  .where('turn_id', '=', turn.id).where('author', '=', 'agent'),
+              )
             : ['AWAITING_REVIEW', 'CLARIFYING'].includes(fresh.lifecycle);
         // The driver classified the turn's own end (agent-session.ts): a usage
         // limit among the failure means BLOCKED-and-requeued, any other failure
@@ -5866,21 +5935,25 @@ export class Orchestrator extends EventEmitter {
       // and the whole-row select pulled each task's `activity_log` with it: 23 MB
       // across this project's 438 requests, read out of SQLite and thrown away
       // every turn, for an index that names none of it.
-      const tasks = this.db
-        .prepare<IndexInputTask>(
-          `SELECT id, title, request_text, base_branch, lifecycle, adopted_branch,
-                  adopted_sha, adopted_base_sha, created_at, updated_at
-             FROM task WHERE project_id=? ORDER BY created_at DESC`,
-        )
-        .all(task.project_id);
-      const lastSubmission = this.db.prepare<Pick<MessageRow, 'body'>>(
-        `SELECT body FROM message WHERE task_id=? AND kind='submission' ORDER BY created_at DESC LIMIT 1`,
+      const tasks = this.db.all(
+        q.selectFrom('task')
+          .select([
+            'id', 'title', 'request_text', 'base_branch', 'lifecycle', 'adopted_branch',
+            'adopted_sha', 'adopted_base_sha', 'created_at', 'updated_at',
+          ])
+          .where('project_id', '=', task.project_id).orderBy('created_at', 'desc'),
       );
+      const lastSubmission = (id: string) =>
+        this.db.get(
+          q.selectFrom('message').select('body')
+            .where('task_id', '=', id).where('kind', '=', 'submission')
+            .orderBy('created_at', 'desc').limit(1),
+        );
       const index = buildRequestIndex({
         tasks,
         projectId: task.project_id,
         selfId: task.id,
-        summaryFor: (id: string) => lastSubmission.get(id)?.body || '',
+        summaryFor: (id: string) => lastSubmission(id)?.body || '',
         commitsInRange: this.baseCommitRanger(task),
       });
       fs.mkdirSync(path.dirname(file), { recursive: true });
@@ -5976,9 +6049,10 @@ export class Orchestrator extends EventEmitter {
     // 50ms a token measured against a real 47 MB database, against ~2ms for this
     // whole read. A DRAFT has never been sent to an agent and has no work behind
     // it, so it is no more referenceable than it is findable (request-index.ts).
-    const rows = this.db
-      .prepare<Pick<TaskRow, 'id' | 'adopted_sha' | 'head_commit'>>(`SELECT id, adopted_sha, head_commit FROM task WHERE lifecycle<>'DRAFT'`)
-      .all();
+    const rows = this.db.all(
+      q.selectFrom('task').select(['id', 'adopted_sha', 'head_commit'])
+        .where('lifecycle', '!=', 'DRAFT'),
+    );
     const unresolved = [];
     for (const token of want) {
       const ids = rows.filter((r) => r.id.startsWith(token));
@@ -6017,12 +6091,10 @@ export class Orchestrator extends EventEmitter {
   requestsForCommits(prefixes: string[]) {
     const found: any = {};
     if (!prefixes.length) return found;
-    const branches = this.db
-      .prepare<Pick<TaskRow, 'host_gitdir' | 'base_branch'>>(
-        `SELECT DISTINCT host_gitdir, base_branch FROM task
-          WHERE adopted_sha IS NOT NULL AND adopted_base_sha IS NOT NULL`,
-      )
-      .all();
+    const branches = this.db.all(
+      q.selectFrom('task').select(['host_gitdir', 'base_branch']).distinct()
+        .where('adopted_sha', 'is not', null).where('adopted_base_sha', 'is not', null),
+    );
     for (const b of branches) {
       // A project whose repo has since been moved or removed can't be walked —
       // resolveHostRepoDir throws for it. That's one project's references going
@@ -6034,13 +6106,11 @@ export class Orchestrator extends EventEmitter {
         continue;
       }
       if (!index) continue;
-      const candidates = this.db
-        .prepare<Pick<TaskRow, 'id' | 'adopted_sha' | 'adopted_base_sha'>>(
-          `SELECT id, adopted_sha, adopted_base_sha FROM task
-            WHERE host_gitdir=? AND base_branch=?
-              AND adopted_sha IS NOT NULL AND adopted_base_sha IS NOT NULL`,
-        )
-        .all(b.host_gitdir, b.base_branch);
+      const candidates = this.db.all(
+        q.selectFrom('task').select(['id', 'adopted_sha', 'adopted_base_sha'])
+          .where('host_gitdir', '=', b.host_gitdir).where('base_branch', '=', b.base_branch)
+          .where('adopted_sha', 'is not', null).where('adopted_base_sha', 'is not', null),
+      );
       for (const prefix of prefixes) {
         if (found[prefix]) continue;
         const commit = index.pos7.get(prefix.slice(0, 7));
@@ -6069,13 +6139,14 @@ export class Orchestrator extends EventEmitter {
   // and this is the one row that actually needs it (see resolveRequestRefs).
   // How the reference was resolved, which is what the card says under the title.
   requestRefCard(taskId: string, extra: { matched: 'id' | 'commit'; commit?: string }) {
-    const task = this.db
-      .prepare<Pick<TaskRow, 'id' | 'title' | 'lifecycle' | 'base_branch' | 'adopted_branch' | 'project_id' | 'request_text' | 'created_at' | 'updated_at'>>(
-        `SELECT id, title, lifecycle, base_branch, adopted_branch, project_id,
-                request_text, created_at, updated_at
-           FROM task WHERE id=?`,
-      )
-      .get(taskId);
+    const task = this.db.get(
+      q.selectFrom('task')
+        .select([
+          'id', 'title', 'lifecycle', 'base_branch', 'adopted_branch', 'project_id',
+          'request_text', 'created_at', 'updated_at',
+        ])
+        .where('id', '=', taskId),
+    );
     if (!task) return null;
     return {
       id: task.id,
@@ -6094,9 +6165,11 @@ export class Orchestrator extends EventEmitter {
   // The reason of the turn currently executing for this task, or null. Used to
   // reject a terminal signal that doesn't belong to the running turn.
   runningTurnReason(taskId: string) {
-    const t = this.db
-      .prepare<Pick<TurnRow, 'reason'>>(`SELECT reason FROM turn WHERE task_id=? AND status='running' ORDER BY started_at DESC LIMIT 1`)
-      .get(taskId);
+    const t = this.db.get(
+      q.selectFrom('turn').select('reason')
+        .where('task_id', '=', taskId).where('status', '=', 'running')
+        .orderBy('started_at', 'desc').limit(1),
+    );
     return t ? t.reason : null;
   }
 
@@ -6177,12 +6250,13 @@ export class Orchestrator extends EventEmitter {
   // neighbouring block.
   async reserveHostPorts(ownerKind: PortOwnerKind, ownerKey: string, count: number) {
     for (;;) {
-      const held = this.db
-        .prepare<Pick<HostPortRow, 'port' | 'count'>>(`SELECT port, count FROM host_port WHERE owner_kind=? AND owner_key=?`)
-        .get(ownerKind, ownerKey);
+      const held = this.db.get(
+        q.selectFrom('host_port').select(['port', 'count'])
+          .where('owner_kind', '=', ownerKind).where('owner_key', '=', ownerKey),
+      );
       if (held && held.count >= count) return held.port;
       if (held) this.releaseHostPorts(ownerKind, ownerKey);
-      const used = this.db.prepare<Pick<HostPortRow, 'port' | 'count'>>(`SELECT port, count FROM host_port`).all();
+      const used = this.db.all(q.selectFrom('host_port').select(['port', 'count']));
       // A candidate collides if its [port, port+count) window touches a reserved
       // one's — robust for blocks of different widths sharing the range.
       const collides = (p: number) => used.some((u) => p < u.port + u.count && u.port < p + count);
@@ -6207,9 +6281,11 @@ export class Orchestrator extends EventEmitter {
         break;
       }
       try {
-        this.db
-          .prepare(`INSERT INTO host_port (port,count,owner_kind,owner_key,created_at) VALUES (?,?,?,?,?)`)
-          .run(port, count, ownerKind, ownerKey, now());
+        this.db.run(
+          q.insertInto('host_port').values({
+            port, count, owner_kind: ownerKind, owner_key: ownerKey, created_at: now(),
+          }),
+        );
       } catch {
         // The port column is the table's primary key, and another allocation
         // slipped in between our scan and this insert — a concurrent one in
@@ -6225,10 +6301,12 @@ export class Orchestrator extends EventEmitter {
   // Release one owner's block, or (with no key) every block of that kind.
   releaseHostPorts(ownerKind: PortOwnerKind, ownerKey: string | null = null) {
     if (ownerKey == null) {
-      this.db.prepare(`DELETE FROM host_port WHERE owner_kind=?`).run(ownerKind);
+      this.db.run(q.deleteFrom('host_port').where('owner_kind', '=', ownerKind));
       return;
     }
-    this.db.prepare(`DELETE FROM host_port WHERE owner_kind=? AND owner_key=?`).run(ownerKind, ownerKey);
+    this.db.run(
+      q.deleteFrom('host_port').where('owner_kind', '=', ownerKind).where('owner_key', '=', ownerKey),
+    );
   }
 
   // Answers the container's name, which is what every caller actually wants —
@@ -6273,11 +6351,7 @@ export class Orchestrator extends EventEmitter {
   // holds the name ensureContainer really used, so those are matched by name
   // until their request ends and are then labelled like everything else.
   async listContainers(): Promise<RunningContainer[]> {
-    const tasks = this.db
-      .prepare<Pick<TaskRow, 'id' | 'title' | 'container' | 'project_id'>>(
-        `SELECT id, title, container, project_id FROM task`,
-      )
-      .all();
+    const tasks = this.db.all(q.selectFrom('task').select(['id', 'title', 'container', 'project_id']));
     const byName = new Map(tasks.filter((t) => t.container).map((t) => [t.container as string, t]));
     const byId = new Map(tasks.map((t) => [t.id, t]));
 
@@ -6596,9 +6670,12 @@ export class Orchestrator extends EventEmitter {
     // fresh process (restart) resumes the tail after them instead of at EOF —
     // otherwise a terminal signal a prior process appended but never ingested
     // is lost and the submitted work strands in FAILED (see SignalWatcher.watch).
-    const applied = this.db
-      .prepare<{ c: number }>(`SELECT COUNT(*) AS c FROM signal WHERE task_id=?`)
-      .get(task.id)!.c;
+    const applied = Number(
+      this.db.get(
+        q.selectFrom('signal').select((eb) => eb.fn.countAll<number>().as('c'))
+          .where('task_id', '=', task.id),
+      )!.c,
+    );
     this.watcher.watch(
       task.id,
       path.join(task.workspace_dir, 'repo', '.agent', 'signals.jsonl'),
@@ -6851,7 +6928,7 @@ export class Orchestrator extends EventEmitter {
   // now-current, actually-conflicting tip.
   recomputeMergeability(taskId: string) {
     const task = this.requireTask(taskId);
-    let m = 'UNKNOWN';
+    let m: Mergeability = 'UNKNOWN';
     try {
       const hostRepo = this.hostRepoDir(task);
       const repo = this.cloneRepoDir(task);
@@ -6870,15 +6947,17 @@ export class Orchestrator extends EventEmitter {
   // thread. Never touches thread.status — the agent only replies (or disputes);
   // only the human (setThreadStatus) can resolve a thread.
   recordAgentReply(taskId: string, commentId: string, action: 'reply' | 'dispute', text: string) {
-    const th = this.db.prepare<ThreadRow>(`SELECT * FROM thread WHERE id=? AND task_id=?`).get(commentId, taskId);
+    const th = this.db.get(
+      q.selectFrom('thread').selectAll().where('id', '=', commentId).where('task_id', '=', taskId),
+    );
     if (!th) return; // unknown comment_id — ignore rather than crash
-    this.db
-      .prepare(
-        `INSERT INTO comment (id,thread_id,author,body,created_at)
-         VALUES (?,?,?,?,?)`,
-      )
-      .run(randomUUID().slice(0, 8), th.id, 'agent', text || '', now());
-    this.db.prepare(`UPDATE thread SET agent_action=? WHERE id=?`).run(action, th.id);
+    this.db.run(
+      q.insertInto('comment').values({
+        id: randomUUID().slice(0, 8), thread_id: th.id, author: 'agent',
+        body: text || '', created_at: now(),
+      }),
+    );
+    this.db.run(q.updateTable('thread').set({ agent_action: action }).where('id', '=', th.id));
     this.emit('thread:updated', { taskId, threadId: th.id, action });
   }
 
@@ -7053,9 +7132,10 @@ export class Orchestrator extends EventEmitter {
     if (this._checksBusy?.has(taskId)) return true; // an in-flight checks run
     if (this._terminals?.has(taskId)) return true; // a human's shell is attached
     // A turn already waiting for a slot: tick() is about to thaw this anyway.
-    return !!this.db
-      .prepare<{ x: number }>(`SELECT 1 AS x FROM turn WHERE task_id=? AND status='queued' LIMIT 1`)
-      .get(taskId);
+    return !!this.db.get(
+      q.selectFrom('turn').select((eb) => eb.lit(1).as('one'))
+        .where('task_id', '=', taskId).where('status', '=', 'queued').limit(1),
+    );
   }
 
   async stopIdleContainer(taskId: string) {
@@ -7090,13 +7170,18 @@ export class Orchestrator extends EventEmitter {
   // countdown resumes from its last turn's end, so one frozen days ago is
   // stopped moments after boot rather than two hours later.
   resumeContainerIdleStops() {
-    const rows = this.db
-      .prepare<{ id: string; idle_since: number }>(
-        `SELECT t.id AS id,
-                COALESCE((SELECT MAX(ended_at) FROM turn WHERE task_id=t.id), t.updated_at) AS idle_since
-           FROM task t WHERE t.container IS NOT NULL`,
-      )
-      .all();
+    const rows = this.db.all(
+      q.selectFrom('task as t')
+        .select('t.id')
+        .select((eb) =>
+          eb.fn.coalesce(
+            eb.selectFrom('turn').select((e2) => e2.fn.max('ended_at').as('m'))
+              .whereRef('turn.task_id', '=', 't.id'),
+            't.updated_at',
+          ).as('idle_since'),
+        )
+        .where('t.container', 'is not', null),
+    );
     for (const { id, idle_since } of rows) {
       const left = this.containerIdleTimeoutMs() - (now() - (idle_since || 0));
       this.scheduleContainerIdleStop(id, Math.max(BOOT_IDLE_STOP_GRACE_MS, left));
@@ -7163,11 +7248,10 @@ export class Orchestrator extends EventEmitter {
   // lock anyway, so running them together would only hold the boot's other
   // podman calls behind all of them at once. Returns how many it retried.
   async finishInterruptedTeardowns() {
-    const finished = this.db
-      .prepare<Pick<TaskRow, 'id' | 'container' | 'workspace_dir'>>(
-        `SELECT id, container, workspace_dir FROM task WHERE lifecycle IN ('ADOPTED','MERGED')`,
-      )
-      .all();
+    const finished = this.db.all(
+      q.selectFrom('task').select(['id', 'container', 'workspace_dir'])
+        .where('lifecycle', 'in', ['ADOPTED', 'MERGED']),
+    );
     // One `podman ps` for every container name at once rather than a probe per
     // finished request. When podman cannot answer, the workspace test decides
     // alone.
@@ -7426,35 +7510,45 @@ export class Orchestrator extends EventEmitter {
       this.deleting.delete(taskId);
       throw e;
     }
-    const threadIds = this.db.prepare<Pick<ThreadRow, 'id'>>(`SELECT id FROM thread WHERE task_id=?`).all(taskId);
-    const delComments = this.db.prepare(`DELETE FROM comment WHERE thread_id=?`);
-    for (const { id } of threadIds) delComments.run(id);
-    this.db.prepare(`DELETE FROM thread WHERE task_id=?`).run(taskId);
-    const questionIds = this.db.prepare<Pick<SideQuestionRow, 'id'>>(`SELECT id FROM side_question WHERE task_id=?`).all(taskId);
-    const delSideMsgs = this.db.prepare(`DELETE FROM side_message WHERE question_id=?`);
-    for (const { id } of questionIds) delSideMsgs.run(id);
-    this.db.prepare(`DELETE FROM side_question WHERE task_id=?`).run(taskId);
-    this.db.prepare(`DELETE FROM message WHERE task_id=?`).run(taskId);
-    this.db.prepare(`DELETE FROM signal WHERE task_id=?`).run(taskId);
-    this.db.prepare(`DELETE FROM check_run WHERE task_id=?`).run(taskId);
-    this.db.prepare(`DELETE FROM turn WHERE task_id=?`).run(taskId);
+    // Every child of the request, deepest first: a comment hangs off a thread
+    // and a side message off a side question, so those two go before their
+    // parents. No foreign keys are declared, so this cascade is the whole of it.
+    const threadIds = this.db.all(q.selectFrom('thread').select('id').where('task_id', '=', taskId));
+    for (const { id } of threadIds) {
+      this.db.run(q.deleteFrom('comment').where('thread_id', '=', id));
+    }
+    this.db.run(q.deleteFrom('thread').where('task_id', '=', taskId));
+    const questionIds = this.db.all(
+      q.selectFrom('side_question').select('id').where('task_id', '=', taskId),
+    );
+    for (const { id } of questionIds) {
+      this.db.run(q.deleteFrom('side_message').where('question_id', '=', id));
+    }
+    this.db.run(q.deleteFrom('side_question').where('task_id', '=', taskId));
+    for (const table of ['message', 'signal', 'check_run', 'turn'] as const) {
+      this.db.run(q.deleteFrom(table).where('task_id', '=', taskId));
+    }
     // Suggestions this task made die with it. Suggestions this task was ITSELF
     // spun off from (another task's suggestion whose created_task_id points
     // here) get un-linked instead of deleted, so that originating comment/
     // message offers its "Create request" button again rather than a link to
     // a task that no longer exists.
-    this.db.prepare(`DELETE FROM task_suggestion WHERE task_id=?`).run(taskId);
-    const spunFrom = this.db
-      .prepare<Pick<TaskSuggestionRow, 'id' | 'task_id' | 'comment_id'>>(`SELECT id, task_id, comment_id FROM task_suggestion WHERE created_task_id=?`)
-      .all(taskId);
+    this.db.run(q.deleteFrom('task_suggestion').where('task_id', '=', taskId));
+    const spunFrom = this.db.all(
+      q.selectFrom('task_suggestion').select(['id', 'task_id', 'comment_id'])
+        .where('created_task_id', '=', taskId),
+    );
     if (spunFrom.length) {
-      this.db.prepare(`UPDATE task_suggestion SET created_task_id=NULL WHERE created_task_id=?`).run(taskId);
+      this.db.run(
+        q.updateTable('task_suggestion').set({ created_task_id: null })
+          .where('created_task_id', '=', taskId),
+      );
       for (const s of spunFrom) {
         this.emit('task_suggestion:updated', { taskId: s.task_id, suggestion: this.getTaskSuggestion(s.id) });
         if (s.comment_id) this.emit('thread:updated', { taskId: s.task_id, threadId: s.comment_id });
       }
     }
-    this.db.prepare(`DELETE FROM task WHERE id=?`).run(taskId);
+    this.db.run(q.deleteFrom('task').where('id', '=', taskId));
     this.reclaimAttachments(attachmentNames); // after the rows, so the check sees what survives
     this.bulkRevs.delete(taskId); // nothing left to withhold a column from
     this.deleting.delete(taskId); // the row is gone; getTask now guards on its own
@@ -7469,24 +7563,24 @@ export class Orchestrator extends EventEmitter {
   // what the live "agent is working" view should show, since that total
   // includes every earlier turn's usage too.
   getTask(id: string) {
-    return this.db
-      .prepare<TaskView>(
-        `SELECT task.*,
-                (SELECT tokens_used FROM turn WHERE task_id = task.id AND status = 'running'
-                   ORDER BY started_at DESC LIMIT 1) AS current_turn_tokens_used,
-                (SELECT cache_read_tokens FROM turn WHERE task_id = task.id AND status = 'running'
-                   ORDER BY started_at DESC LIMIT 1) AS current_turn_cache_read_tokens,
-                (SELECT input_tokens FROM turn WHERE task_id = task.id AND status = 'running'
-                   ORDER BY started_at DESC LIMIT 1) AS current_turn_input_tokens,
-                (SELECT output_tokens FROM turn WHERE task_id = task.id AND status = 'running'
-                   ORDER BY started_at DESC LIMIT 1) AS current_turn_output_tokens,
-                (SELECT cache_creation_tokens FROM turn WHERE task_id = task.id AND status = 'running'
-                   ORDER BY started_at DESC LIMIT 1) AS current_turn_cache_creation_tokens,
-                (SELECT cost_usd FROM turn WHERE task_id = task.id AND status = 'running'
-                   ORDER BY started_at DESC LIMIT 1) AS current_turn_cost_usd
-         FROM task WHERE id = ?`,
-      )
-      .get(id);
+    return this.db.get(
+      q.selectFrom('task')
+        .selectAll('task')
+        .select((eb) =>
+          // One correlated subquery per column, all against the same running
+          // turn: SQLite has no LATERAL, and a join would need the same
+          // ORDER BY/LIMIT anyway.
+          RUNNING_TURN_COLUMNS.map((column) =>
+            eb.selectFrom('turn').select(`turn.${column}`)
+              .whereRef('turn.task_id', '=', 'task.id')
+              .where('turn.status', '=', 'running')
+              .orderBy('turn.started_at', 'desc')
+              .limit(1)
+              .as(`current_turn_${column}`),
+          ),
+        )
+        .where('task.id', '=', id),
+    );
   }
 
   // The task, or an error naming it. Nearly every caller in this file has
@@ -7502,7 +7596,7 @@ export class Orchestrator extends EventEmitter {
   }
 
   listTasks() {
-    return this.db.prepare<TaskRow>(`SELECT * FROM task ORDER BY created_at DESC`).all();
+    return this.db.all(q.selectFrom('task').selectAll().orderBy('created_at', 'desc'));
   }
 
   // A task row as the *app* sees it — which is not the whole row. Three columns
@@ -7708,13 +7802,10 @@ export class Orchestrator extends EventEmitter {
   // (human -> ai / ai -> human), not on every field write (token counters,
   // container bookkeeping, …). Callers that mark a turn-take
   // pass `updated_at: now()` explicitly alongside their other fields.
-  updateTask(id: string, fields: Record<string, unknown>) {
+  updateTask(id: string, fields: Updateable<Database['task']>) {
     const keys = Object.keys(fields);
     if (!keys.length) return;
-    const set = keys.map((k) => `${k}=?`).join(', ');
-    this.db
-      .prepare(`UPDATE task SET ${set} WHERE id=?`)
-      .run(...(keys.map((k) => fields[k]) as SQLInputValue[]), id);
+    this.db.run(q.updateTable('task').set(fields).where('id', '=', id));
     // The single funnel for writes to a task row, so it's also where a fat
     // column earns its way back into the next `task:updated` (emitTask). A task
     // we've never emitted has no entry yet — its first payload is complete
@@ -7723,29 +7814,29 @@ export class Orchestrator extends EventEmitter {
     if (st) for (const k of keys) if (k in st.rev) st.rev[k]++;
   }
 
-  enqueueTurn(taskId: string, reason: string, prompt: string) {
+  enqueueTurn(taskId: string, reason: TurnReason, prompt: string) {
     const id = randomUUID().slice(0, 8);
     this.db
-      .prepare(
-        `INSERT INTO turn (id,task_id,reason,prompt,status,enqueued_at)
-         VALUES (?,?,?,?, 'queued', ?)`,
-      )
-      .run(id, taskId, reason, prompt, now());
+      .run(
+        q.insertInto('turn').values({
+          id, task_id: taskId, reason, prompt, status: 'queued', enqueued_at: now(),
+        }),
+      );
     return id;
   }
 
-  updateTurn(id: string, fields: Record<string, unknown>) {
-    const keys = Object.keys(fields);
-    const set = keys.map((k) => `${k}=?`).join(', ');
-    this.db.prepare(`UPDATE turn SET ${set} WHERE id=?`).run(...(keys.map((k) => fields[k]) as SQLInputValue[]), id);
+  updateTurn(id: string, fields: Updateable<Database['turn']>) {
+    if (!Object.keys(fields).length) return;
+    this.db.run(q.updateTable('turn').set(fields).where('id', '=', id));
   }
 
   insertSignal(taskId: string, sig: Signal) {
-    this.db
-      .prepare(
-        `INSERT INTO signal (task_id,seq,ts,type,payload,created_at) VALUES (?,?,?,?,?,?)`,
-      )
-      .run(taskId, sig.seq ?? null, sig.ts ?? null, sig.type, JSON.stringify(sig.payload ?? {}), now());
+    this.db.run(
+      q.insertInto('signal').values({
+        task_id: taskId, seq: sig.seq ?? null, ts: sig.ts ?? null, type: sig.type,
+        payload: JSON.stringify(sig.payload ?? {}), created_at: now(),
+      }),
+    );
   }
 
   // ---- suggested follow-up requests (mcp-contract.md §4.3b) ----------------
@@ -7760,19 +7851,19 @@ export class Orchestrator extends EventEmitter {
     const task = this.requireTask(taskId);
     let commentId = null;
     if (typeof p.comment_id === 'string' && p.comment_id) {
-      const th = this.db.prepare<Pick<ThreadRow, 'id'>>(`SELECT id FROM thread WHERE id=? AND task_id=?`).get(p.comment_id, taskId);
+      const th = this.db.get(
+        q.selectFrom('thread').select('id').where('id', '=', p.comment_id).where('task_id', '=', taskId),
+      );
       if (th) commentId = th.id;
     }
     const id = randomUUID().slice(0, 8);
-    this.db
-      .prepare(
-        `INSERT INTO task_suggestion (id,task_id,turn_id,comment_id,title,request_text,base_branch,created_at)
-         VALUES (?,?,?,?,?,?,?,?)`,
-      )
-      .run(
-        id, taskId, this.runningTurnId(taskId), commentId,
-        String(p.title).trim(), String(p.request_text), p.base_branch || task.base_branch, now(),
-      );
+    this.db.run(
+      q.insertInto('task_suggestion').values({
+        id, task_id: taskId, turn_id: this.runningTurnId(taskId), comment_id: commentId,
+        title: String(p.title).trim(), request_text: String(p.request_text),
+        base_branch: p.base_branch || task.base_branch, created_at: now(),
+      }),
+    );
     const suggestion = this.getTaskSuggestion(id);
     this.emit('task_suggestion:added', { taskId, suggestion });
     // A comment-anchored suggestion renders inline in its thread (ThreadCard),
@@ -7783,11 +7874,13 @@ export class Orchestrator extends EventEmitter {
   }
 
   getTaskSuggestion(id: string) {
-    return this.db.prepare<TaskSuggestionRow>(`SELECT * FROM task_suggestion WHERE id=?`).get(id);
+    return this.db.get(q.selectFrom('task_suggestion').selectAll().where('id', '=', id));
   }
 
   listTaskSuggestions(taskId: string) {
-    return this.db.prepare<TaskSuggestionRow>(`SELECT * FROM task_suggestion WHERE task_id=? ORDER BY created_at`).all(taskId);
+    return this.db.all(
+      q.selectFrom('task_suggestion').selectAll().where('task_id', '=', taskId).orderBy('created_at'),
+    );
   }
 
   // Human-triggered only (never the agent): turn a suggestion into a real
@@ -7809,7 +7902,9 @@ export class Orchestrator extends EventEmitter {
       requestText: sug.request_text,
       baseBranch: sug.base_branch || source.base_branch,
     });
-    this.db.prepare(`UPDATE task_suggestion SET created_task_id=? WHERE id=?`).run(draftId, suggestionId);
+    this.db.run(
+      q.updateTable('task_suggestion').set({ created_task_id: draftId }).where('id', '=', suggestionId),
+    );
     const suggestion = this.getTaskSuggestion(suggestionId);
     this.emit('task_suggestion:updated', { taskId: sug.task_id, suggestion });
     if (sug.comment_id) this.emit('thread:updated', { taskId: sug.task_id, threadId: sug.comment_id });
@@ -7823,7 +7918,9 @@ export class Orchestrator extends EventEmitter {
   setTaskSuggestionDismissed(suggestionId: string, dismissed: boolean) {
     const sug = this.getTaskSuggestion(suggestionId);
     if (!sug) throw new Error('no such suggestion');
-    this.db.prepare(`UPDATE task_suggestion SET dismissed=? WHERE id=?`).run(dismissed ? 1 : 0, suggestionId);
+    this.db.run(
+      q.updateTable('task_suggestion').set({ dismissed: dismissed ? 1 : 0 }).where('id', '=', suggestionId),
+    );
     const suggestion = this.getTaskSuggestion(suggestionId);
     this.emit('task_suggestion:updated', { taskId: sug.task_id, suggestion });
     if (sug.comment_id) this.emit('thread:updated', { taskId: sug.task_id, threadId: sug.comment_id });

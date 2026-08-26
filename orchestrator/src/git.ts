@@ -1,3 +1,4 @@
+import type { Mergeability } from './rows.ts';
 import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -628,7 +629,7 @@ export function materializeRevision(repoDir: string, commit: string, destDir: st
 // worktrees of its own at container paths the host cannot see, and pruning
 // would break those. If a crash strands this check's own admin entry under
 // .git/worktrees, git's gc expiry reclaims it.
-export function mergeability(repoDir: string, base: string, head: string) {
+export function mergeability(repoDir: string, base: string, head: string): Mergeability {
   const missing = (ref: string) =>
     git(repoDir, ['rev-parse', '--verify', '--quiet', `${ref}^{commit}`]).code !== 0;
   if (missing(base) || missing(head)) return 'UNKNOWN';
@@ -1605,7 +1606,9 @@ export function segmentAt(segments: LineSegment[], line: number): LineSegment | 
   return segments.find((s) => line >= s.from && (s.to == null || line <= s.to));
 }
 
-export function migrateLine(repoDir: string, fileA: string, commitA: string, commitB: string, line: number) {
+export function migrateLine(
+  repoDir: string, fileA: string, commitA: string, commitB: string, line: number,
+): number | 'GONE' | 'TOUCHED' {
   if (commitA === commitB) return line;
   // follow renames A..B
   const names = git(repoDir, [...PARSED_DIFF_CONFIG, 'diff', '--name-status', '-M', `${commitA}..${commitB}`, '--', fileA]);

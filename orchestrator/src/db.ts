@@ -1,5 +1,14 @@
 import { DatabaseSync } from 'node:sqlite';
 import type { StatementSync, SQLInputValue, SQLOutputValue } from 'node:sqlite';
+import {
+  DummyDriver,
+  Kysely,
+  SqliteAdapter,
+  SqliteIntrospector,
+  SqliteQueryCompiler,
+} from 'kysely';
+import type { Compilable } from 'kysely';
+import type { Database } from './schema.ts';
 import type {
   MessageRow,
   ProjectRow,
@@ -731,7 +740,58 @@ export type Statement<T> = Omit<StatementSync, 'get' | 'all'> & {
 };
 export type Db = Omit<DatabaseSync, 'prepare'> & {
   prepare<T = Row>(sql: string): Statement<T>;
+  /** Every row a Kysely query selects. */
+  all<O>(query: Compilable<O>): O[];
+  /** The first row, or undefined when nothing matched. */
+  get<O>(query: Compilable<O>): O | undefined;
+  /** Run a Kysely INSERT / UPDATE / DELETE / DDL statement. */
+  run(query: Compilable<unknown>): { changes: number | bigint; lastInsertRowid: number | bigint };
 };
+
+// `q` is the query builder for the whole orchestrator: every statement in src/
+// is built from it against the `Database` interface in schema.ts, so a query
+// naming a column that no longer exists fails to compile instead of failing at
+// run time.
+//
+// It has no connection. Kysely's execution methods return promises,
+// node:sqlite's do not, and the orchestrator's scheduler calls into the database
+// synchronously throughout. Making two hundred call sites async to reach an
+// executor whose driver is synchronous underneath would change nothing else, so
+// this instance uses only the part of Kysely that needs no connection:
+// `.compile()` returns `{ sql, parameters }` without a driver, and
+// `attachKysely` below passes both to node:sqlite. Kysely builds every
+// statement; the three methods that execute one are defined here.
+export const q = new Kysely<Database>({
+  dialect: {
+    createAdapter: () => new SqliteAdapter(),
+    createDriver: () => new DummyDriver(),
+    createIntrospector: (db) => new SqliteIntrospector(db),
+    createQueryCompiler: () => new SqliteQueryCompiler(),
+  },
+});
+
+// Kysely's compiled parameters are `unknown[]`; node:sqlite takes the narrower
+// SQLInputValue. Booleans are the one shape that crosses the gap badly: SQLite
+// has no boolean type and node:sqlite rejects one outright, so a `where(…, '=',
+// true)` would throw at the bind rather than compile to the 1 the column holds.
+function bindable(params: readonly unknown[]): SQLInputValue[] {
+  return params.map((p) => (typeof p === 'boolean' ? (p ? 1 : 0) : p)) as SQLInputValue[];
+}
+
+function attachKysely(db: Db): void {
+  db.all = <O>(query: Compilable<O>): O[] => {
+    const c = query.compile();
+    return db.prepare<O>(c.sql).all(...bindable(c.parameters));
+  };
+  db.get = <O>(query: Compilable<O>): O | undefined => {
+    const c = query.compile();
+    return db.prepare<O>(c.sql).get(...bindable(c.parameters));
+  };
+  db.run = (query: Compilable<unknown>) => {
+    const c = query.compile();
+    return db.prepare(c.sql).run(...bindable(c.parameters));
+  };
+}
 
 export function openDb(
   dbPath: string,
@@ -744,6 +804,7 @@ export function openDb(
   // shapes it selects, and this is where that claim is made rather than at each
   // of the two hundred call sites.
   const db = new DatabaseSync(dbPath) as unknown as Db;
+  attachKysely(db);
   db.exec('PRAGMA journal_mode = WAL;');
   db.exec(SCHEMA);
   migrateScrollTopPerTab(db); // before migrate(): renames the column it would otherwise add empty
@@ -757,19 +818,19 @@ export function openDb(
   // pre-existing DB still has into the message it was rendering under, then drop
   // the table it lived in.
   migrateWidgetRowsIntoMessages(db);
-  db.exec('DROP TABLE IF EXISTS widget;');
+  db.run(q.schema.dropTable('widget').ifExists());
   // Same move, for the other kind of demo: a live demo is an attached archive
   // rather than a command to re-run in a container that no longer exists, so keep
   // the one durable thing an old row held (its poster) and drop the table.
   migratePreviewPostersIntoMessages(db);
-  db.exec('DROP TABLE IF EXISTS preview;');
+  db.run(q.schema.dropTable('preview').ifExists());
   // The app-usage-events proof-of-concept (project.viewed/tab_viewed,
   // request.created) was ripped out as unused — drop any table a
   // pre-existing DB already created for it.
-  db.exec('DROP TABLE IF EXISTS metric_event;');
+  db.run(q.schema.dropTable('metric_event').ifExists());
   // Same proof-of-concept also created error_event; dropping it here was
   // missed when the feature was ripped out, so a pre-existing DB has been
   // carrying it ever since.
-  db.exec('DROP TABLE IF EXISTS error_event;');
+  db.run(q.schema.dropTable('error_event').ifExists());
   return db;
 }

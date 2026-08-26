@@ -48,9 +48,9 @@ and `bun run dev` run from the repository root.
   Podman operations, git operations, and the agent interface. Node 22.18 or
   newer runs its TypeScript files directly by stripping types. There is no
   compiled output. Relative imports must name the `.ts` file Node opens. `tsc`
-  only checks types. Nunjucks renders the turn prompts in
-  `orchestrator/prompts/` and is the orchestrator's only runtime npm
-  dependency.
+  only checks types. It has two runtime npm dependencies: Nunjucks renders the
+  turn prompts in `orchestrator/prompts/`, and Kysely builds every SQL statement
+  in `src/` without opening a connection (see `q` in `db.ts`).
 - **`app/`** is the Electron, React, and TypeScript desktop UI. It communicates
   with the orchestrator through a child-process stdio protocol.
 - **`orchestrator/sandbox/`** contains the task-container image, entrypoints, git
