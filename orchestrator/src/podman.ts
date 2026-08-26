@@ -199,11 +199,26 @@ export async function rm(container: string) {
 
 // Every task runs Docker-in-Docker (orchestrator.ts's ensureContainer), so a
 // task's workspace can contain files created by a UID other than container-root
-// (e.g. a postgres container running as uid 999) — that UID maps into our own
-// rootless userns to a subuid range the host user doesn't own, so a plain host
-// `rm` gets EACCES. `podman unshare` re-enters that same userns as its root,
-// which can see and remove files owned by any UID mapped into it.
+// (e.g. a postgres container running as uid 999). On Linux that UID maps into
+// our own rootless userns to a subuid range the host user doesn't own, so a
+// plain host `rm` gets EACCES; `podman unshare` re-enters that same userns as
+// its root, which can see and remove files owned by any UID mapped into it.
+//
+// On macOS neither half of that holds. `podman unshare` cannot run at all:
+// podman-unshare(1) says "This command is not available with the remote Podman
+// client", and the mac CLI is always that remote client, driving a Linux VM.
+// The problem it solves is absent there anyway, because the workspace's host
+// side is written through the machine VM's file share, whose host-side end
+// runs as the host user: every inode under the workspace belongs to them no
+// matter what UID claimed it inside the VM. A plain recursive rm is both
+// sufficient and the only option (async, not rmSync: a workspace is a full
+// clone plus whatever the task built, and removing it must not stall the
+// event loop).
 export async function rmWorkspace(dir: string) {
+  if (process.platform === 'darwin') {
+    await fs.promises.rm(dir, { recursive: true, force: true });
+    return;
+  }
   const { code, err } = await run(['unshare', 'rm', '-rf', '--', dir]);
   if (code !== 0) throw new Error(`podman unshare rm failed: ${err}`);
 }
