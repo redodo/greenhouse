@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useId } from 'react';
 
 // Custom line icons for the nav rail. Stroke uses currentColor so each icon
 // inherits its rail-item's state color (muted → text on hover/active).
@@ -1253,34 +1253,71 @@ export function TrashIcon(): React.ReactElement {
 }
 
 // The diff's right-click menu (ReviewView.tsx's `diffMenuItems`) marks a file or
-// a hunk as viewed, and these four are that grid: the thing being marked drawn as
-// a shape, with a badge at its corner saying which way the item would move the
-// mark. The shape carries the scope, because scope is what a mis-click gets
-// wrong; the badge carries the direction, checked for "Mark as viewed" and empty
-// for "Unmark as viewed", the way a done/not-done circle reads everywhere else.
+// a hunk as viewed, and these four are that grid: the thing being marked drawn
+// as a shape, with a mark laid over it saying which way the item would move it.
+// The shape says the scope, because scope is what a mis-click gets wrong.
 //
-// The badge sits *over* the corner of the shape it belongs to, so each base stops
-// short of where it lands and picks up again past it — the same trick
-// MarkUnreadIcon uses for its dot, since a stroked icon has no way to paint one
-// shape on top of another and the gap is what puts the badge in front.
-function ViewedBadge({ checked }: { checked: boolean }): React.ReactElement {
+// "Mark as viewed" is a check spanning the whole icon. It used to be a check
+// inside a badge at the corner, and a badge is a second picture inside a 15px
+// box: that check came out around 4px across, under the width of the stroke
+// drawing it. Across the whole box the same check gets ~13px, so it survives
+// the size the menu actually renders at. "Unmark as viewed" keeps the empty
+// circle, which reads at 15px as one round hole and needs no detail inside it
+// to say what it is.
+//
+// Either mark has to read as being *in front* of the shape, which a stroked
+// icon cannot do by painting over: every path is the same currentColor, so an
+// overlap would fuse into one blob. So the shape is drawn through a mask that
+// cuts a hole along whichever mark is going on top of it, wider than the mark
+// by about a pixel on each side at menu size. The gap that leaves is what puts
+// the mark in front, and being a hole rather than a halo it stays right on
+// every theme, on the item's hover fill as much as on the menu's panel.
+const VIEWED_CHECK = 'M5.8 12.6 9.9 16.8 18.8 6.4';
+const UNVIEWED_BADGE = { cx: 18.2, cy: 18.2, r: 4.6 };
+
+function ViewedMark({
+  shape,
+  marked,
+}: {
+  shape: React.ReactElement;
+  marked: boolean;
+}): React.ReactElement {
+  // One mask per icon on the page: useId is unique per instance, minus its
+  // colons, which a fragment reference can't carry (same as ActivityPane's
+  // connector dashes).
+  const maskId = `viewed-mark-${useId().replace(/:/g, '')}`;
   return (
-    <>
-      <circle cx="18.2" cy="18.2" r="4.6" />
-      {checked && <path d="m16.1 18.3 1.5 1.5 2.7-3.2" />}
-    </>
+    <MenuIcon>
+      <mask id={maskId} maskUnits="userSpaceOnUse" x="0" y="0" width="24" height="24">
+        <rect width="24" height="24" fill="white" />
+        {marked ? (
+          <path
+            d={VIEWED_CHECK}
+            stroke="black"
+            strokeWidth="5.4"
+            fill="none"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        ) : (
+          <circle {...UNVIEWED_BADGE} r={UNVIEWED_BADGE.r + 2} fill="black" />
+        )}
+      </mask>
+      <g mask={`url(#${maskId})`}>{shape}</g>
+      {/* The check is heavier than the 1.8 the shape is drawn at, so it is the
+          first thing read and the shape the setting it sits in. */}
+      {marked ? <path d={VIEWED_CHECK} strokeWidth="2.4" /> : <circle {...UNVIEWED_BADGE} />}
+    </MenuIcon>
   );
 }
 
-/** One whole file: a page with a dog-ear and two rules of text on it. */
+/** One whole file: a page with a dog-ear and a rule of text on it. */
 function FilePage(): React.ReactElement {
   return (
     <>
-      <path d="M11.6 2.2H5.1a1.7 1.7 0 0 0-1.7 1.7v15a1.7 1.7 0 0 0 1.7 1.7h7.4" />
-      <path d="M11.6 2.2l3.8 3.8v6.5" />
-      <path d="M11.6 2.2v3.8h3.8" />
-      <path d="M6.4 9h6.2" />
-      <path d="M6.4 12.6h4" />
+      <path d="M13.4 2.4H5.6A1.8 1.8 0 0 0 3.8 4.2v14.4a1.8 1.8 0 0 0 1.8 1.8h9.2a1.8 1.8 0 0 0 1.8-1.8V6.4Z" />
+      <path d="M13.4 2.4v4h4" />
+      <path d="M6.8 9.6h4.4" />
     </>
   );
 }
@@ -1294,53 +1331,30 @@ function FilePage(): React.ReactElement {
 function HunkRows(): React.ReactElement {
   return (
     <>
-      <path d="M13.8 4.4H5A2.2 2.2 0 0 0 2.8 6.6v10.8A2.2 2.2 0 0 0 5 19.6h7.2" />
-      <path d="M13.8 4.4A2.2 2.2 0 0 1 16 6.6v5.8" />
-      <path d="M4.4 8h2" />
-      <path d="M8.6 8h4.6" />
-      <path d="M5.4 10.4v3.2" />
-      <path d="M3.8 12h3.2" />
-      <path d="M9 12h4.2" />
-      <path d="M4.4 16h2" />
-      <path d="M8.6 16h3" />
+      <rect x="2.8" y="4.4" width="14" height="15.2" rx="2.2" />
+      <path d="M4.6 8.2h1.8" />
+      <path d="M8.4 8.2h4.6" />
+      <path d="M5.5 11.4v3" />
+      <path d="M4 12.9h3" />
+      <path d="M4.6 16.6h1.8" />
     </>
   );
 }
 
 export function MarkFileViewedIcon(): React.ReactElement {
-  return (
-    <MenuIcon>
-      <FilePage />
-      <ViewedBadge checked />
-    </MenuIcon>
-  );
+  return <ViewedMark shape={<FilePage />} marked />;
 }
 
 export function MarkFileNotViewedIcon(): React.ReactElement {
-  return (
-    <MenuIcon>
-      <FilePage />
-      <ViewedBadge checked={false} />
-    </MenuIcon>
-  );
+  return <ViewedMark shape={<FilePage />} marked={false} />;
 }
 
 export function MarkHunkViewedIcon(): React.ReactElement {
-  return (
-    <MenuIcon>
-      <HunkRows />
-      <ViewedBadge checked />
-    </MenuIcon>
-  );
+  return <ViewedMark shape={<HunkRows />} marked />;
 }
 
 export function MarkHunkNotViewedIcon(): React.ReactElement {
-  return (
-    <MenuIcon>
-      <HunkRows />
-      <ViewedBadge checked={false} />
-    </MenuIcon>
-  );
+  return <ViewedMark shape={<HunkRows />} marked={false} />;
 }
 
 // Folding a file's diff away and unfolding it again — the two chevrons every
