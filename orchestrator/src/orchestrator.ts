@@ -3488,7 +3488,7 @@ export class Orchestrator extends EventEmitter {
       this.db.run(
         q.insertInto('github_pr')
           .values({
-            id: `${projectId}:${pr.number}`, project_id: projectId, number: pr.number,
+            id: `${projectId}:${pr.number}`, project_id: projectId,
             snapshot: JSON.stringify(pr), updated_at: t,
           })
           .onConflict((oc) => oc.column('id').doUpdateSet({
@@ -3601,7 +3601,7 @@ export class Orchestrator extends EventEmitter {
     }
     const t = now();
     this.db.run(
-      q.updateTable('github_pr').set({ fetched_at: t, updated_at: t })
+      q.updateTable('github_pr').set({ updated_at: t })
         .where('id', '=', `${project.id}:${pr.number}`),
     );
   }
@@ -7833,7 +7833,7 @@ export class Orchestrator extends EventEmitter {
   insertSignal(taskId: string, sig: Signal) {
     this.db.run(
       q.insertInto('signal').values({
-        task_id: taskId, seq: sig.seq ?? null, ts: sig.ts ?? null, type: sig.type,
+        task_id: taskId, type: sig.type,
         payload: JSON.stringify(sig.payload ?? {}), created_at: now(),
       }),
     );

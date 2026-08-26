@@ -19,10 +19,15 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { storeInlineImages, WIDGET_HEIGHT_DEFAULT } from './attachments.ts';
 
-// Schema is the skeleton subset of design/orchestrator.md §2 plus a few columns
-// used by the signal handlers (head_commit, pending_payload) and a signal audit
-// table. review-view.md tables (thread/comment) are out of scope for the
-// skeleton.
+// The baseline: the schema as it stood when the migration ledger arrived, which
+// is `0000_baseline` in CHAIN below and NOT the shape a database ends up in.
+// Later migrations change it, so a column declared here may be gone by the time
+// openDb returns; src/rows.ts is what says which columns a query may name, and
+// test/row-types.test.ts checks that against a database that has been through
+// the whole chain.
+//
+// It reads as design/orchestrator.md §2's schema plus a few columns used by the
+// signal handlers (head_commit, pending_payload) and a signal audit table.
 const SCHEMA = `
 -- A project groups requests under one git repository (design/orchestrator.md
 -- §2a). Deliberately minimal for now: a name + a repo path; the natural place
@@ -48,11 +53,9 @@ CREATE TABLE IF NOT EXISTS task (
   session_id     TEXT NOT NULL,
   session_started INTEGER NOT NULL DEFAULT 0, -- 0 = use --session-id, 1 = --resume
   container      TEXT,
-  -- @deprecated 2026-08-24 — the host-port block a task container published its
-  -- live-preview range on. Nothing reads or writes it since a live demo became an
-  -- attachment built on its own port (design/live-preview.md). Kept because
-  -- dropping a column means rebuilding the table, and an old row is harmless.
-  -- Safe to remove once the next task-table rebuild happens for another reason.
+  -- Dropped by 0001_drop_dead_columns. It stays declared here for the same
+  -- reason as task.docker_enabled below: this string is the baseline, not the
+  -- current schema.
   host_port_base INTEGER,
   workspace_dir  TEXT NOT NULL,
   context_dirs   TEXT,                     -- JSON array of extra host dirs (RO context)
@@ -65,10 +68,11 @@ CREATE TABLE IF NOT EXISTS task (
   adopted_sha    TEXT,
   adopted_base_sha TEXT,
   activity_log   TEXT,                     -- JSON activity items, snapshotted on Adopt/Merge before the workspace is destroyed
-  -- @deprecated 2026-08-24, vestigial: every task now runs DinD unconditionally
-  -- and nothing has read or written this since. Safe to remove once a migration
-  -- drops it and deletes its MIGRATIONS entry in the same change, since
-  -- migrate() re-adds any column whose entry remains.
+  -- Dropped by 0001_drop_dead_columns. It stays declared here because this
+  -- string is the baseline rather than the current schema: an install created
+  -- before the ledger has this column, and the migration that removes it can
+  -- only be written against a shape every install shares. rows.ts no longer
+  -- has it, so no query can name it.
   docker_enabled INTEGER NOT NULL DEFAULT 0,
   paused         INTEGER NOT NULL DEFAULT 0, -- agent paused (container frozen / scheduler skips)
   system_paused  INTEGER NOT NULL DEFAULT 0, -- container frozen by app shutdown, not the human — resume() on next boot, and only these
@@ -117,8 +121,8 @@ CREATE TABLE IF NOT EXISTS turn (
 CREATE TABLE IF NOT EXISTS signal (
   id         INTEGER PRIMARY KEY AUTOINCREMENT,
   task_id    TEXT NOT NULL,
-  seq        INTEGER,
-  ts         INTEGER,                      -- host-stamped
+  seq        INTEGER,                      -- dropped by 0001_drop_dead_columns
+  ts         INTEGER,                      -- host-stamped; dropped by 0001_drop_dead_columns
   type       TEXT NOT NULL,
   payload    TEXT,                         -- JSON
   created_at INTEGER NOT NULL
@@ -271,15 +275,18 @@ CREATE INDEX IF NOT EXISTS idx_side_message_question ON side_message(question_id
 CREATE TABLE IF NOT EXISTS github_pr (
   id           TEXT PRIMARY KEY,   -- <projectId>:<number>
   project_id   TEXT NOT NULL,
-  number       INTEGER NOT NULL,
+  number       INTEGER NOT NULL,         -- dropped by 0001_drop_dead_columns
   snapshot     TEXT,               -- JSON: the last "gh pr list" entry (title/state/refs/...)
   head_oid     TEXT,               -- the head the local marks below were recorded against
   viewed_files TEXT,               -- JSON {path: contentHash}, same shape as task.viewed_files
   viewed_hunks TEXT,               -- JSON {path: [hunkHash]}
+  -- Declared but never written, and dropped by 0001_drop_dead_columns. Here for
+  -- the same reason as task.docker_enabled above: this is the baseline.
   scroll_top   INTEGER,
-  fetched_at   INTEGER,            -- last successful objects fetch
+  fetched_at   INTEGER,            -- last successful objects fetch; dropped by 0001_drop_dead_columns
   updated_at   INTEGER NOT NULL
 );
+-- 0001_drop_dead_columns rebuilds this on project_id alone.
 CREATE INDEX IF NOT EXISTS idx_github_pr_project ON github_pr(project_id, number);
 
 -- The project's chalkboard: what its detail pane is when no request is selected
@@ -532,8 +539,9 @@ function migrateThreadNullableAnchor(db: Db) {
   const coarse = cols.filter((c: Record<string, any>) => c.name === 'anchor_file' || c.name === 'anchor_line');
   if (!coarse.some((c: Record<string, any>) => c.notnull)) return; // already nullable (fresh schema, or rebuilt before)
   const list = THREAD_COLUMNS.join(',');
+  // No BEGIN/COMMIT of its own: runMigrations already wraps each migration in
+  // one, and SQLite has no nested transactions.
   db.exec(`
-    BEGIN;
     CREATE TABLE thread_new (
       id             TEXT PRIMARY KEY,
       task_id        TEXT NOT NULL,
@@ -552,7 +560,6 @@ function migrateThreadNullableAnchor(db: Db) {
     INSERT INTO thread_new (${list}) SELECT ${list} FROM thread;
     DROP TABLE thread;
     ALTER TABLE thread_new RENAME TO thread;
-    COMMIT;
   `);
 }
 
@@ -793,6 +800,174 @@ function attachKysely(db: Db): void {
   };
 }
 
+// ---- the migration chain ----------------------------------------------------
+
+// Every change to the schema, in order. Each entry runs at most once, and
+// `schema_migration` records that it ran. That record is what this file did not
+// have before: a migration can now ask whether it has already been applied
+// instead of inferring it from the database's current shape, which is what makes
+// dropping a column stick.
+//
+// `0000_baseline` is the one entry that does not work that way. It holds the
+// schema as it stood when the ledger arrived, and it runs the same idempotent
+// statements that got every existing install to that point: the `CREATE TABLE IF
+// NOT EXISTS` block, the column-at-a-time `MIGRATIONS` table, and the one-time
+// data migrations that each carry their own guard. It has to be safe to replay,
+// because an install created before the ledger has no record of which of those
+// statements it already ran. Every entry after it runs exactly once and
+// unconditionally, because the ledger answers that question.
+type Migration = {
+  name: string;
+  /** Statements to apply. Runs inside a transaction unless `noTransaction`. */
+  up(db: Db, ctx: MigrationContext): void;
+  /** Set when the migration frees pages worth handing back to the filesystem. */
+  reclaims?: boolean;
+};
+
+type MigrationContext = { attachmentsDir: string | null };
+
+// Does this database have that column? Only for the case a migration genuinely
+// cannot know from the ledger: a column some installs acquired and others never
+// did, because the code that declared it was deleted before anything could drop
+// it. Not a substitute for the ledger, which answers "has this migration run".
+function hasColumn(db: Db, table: string, column: string): boolean {
+  return db.prepare<{ name: string }>(`PRAGMA table_info(${table})`).all()
+    .some((c) => c.name === column);
+}
+
+const CHAIN: Migration[] = [
+  {
+    name: '0000_baseline',
+    up(db, ctx) {
+      db.exec(SCHEMA);
+      migrateScrollTopPerTab(db); // before migrate(): renames the column it would otherwise add empty
+      migrate(db);
+      migrateThreadNullableAnchor(db); // after migrate(): the rebuild copies the ALTERed columns too
+      migrateProjects(db);
+      migrateProjectOrder(db);
+      migrateHostPorts(db);
+      migrateInlineScreenshots(db, ctx.attachmentsDir);
+      // A widget is a Markdown attachment now, not a row: carry any row a
+      // pre-existing DB still has into the message it was rendering under, then
+      // drop the table it lived in.
+      migrateWidgetRowsIntoMessages(db);
+      db.run(q.schema.dropTable('widget').ifExists());
+      // Same move, for the other kind of demo: a live demo is an attached
+      // archive rather than a command to re-run in a container that no longer
+      // exists, so keep the one durable thing an old row held (its poster) and
+      // drop the table.
+      migratePreviewPostersIntoMessages(db);
+      db.run(q.schema.dropTable('preview').ifExists());
+      // The app-usage-events proof-of-concept (project.viewed/tab_viewed,
+      // request.created) was ripped out as unused, and so was the error_event
+      // table beside it — drop either one a pre-existing DB still carries.
+      db.run(q.schema.dropTable('metric_event').ifExists());
+      db.run(q.schema.dropTable('error_event').ifExists());
+    },
+  },
+  {
+    // The columns nothing reads any more: task.progress, orphaned when 85dcd2b
+    // deleted the tool that wrote it; task.docker_enabled, vestigial since every
+    // task started running Docker-in-Docker unconditionally; task.host_port_base,
+    // unused since a live demo became an attachment built on its own port;
+    // github_pr.scroll_top, declared and never wired up; and four that were
+    // written but never read. github_pr.number repeats the number already in the
+    // row's id, and github_pr.fetched_at was set after each fetch but never
+    // consulted. signal.seq is the in-container server's counter, which restarts
+    // with every server process, and signal.ts records the same moment as
+    // signal.created_at. All of them are gone from rows.ts as of this migration,
+    // so the compiler refuses any query that names them, and this migration only
+    // has to update the databases that already exist.
+    //
+    // Each drop asks first, for a reason that is not the one the ledger
+    // replaces. SQLite has no `DROP COLUMN IF EXISTS`, and which of these
+    // a given database has depends on how old it is: `task.progress` only
+    // exists on installs that predate 85dcd2b deleting it from the schema, and
+    // `github_pr.scroll_top` is not re-added by anything once gone. Asking
+    // makes the migration idempotent, so a chain replayed against a
+    // half-migrated database finishes instead of failing. Whether it runs *at
+    // all* is still the ledger's answer, not a guess from the schema's shape.
+    name: '0001_drop_dead_columns',
+    reclaims: true,
+    up(db) {
+      // SQLite refuses to drop an indexed column, and idx_github_pr_project
+      // covers github_pr.number, so the index is dropped first and recreated on
+      // project_id, the only part of it any query uses.
+      db.run(q.schema.dropIndex('idx_github_pr_project').ifExists());
+      for (const [table, column] of [
+        ['task', 'progress'],
+        ['task', 'docker_enabled'],
+        ['task', 'host_port_base'],
+        ['github_pr', 'scroll_top'],
+        ['github_pr', 'number'],
+        ['github_pr', 'fetched_at'],
+        ['signal', 'seq'],
+        ['signal', 'ts'],
+      ] as const) {
+        if (hasColumn(db, table, column)) {
+          db.run(q.schema.alterTable(table).dropColumn(column));
+        }
+      }
+      db.run(q.schema.createIndex('idx_github_pr_project').ifNotExists().on('github_pr').column('project_id'));
+    },
+  },
+];
+
+// Which of the chain a database has already been through. Its own table rather
+// than `PRAGMA user_version`, so the record says which migrations ran rather
+// than only how many, and a chain edited in the middle is visible instead of
+// silently skipped.
+function ensureLedger(db: Db): Set<string> {
+  db.run(
+    q.schema
+      .createTable('schema_migration')
+      .ifNotExists()
+      .addColumn('name', 'text', (c) => c.primaryKey())
+      .addColumn('applied_at', 'integer', (c) => c.notNull()),
+  );
+  return new Set(
+    db.all(q.selectFrom('schema_migration').select('name')).map((r) => r.name),
+  );
+}
+
+// Our own runner rather than Kysely's `Migrator`, which is otherwise exactly
+// this. That migrator executes the queries itself: `migrateToLatest` and a
+// migration's own `up` both return promises, so it needs a Kysely with a real
+// driver behind it. Ours has none on purpose (`q` above compiles statements and
+// never connects), and node:sqlite is synchronous, so adopting it would mean
+// writing an async driver over a synchronous database and then making `openDb`
+// async at all 39 `new Orchestrator` sites. What it would add over the loop
+// below is a ledger table and a skip, which is `ensureLedger` and one
+// `continue`.
+function runMigrations(db: Db, ctx: MigrationContext): void {
+  const applied = ensureLedger(db);
+  let reclaimed = false;
+  for (const m of CHAIN) {
+    if (applied.has(m.name)) continue;
+    // One transaction per migration, so a chain that fails half way leaves the
+    // database on the last migration that wholly succeeded rather than inside
+    // one. The ledger row is written in the same transaction as the work it
+    // records, which is what makes "applied" mean it.
+    db.exec('BEGIN');
+    try {
+      m.up(db, ctx);
+      db.run(
+        q.insertInto('schema_migration').values({ name: m.name, applied_at: Date.now() }),
+      );
+      db.exec('COMMIT');
+    } catch (e) {
+      db.exec('ROLLBACK');
+      throw new Error(`migration ${m.name} failed: ${(e as Error).message}`, { cause: e });
+    }
+    reclaimed ||= !!m.reclaims;
+  }
+  // Outside the loop and outside any transaction: SQLite refuses to VACUUM
+  // inside one, and a dropped column only frees pages for reuse rather than
+  // returning them. Runs on the launch a
+  // space-freeing migration lands and never again.
+  if (reclaimed) db.exec('VACUUM');
+}
+
 export function openDb(
   dbPath: string,
   { attachmentsDir = null }: { attachmentsDir?: string | null } = {},
@@ -806,31 +981,6 @@ export function openDb(
   const db = new DatabaseSync(dbPath) as unknown as Db;
   attachKysely(db);
   db.exec('PRAGMA journal_mode = WAL;');
-  db.exec(SCHEMA);
-  migrateScrollTopPerTab(db); // before migrate(): renames the column it would otherwise add empty
-  migrate(db);
-  migrateThreadNullableAnchor(db); // after migrate(): the rebuild copies the ALTERed columns too
-  migrateProjects(db);
-  migrateProjectOrder(db);
-  migrateHostPorts(db);
-  migrateInlineScreenshots(db, attachmentsDir);
-  // A widget is a Markdown attachment now, not a row: carry any row a
-  // pre-existing DB still has into the message it was rendering under, then drop
-  // the table it lived in.
-  migrateWidgetRowsIntoMessages(db);
-  db.run(q.schema.dropTable('widget').ifExists());
-  // Same move, for the other kind of demo: a live demo is an attached archive
-  // rather than a command to re-run in a container that no longer exists, so keep
-  // the one durable thing an old row held (its poster) and drop the table.
-  migratePreviewPostersIntoMessages(db);
-  db.run(q.schema.dropTable('preview').ifExists());
-  // The app-usage-events proof-of-concept (project.viewed/tab_viewed,
-  // request.created) was ripped out as unused — drop any table a
-  // pre-existing DB already created for it.
-  db.run(q.schema.dropTable('metric_event').ifExists());
-  // Same proof-of-concept also created error_event; dropping it here was
-  // missed when the feature was ripped out, so a pre-existing DB has been
-  // carrying it ever since.
-  db.run(q.schema.dropTable('error_event').ifExists());
+  runMigrations(db, { attachmentsDir });
   return db;
 }

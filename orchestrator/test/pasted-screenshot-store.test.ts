@@ -94,6 +94,11 @@ test('the migration rewrites every column a compose box can reach', () => {
     .run('sm1', 'sq1', 'human', body, t);
   db.prepare(`INSERT INTO turn (id,task_id,reason,prompt,status,enqueued_at) VALUES (?,?,?,?,?,?)`)
     .run('tu1', 't1', 'initial', body, 'done', t);
+  // Drop the ledger, so the reopen below is a database that predates it and the
+  // baseline runs against these rows the way it would on a real install. With
+  // the ledger in place the baseline is already recorded as applied, which is
+  // the whole point of having one and not what this test is about.
+  db.exec('DROP TABLE schema_migration');
   db.close();
 
   db = openDb(dbPath, { attachmentsDir: attachments });

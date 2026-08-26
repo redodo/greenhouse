@@ -67,7 +67,6 @@ export type TaskRow = {
   session_id: string;
   session_started: number; // 0 = use --session-id, 1 = --resume
   container: string | null;
-  host_port_base: number | null; // base of this task's unique host preview-port block (null = unassigned/freed)
   workspace_dir: string;
   context_dirs: string | null; // JSON array of extra host dirs (RO context)
   model: string | null; // claude --model (null only on a draft; createTask/startDraft fill it in from settings.model)
@@ -79,7 +78,6 @@ export type TaskRow = {
   adopted_sha: string | null;
   adopted_base_sha: string | null;
   activity_log: string | null; // JSON activity items, snapshotted on Adopt/Merge before the workspace is destroyed
-  docker_enabled: number; // vestigial: every task now runs DinD unconditionally
   paused: number; // agent paused (container frozen / scheduler skips)
   system_paused: number; // container frozen by app shutdown, not the human — resume() on next boot, and only these
   unread: number; // set on ai->human turn-take, cleared by markTaskRead; both directions also settable by hand (markTaskUnread, the row's right-click menu)
@@ -133,8 +131,6 @@ export type TurnRow = {
 export type SignalRow = {
   id: number;
   task_id: string;
-  seq: number | null;
-  ts: number | null; // host-stamped
   type: string;
   payload: string | null; // JSON
   created_at: number;
@@ -227,13 +223,10 @@ export type TaskSuggestionRow = {
 export type GithubPrRow = {
   id: string; // <projectId>:<number>
   project_id: string;
-  number: number;
   snapshot: string | null; // JSON: the last "gh pr list" entry (title/state/refs/...)
   head_oid: string | null; // the head the local marks below were recorded against
   viewed_files: string | null; // JSON {path: contentHash}, same shape as task.viewed_files
   viewed_hunks: string | null; // JSON {path: [hunkHash]}
-  scroll_top: number | null;
-  fetched_at: number | null; // last successful objects fetch
   updated_at: number;
 };
 
@@ -251,3 +244,10 @@ export type HostPortRow = {
   created_at: number;
 };
 
+// The migration ledger (db.ts's CHAIN): one row per migration that has been
+// applied to this database, written in the same transaction as the migration
+// itself. Not part of the application's data, but read like any other table.
+export type SchemaMigrationRow = {
+  name: string;
+  applied_at: number;
+};

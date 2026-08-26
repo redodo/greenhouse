@@ -99,8 +99,14 @@ strip, use `import type` for type-only imports, and name `.ts` in relative impor
 specifiers. `strict`, `noUnusedLocals`, and `noUnusedParameters` are enabled.
 Class fields assigned by constructors use `declare` when a runtime field
 initializer would change the object. Database row types are defined in
-`orchestrator/src/rows.ts`; `test/row-types.test.ts` checks them against the
-SQLite schema.
+`orchestrator/src/rows.ts`, and `src/schema.ts` maps each table name to its row
+type so that `q` in `db.ts` builds every query against them: a query naming a
+column the schema no longer has is a compile error. `test/row-types.test.ts`
+opens a database, runs the whole migration chain, and compares the columns
+SQLite reports against those types. Do not read `db.ts`'s `SCHEMA` as the
+current schema: it is `0000_baseline`, the definition the migration ledger
+started from, and later entries in `CHAIN` change it. A schema change is a new
+`CHAIN` entry plus the matching edit to `rows.ts`, never an edit to `SCHEMA`.
 
 The host provides `rg` for codebase text search and `gh` for GitHub pull request
 listing. Each feature reports when its binary is absent. `scc` is installed in

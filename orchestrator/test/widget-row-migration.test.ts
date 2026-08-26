@@ -22,6 +22,11 @@ const UUID = 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee';
 // A database as it was before this change: the widget table, one row in it, and
 // the submission it was rendering under. Written with the old schema by hand,
 // since openDb no longer creates that table.
+//
+// The ledger goes with it. `schema_migration` is what tells openDb the baseline
+// has already run, so a database that predates the ledger has no such table —
+// and that is exactly the database this seeds, since the point is to watch the
+// baseline migrate one.
 function seedOldDb(dir: string) {
   const dbPath = path.join(dir, 'db.sqlite');
   const db = openDb(dbPath);
@@ -35,6 +40,7 @@ function seedOldDb(dir: string) {
   db.prepare(
     `INSERT INTO widget (id,task_id,turn_id,label,url,height,created_at) VALUES (?,?,?,?,?,?,?)`,
   ).run('w1', 't1', 'turn1', 'Sound palette', `attachment://widget/${UUID}.html`, 380, 2);
+  db.exec('DROP TABLE schema_migration');
   db.close();
   return dbPath;
 }
