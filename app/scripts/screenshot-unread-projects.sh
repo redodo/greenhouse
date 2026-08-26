@@ -1,20 +1,26 @@
 #!/usr/bin/env bash
-# Headless still of the nav rail marking projects that have unread requests
-# (App.tsx's `unreadCounts`: the .rail-badge count and the bold .rail-label) —
-# the same Xvfb + Electron + CDP way scripts/screenshot-project-page.sh drives
-# the REAL app and the real orchestrator behind it, because the signal is a
-# function of the task rows the orchestrator serves, not of anything a static
-# harness could hold.
+# Headless still of the nav rail's two per-project markers: the bold
+# .rail-label an unread request puts on an unselected project (App.tsx's
+# `unreadProjects`) and the .rail-badge counting the requests an agent is
+# working on there right now (`runningCounts`) — the same Xvfb + Electron + CDP
+# way scripts/screenshot-project-page.sh drives the REAL app and the real
+# orchestrator behind it, because both signals are a function of the task rows
+# the orchestrator serves, not of anything a static harness could hold.
 #
 # Three scratch projects are created against this repo's own .git, with several
-# requests each. `unread` is only ever set by an agent handing a turn back —
-# which needs a container — so the capture instead sets it straight on the task
-# rows in the throwaway SQLite DB between two app launches: seed, kill, mark a
-# different number of each project's requests unread + AWAITING_REVIEW,
-# relaunch, shoot. The counts (see UNREAD below) are deliberately unalike: one
-# project with none, one with a couple, and the selected one with a two-digit
-# count — so the still shows the badge at both widths, and that the selected
-# project is badged while its label is deliberately NOT bolded.
+# requests each, and the two markers are then set straight on the task rows in
+# the throwaway SQLite DB: `unread` is only ever set by an agent handing a turn
+# back and `run_state` by a turn actually starting, both of which need a
+# container. The unread rows are written between two app launches (seed, kill,
+# mark, relaunch); the running rows are written while the second app is up and
+# picked up with a renderer reload, because a server boot is exactly what
+# reconcile() resets a stale 'running' row from.
+#
+# The counts (UNREAD and RUNNING below) are deliberately unalike, so one still
+# says everything the pair of markers does: the project with the most unread
+# requests has no badge at all, the one running a single request gets the avatar
+# loader without a number, and the selected project shows the badge in its
+# accent form while its own label stays deliberately unbolded.
 #
 # HOME points at a temp dir, so nothing touches your real ~/.greenhouse.
 #
@@ -45,6 +51,11 @@ HARNESS_ENV="HOME=$TMPHOME" harness_start .
 CDP_PORT="$PORT" GITDIR="$REPO_ROOT/.git" node --input-type=module <<'EOF'
 import { run } from './scripts/lib/cdp.mjs';
 
+// A rail item is found by the name it shows: the button itself carries no title.
+const itemNamed = (name) =>
+  `[...document.querySelectorAll('.rail-projects .project-item')]` +
+  `.find((el) => el.querySelector('.rail-label')?.textContent === ${JSON.stringify(name)})`;
+
 await run(async (page) => {
   const sleep = (ms) => page.wait(ms);
   const gitDir = process.env.GITDIR;
@@ -55,7 +66,7 @@ await run(async (page) => {
     );
     await sleep(500);
   }
-  await page.waitFor(`!!document.querySelector('.project-item[title="Beacon"]')`, { what: 'the third project' });
+  await page.waitFor(`!!${itemNamed('Beacon')}`, { what: 'the third project' });
   // Enough requests per project to carry the unread counts below.
   await page.evalJs(`(async () => {
     const projects = await window.api.listProjects();
@@ -81,12 +92,12 @@ EOF
 kill -9 -- "-$ELECTRON_PID" 2>/dev/null || true
 sleep 1
 
-# Orchard and Beacon hand turns back; Greenhouse doesn't. Written straight to
+# Greenhouse and Beacon hand turns back; Orchard doesn't. Written straight to
 # the DB because reaching AWAITING_REVIEW for real needs an agent in a container.
 HOME="$TMPHOME" node --experimental-sqlite --input-type=module <<'EOF'
 import { DatabaseSync } from 'node:sqlite';
 import path from 'node:path';
-const UNREAD = { Greenhouse: 0, Orchard: 2, Beacon: 12 };
+const UNREAD = { Greenhouse: 2, Orchard: 0, Beacon: 3 };
 const db = new DatabaseSync(path.join(process.env.HOME, '.greenhouse', 'orchestrator.db'));
 const rows = db
   .prepare(`SELECT t.id, p.name FROM task t JOIN project p ON p.id = t.project_id ORDER BY t.created_at`)
@@ -104,20 +115,61 @@ EOF
 
 PORT=$(( PORT + 1 ))
 HARNESS_ENV="HOME=$TMPHOME" harness_electron .
+CDP_PORT="$PORT" node --input-type=module <<'EOF'
+import { run } from './scripts/lib/cdp.mjs';
+
+// A rail item is found by the name it shows: the button itself carries no title.
+const itemNamed = (name) =>
+  `[...document.querySelectorAll('.rail-projects .project-item')]` +
+  `.find((el) => el.querySelector('.rail-label')?.textContent === ${JSON.stringify(name)})`;
+await run(async (page) => {
+  await page.waitFor(`!!${itemNamed('Beacon')}`, { what: 'the rail' });
+});
+EOF
+
+# The running requests, now that the server that would have reconciled them away
+# is already up. Each project's *last* rows, so they are rows the unread pass
+# above left alone: the badge counts work in flight, which is a different set of
+# requests from the ones waiting to be read.
+HOME="$TMPHOME" node --experimental-sqlite --input-type=module <<'EOF'
+import { DatabaseSync } from 'node:sqlite';
+import path from 'node:path';
+const RUNNING = { Greenhouse: 1, Orchard: 2, Beacon: 4 };
+const db = new DatabaseSync(path.join(process.env.HOME, '.greenhouse', 'orchestrator.db'));
+const rows = db
+  .prepare(`SELECT t.id, p.name FROM task t JOIN project p ON p.id = t.project_id ORDER BY t.created_at DESC`)
+  .all();
+const left = { ...RUNNING };
+for (const { id, name } of rows) {
+  if (!left[name]) continue;
+  left[name] -= 1;
+  db.prepare(`UPDATE task SET run_state = 'running', lifecycle = 'WORKING' WHERE id = ?`).run(id);
+}
+console.log(`set running: ${JSON.stringify(RUNNING)}`);
+EOF
+
 CDP_PORT="$PORT" OUT_PATH="$OUT" DARK_PATH="$DARK" RAIL_PATH="$RAIL" RAIL_DARK_PATH="$RAIL_DARK" node --input-type=module <<'EOF'
 import { run } from './scripts/lib/cdp.mjs';
+
+// A rail item is found by the name it shows: the button itself carries no title.
+const itemNamed = (name) =>
+  `[...document.querySelectorAll('.rail-projects .project-item')]` +
+  `.find((el) => el.querySelector('.rail-label')?.textContent === ${JSON.stringify(name)})`;
 await run(async (page) => {
-  await page.waitFor(`!!document.querySelector('.project-item[title="Beacon"]')`, { what: 'the rail' });
+  // The renderer lists the tasks once at startup and follows events after that,
+  // so a reload is how the rows written beside it get in.
+  await page.reload();
+  await page.waitFor(`!!${itemNamed('Beacon')}`, { what: 'the rail' });
   // Beacon is selected and also has an unread request: its own label stays
   // plain, because the rows are right there to read.
-  await page.clickSel('.project-item[title="Beacon"]');
+  await page.click(await page.centerOfText('.rail-projects', 'Beacon'), 'the Beacon project');
   await page.wait(1500);
   const marked = await page.evalJs(
-    `[...document.querySelectorAll('.project-item')].filter((el) => el.querySelector('.rail-label.unread')).map((el) => el.title)`,
+    `[...document.querySelectorAll('.project-item')].filter((el) => el.querySelector('.rail-label.unread')).map((el) => el.textContent)`,
   );
   console.log('bold labels:', JSON.stringify(marked));
   const badges = await page.evalJs(
-    `[...document.querySelectorAll('.project-item')].map((el) => el.title + '=' + (el.querySelector('.rail-badge')?.textContent ?? '-'))`,
+    `[...document.querySelectorAll('.project-item')].map((el) => el.querySelector('.rail-label').textContent + '=' + (el.querySelector('.rail-badge')?.textContent ?? '-'))`,
   );
   console.log('badges:', JSON.stringify(badges));
   await page.shot(process.env.OUT_PATH);

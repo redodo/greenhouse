@@ -100,3 +100,22 @@ Five details the review settled with it:
 The other eight placements stay in the first widget as the record of what was
 compared, and the "which buckets earn a permanent mark" question above is now
 moot: the answer was a bucket the spike didn't have.
+
+## Amended in use: the badge counts running requests
+
+Living with the badge showed that its colour said something its number did not.
+On the selected project the badge takes the accent, which is the same colour as
+the avatar's working loader right beside it, so the number read as "this many
+requests are running here" while it was really counting unread ones.
+
+The number now says what its colour already said: how many of the project's
+requests an agent is working on right now, `runningCounts` in `App.tsx` (the same
+running-and-not-paused test the avatar loader and the per-row spinner use). It
+shows **from two upwards**, because at one the loader already says everything a
+"1" would, and a badge that appears only when there is more than one thing to
+count keeps the rail quiet for the common case.
+
+The unread signal keeps the bold `.rail-label` on an unselected project, which is
+what it was before the badge existed, and `unreadProjects` is a set again. Both
+markers are captured together by
+`app/scripts/screenshot-unread-projects.sh`.

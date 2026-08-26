@@ -1,7 +1,9 @@
-// The nav rail's unread markers (App.tsx's `unreadCounts`): an unselected
-// project holding an unread request gets a bold, full-strength label and the
-// selected one never does, however unread its own requests are — while the
-// corner badge counting them shows on every project, selected included.
+// The nav rail's two per-project markers. An unselected project holding an
+// unread request gets a bold, full-strength label (App.tsx's `unreadProjects`)
+// and the selected one never does, however unread its own requests are. The
+// corner badge is about something else: how many requests an agent is working on
+// in that project right now (`runningCounts`), shown from two upwards on every
+// project, selected included.
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, render, screen, waitFor } from '@testing-library/react';
@@ -60,8 +62,9 @@ const marked = () =>
     .filter((el) => el.querySelector('.rail-label.unread'))
     .map((el) => el.querySelector('.rail-label')?.textContent);
 
-// The badge count each project's rail item shows, by project name — absent
-// entirely when a project has nothing unread.
+// The badge count each project's rail item shows, by project name. A project
+// with fewer than two running requests has no badge at all, so it is absent from
+// this map.
 const badges = () =>
   Object.fromEntries(
     Array.from(document.querySelectorAll<HTMLElement>('.rail-projects .project-item'))
@@ -71,7 +74,7 @@ const badges = () =>
       .filter(([, n]) => n !== undefined),
   );
 
-describe('nav rail unread projects', () => {
+describe('nav rail project markers', () => {
   beforeEach(installDomStubs);
   afterEach(() => {
     localStorage.clear();
@@ -88,26 +91,39 @@ describe('nav rail unread projects', () => {
     expect(marked()).toEqual(['Project Two']);
   });
 
-  it('badges every project with its unread count, the selected one included', async () => {
+  it('badges a project running two or more requests, the selected one included', async () => {
     installApi([
-      makeTask({ id: 't1', project_id: 'p1', unread: 1 }), // p1 is the selected project
-      makeTask({ id: 't2', project_id: 'p1', unread: 1 }),
-      makeTask({ id: 't3', project_id: 'p1', unread: 0 }),
-      makeTask({ id: 't4', project_id: 'p2', unread: 1 }),
-      makeTask({ id: 't5', project_id: 'p3', unread: 0 }),
+      // p1 is the selected project, and two of its requests are being worked on.
+      makeTask({ id: 't1', project_id: 'p1', run_state: 'running' }),
+      makeTask({ id: 't2', project_id: 'p1', run_state: 'running' }),
+      makeTask({ id: 't3', project_id: 'p1', run_state: 'idle' }),
+      makeTask({ id: 't4', project_id: 'p2', run_state: 'running' }), // one: loader, no number
+      makeTask({ id: 't5', project_id: 'p2', run_state: 'running', paused: 1 }), // frozen, so not running
+      makeTask({ id: 't6', project_id: 'p3', unread: 1 }), // unread is not what the badge counts
     ]);
     render(<App />);
     await waitFor(() => expect((screen.getByText('Project Three').closest('button') as HTMLElement)).toBeTruthy());
-    expect(badges()).toEqual({ 'Project One': '2', 'Project Two': '1' });
+    expect(badges()).toEqual({ 'Project One': '2' });
   });
 
   it('caps the badge at 99+ so it stays inside the rail item', async () => {
     installApi(
-      Array.from({ length: 100 }, (_, i) => makeTask({ id: `t${i}`, project_id: 'p2', unread: 1 })),
+      Array.from({ length: 100 }, (_, i) => makeTask({ id: `t${i}`, project_id: 'p2', run_state: 'running' })),
     );
     render(<App />);
     await waitFor(() => expect((screen.getByText('Project Three').closest('button') as HTMLElement)).toBeTruthy());
     expect(badges()).toEqual({ 'Project Two': '99+' });
+  });
+
+  it('drops the badge again once a second request stops running', async () => {
+    const { emitEvent } = installApi([
+      makeTask({ id: 't1', project_id: 'p3', run_state: 'running' }),
+      makeTask({ id: 't2', project_id: 'p3', run_state: 'running' }),
+    ]);
+    render(<App />);
+    await waitFor(() => expect(badges()).toEqual({ 'Project Three': '2' }));
+    emitEvent('task:updated', makeTask({ id: 't2', project_id: 'p3', run_state: 'idle' }));
+    await waitFor(() => expect(badges()).toEqual({}));
   });
 
   it('marks a project as soon as one of its requests comes back unread', async () => {
@@ -117,6 +133,5 @@ describe('nav rail unread projects', () => {
     expect(marked()).toEqual([]);
     emitEvent('task:updated', makeTask({ id: 't3', project_id: 'p3', unread: 1 }));
     await waitFor(() => expect(marked()).toEqual(['Project Three']));
-    expect(badges()).toEqual({ 'Project Three': '1' });
   });
 });

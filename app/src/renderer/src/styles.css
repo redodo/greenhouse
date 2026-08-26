@@ -1329,9 +1329,10 @@ samp {
   font-weight: 700;
   color: var(--text);
 }
-/* How many of them, as a badge in the item's top-right corner (App.tsx's
-   `unreadCounts`) — the count the bold label above can't carry, on every project
-   including the selected one.
+/* How many requests a project has an agent working on right now, as a badge in
+   the item's top-right corner (App.tsx's `runningCounts`) — the number the
+   avatar's spinning loader can't say on its own, so it appears from two upwards
+   on every project including the selected one.
    Equal 4px insets, so it sits in the corner of the .rail-item box rather than
    looking pinned to its right edge; the .rail-claude-update dot further down the
    rail is off-centre on purpose instead, since it marks an icon rather than a
@@ -1342,8 +1343,7 @@ samp {
    ring on the selected project's lighter fill reads as a dark halo around the
    badge instead of disappearing into the row.
    The fill is a raised neutral rather than the accent: the count is worth
-   noticing, not worth the one colour this UI spends on "act on me", and the
-   bold label beside it is already carrying the attention. Sizes are the ones
+   noticing, not worth the one colour this UI spends on "act on me". Sizes are the ones
    dialled in review with scripts/widget-badge-style.ts, which is also where
    another set can be tried on. */
 .rail-badge {

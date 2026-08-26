@@ -158,11 +158,11 @@ function initials(name: string): string {
   return (words[0][0] + words[1][0]).toUpperCase();
 }
 
-// What a project's unread badge reads. Capped so the badge stays a badge: three
-// glyphs is the most that fits inside a 52px rail item without pushing the
-// label, and the difference between 100 and 400 unread requests isn't a
-// difference anyone acts on.
-function unreadBadge(n: number): string {
+// What a project's running-request badge reads. Capped so the badge stays a
+// badge: three glyphs is the most that fits inside a 52px rail item without
+// pushing the label, and the difference between 100 and 400 running requests
+// isn't a difference anyone acts on.
+function runningBadge(n: number): string {
   return n > 99 ? '99+' : String(n);
 }
 
@@ -1152,15 +1152,17 @@ export default function App({ projectId }: { projectId?: string }): React.ReactE
   const projectPage: ProjectPage = visiblePages.some((p) => p.key === selectedPage)
     ? selectedPage
     : 'requests';
-  // Which projects have at least one task an agent is actively working on right
-  // now (same running-and-not-paused test that shows the per-task spinner) —
-  // their rail avatar morphs with the selected loader instead of sitting still.
-  const workingProjects = useMemo(() => {
-    const s = new Set<string>();
+  // How many tasks an agent is actively working on right now, per project (same
+  // running-and-not-paused test that shows the per-task spinner). Any at all and
+  // the project's rail avatar morphs with the selected loader instead of sitting
+  // still; two or more and the corner badge says how many, since that is the
+  // point where "something is running here" stops telling the whole story.
+  const runningCounts = useMemo(() => {
+    const m = new Map<string, number>();
     for (const t of Object.values(tasks)) {
-      if (t.run_state === 'running' && !t.paused) s.add(t.project_id);
+      if (t.run_state === 'running' && !t.paused) m.set(t.project_id, (m.get(t.project_id) ?? 0) + 1);
     }
-    return s;
+    return m;
   }, [tasks]);
   // And, per project, which requests its rail menu's Pause and Resume would act
   // on: the same two tests rowMenuItems runs on a single row (an agent still
@@ -1179,22 +1181,17 @@ export default function App({ projectId }: { projectId?: string }): React.ReactE
     }
     return m;
   }, [tasks]);
-  // How many unread requests each project holds — the count a rail item badges
-  // in its top-right corner, and (as a plain "any at all") what makes an
-  // unselected project's label go bold and full-strength so a project that
-  // wants attention is visible without switching to it.
-  //
-  // The bold label is only meaningful while unselected — the selected project's
-  // own label is already at full strength, and its rows are right there to read
-  // — but the badge shows on every project including the selected one: opening
-  // a project doesn't read its requests, so a count that disappeared on
-  // selection would be hiding something still true.
-  const unreadCounts = useMemo(() => {
-    const m = new Map<string, number>();
+  // Which projects hold an unread request: what makes an unselected project's
+  // label go bold and full-strength, so a project that wants attention is
+  // visible without switching to it. Only meaningful while unselected — the
+  // selected project's own label is already at full strength, and its rows are
+  // right there to read.
+  const unreadProjects = useMemo(() => {
+    const s = new Set<string>();
     for (const t of Object.values(tasks)) {
-      if (t.unread) m.set(t.project_id, (m.get(t.project_id) ?? 0) + 1);
+      if (t.unread) s.add(t.project_id);
     }
-    return m;
+    return s;
   }, [tasks]);
   // How many requests each project holds, for the sentence its delete
   // confirmation puts the cost in. Same filter as `list` below — an untouched
@@ -1783,15 +1780,17 @@ export default function App({ projectId }: { projectId?: string }): React.ReactE
                       setProjectMenu({ projectId: p.id, x: e.clientX, y: e.clientY });
                     }}
                   >
-                    <span className={`rail-avatar ${workingProjects.has(p.id) ? 'working' : ''}`}>
+                    <span className={`rail-avatar ${runningCounts.has(p.id) ? 'working' : ''}`}>
                       {initials(p.name)}
                     </span>
-                    {!!unreadCounts.get(p.id) && (
-                      <span className="rail-badge">{unreadBadge(unreadCounts.get(p.id)!)}</span>
+                    {(runningCounts.get(p.id) ?? 0) > 1 && (
+                      <span className="rail-badge" title={`${runningCounts.get(p.id)} requests running`}>
+                        {runningBadge(runningCounts.get(p.id)!)}
+                      </span>
                     )}
                     <span
                       className={`rail-label${
-                        selectedProject !== p.id && unreadCounts.has(p.id) ? ' unread' : ''
+                        selectedProject !== p.id && unreadProjects.has(p.id) ? ' unread' : ''
                       }`}
                     >
                       {p.name}
