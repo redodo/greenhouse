@@ -35,6 +35,21 @@ describe('changedRanges (intra-line word diff)', () => {
     expect(del).toEqual([]);
     expect(add).toEqual([[9, 15]]); // "?.word"
   });
+
+  it('never puts a range boundary inside a surrogate pair', () => {
+    // 😀 and 😁 share their high surrogate, so the naive common prefix ends
+    // between the two halves of the middle emoji — and wrapRanges would then
+    // open its <span> mid-character, splitting the pair across the tag into
+    // two lone surrogates the DOM renders as U+FFFD garbage. The range must
+    // cover the whole code point instead.
+    const a = 'const emoji = "😀😀😀";';
+    const b = 'const emoji = "😀😁😀";';
+    const { del, add } = changedRanges(a, b);
+    expect(del).toEqual([[17, 19]]);
+    expect(add).toEqual([[17, 19]]);
+    expect(a.slice(17, 19)).toBe('😀');
+    expect(b.slice(17, 19)).toBe('😁');
+  });
 });
 
 describe('applyWordDiff', () => {

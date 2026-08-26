@@ -26,13 +26,24 @@ function wordChars(s: string): number {
 // as similarity was enough to emphasise, say, `!id) {` against `hoverFrame)
 // return;` purely because both start `  if (`. Whitespace and punctuation are
 // evidence of nothing; only shared identifiers/keywords are.
+// UTF-16 surrogate halves. A range boundary that lands between a pair's two
+// units would make wrapRanges open/close its <span> mid-character, leaving a
+// lone surrogate on each side of the tag — which the DOM renders as U+FFFD
+// garbage. When the common prefix/suffix ends inside a pair, snap it back one
+// unit so the whole code point lands in the changed range. Checking `a` covers
+// both strings: the units at issue are part of the shared prefix/suffix.
+const isHighSurrogate = (c: number): boolean => c >= 0xd800 && c <= 0xdbff;
+const isLowSurrogate = (c: number): boolean => c >= 0xdc00 && c <= 0xdfff;
+
 export function changedRanges(a: string, b: string): { del: [number, number][]; add: [number, number][] } {
   if (a === b) return { del: [], add: [] };
   const maxP = Math.min(a.length, b.length);
   let p = 0;
   while (p < maxP && a[p] === b[p]) p++;
+  if (p > 0 && isHighSurrogate(a.charCodeAt(p - 1))) p--; // prefix would end mid-pair
   let s = 0;
   while (s < maxP - p && a[a.length - 1 - s] === b[b.length - 1 - s]) s++;
+  if (s > 0 && isLowSurrogate(a.charCodeAt(a.length - s))) s--; // suffix would start mid-pair
   const shared = wordChars(a.slice(0, p)) + wordChars(a.slice(a.length - s));
   const longer = Math.max(wordChars(a), wordChars(b));
   if (shared / (longer || 1) < 0.2) return { del: [], add: [] }; // too dissimilar

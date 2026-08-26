@@ -597,8 +597,10 @@ function latexApi(): StubApi {
 // (.diff-word-add/-del) lands on a different kind of token each time: a
 // comment (the least contrasty thing the syntax palette has, and the case the
 // request was reported against), a string, a keyword, a number and plain
-// punctuation. scripts/screenshot-word-diff.sh captures this one under every
-// theme and mode.
+// punctuation. One pair differs in an emoji sharing its first UTF-16 unit with
+// its replacement, which used to put the emphasis boundary inside the
+// surrogate pair and render both halves as U+FFFD. scripts/
+// screenshot-word-diff.sh captures this one under every theme and mode.
 // ---------------------------------------------------------------------------
 
 const WORD_DIFF_FILES: DiffFile[] = [
@@ -607,9 +609,9 @@ const WORD_DIFF_FILES: DiffFile[] = [
     hunks: [
       {
         oldStart: 5,
-        oldCount: 9,
+        oldCount: 10,
         newStart: 5,
-        newCount: 9,
+        newCount: 10,
         header: 'class BudgetedDispatcher',
         lines: [
           { type: 'context', oldNo: 5, newNo: 5, text: '// Two dispatchers are exposed: ReadFile (single-file fetch via the' },
@@ -622,9 +624,11 @@ const WORD_DIFF_FILES: DiffFile[] = [
           { type: 'add', oldNo: null, newNo: 9, text: '  constructor({ maxIterations = 32, maxBytes = 4_000_000 }) {' },
           { type: 'del', oldNo: 10, newNo: null, text: '    if (!maxIterations) throw new Error("no budget");' },
           { type: 'add', oldNo: null, newNo: 10, text: '    if (maxIterations < 1) throw new RangeError("budget must be positive");' },
-          { type: 'context', oldNo: 11, newNo: 11, text: '    this.left = maxIterations;' },
-          { type: 'context', oldNo: 12, newNo: 12, text: '  }' },
-          { type: 'context', oldNo: 13, newNo: 13, text: '}' },
+          { type: 'del', oldNo: 11, newNo: null, text: "    log('budget exhausted 😞 retrying');" },
+          { type: 'add', oldNo: null, newNo: 11, text: "    log('budget exhausted 😤 retrying');" },
+          { type: 'context', oldNo: 12, newNo: 12, text: '    this.left = maxIterations;' },
+          { type: 'context', oldNo: 13, newNo: 13, text: '  }' },
+          { type: 'context', oldNo: 14, newNo: 14, text: '}' },
         ],
       },
     ],
