@@ -145,11 +145,35 @@ harness_start() {
 # for a capture whose subject is flat panels rather than gradients — the default
 # error diffusion speckles a large flat dark background, which reads as noise
 # over a compose box or a sheet where there is no gradient for it to smooth.
+#
+# The palette is built in a pass of its own rather than in the one-filter-graph
+# form (`split[s0][s1];[s0]palettegen[p];[s1][p]paletteuse`) this used to use.
+# That form has to hold the whole stream in the split's second branch while
+# palettegen reads the first to its end, and past a few hundred frames of a
+# 900px window ffmpeg quietly drops most of what it is holding: a 16.4-second,
+# 164-frame walk came out as 21 frames of its last two seconds, with every state
+# before that gone. Nothing said so — the encode reported the full 16.31s. Two
+# passes over the frames on disk cost a second and keep all of them.
+#
+# The palette reaches the second pass through `movie=`, not a second `-i`: as an
+# input it inherits the frame rate meant for the PNG sequence and ffmpeg 5.1
+# fails the whole graph with "Internal bug, should not have happened". `movie=`
+# needs `format=rgb24` after it, though — left to negotiate its own pixel format
+# the 256-colour palette image arrives converted, and paletteuse then maps the
+# frames onto a mangled palette: the states whose colours the palette holds least
+# of (a form of pale input fields, at the end of a walk spent on dark panels)
+# come out speckled with stray pixels, while the rest of the gif looks right.
 harness_gif() {
   local framedir="$1" out="$2" fps="${3:-24}" width="${4:-900}" dither="${5:-}"
   command -v ffmpeg >/dev/null || { echo "ffmpeg required for .gif output" >&2; exit 1; }
-  ffmpeg -y -framerate "$fps" -i "$framedir/%05d.png" \
-    -vf "scale=$width:-1:flags=lanczos,split[s0][s1];[s0]palettegen[p];[s1][p]paletteuse${dither:+=dither=$dither}" \
-    -loop 0 "$out" \
+  local scale="scale=$width:-1:flags=lanczos"
+  # Beside the frames (the `%05d.png` pattern can't match it) so the framedir's
+  # own cleanup takes it away with them.
+  local palette="$framedir/palette.png"
+  ffmpeg -y -framerate "$fps" -i "$framedir/%05d.png" -vf "$scale,palettegen" "$palette" \
     >"/tmp/${HARNESS_NAME}-ffmpeg.log" 2>&1
+  ffmpeg -y -framerate "$fps" -i "$framedir/%05d.png" \
+    -filter_complex "[0:v]$scale[x];movie=$palette,format=rgb24[p];[x][p]paletteuse${dither:+=dither=$dither}" \
+    -loop 0 "$out" \
+    >>"/tmp/${HARNESS_NAME}-ffmpeg.log" 2>&1
 }
