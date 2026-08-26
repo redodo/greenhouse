@@ -155,11 +155,29 @@ export function listBranches(repoDir: string) {
 }
 
 // --- structured diff --------------------------------------------------------
+// Config and flags pinned on every `git diff`/`git show` whose output parseDiff
+// reads. The diff porcelain's output is shaped by the host machine's own git
+// config — the same ~/.gitconfig the human uses interactively — and several
+// of its settings change the text in ways that silently corrupt the parse:
+//   - core.quotePath (default TRUE) octal-escapes any non-ASCII path into
+//     `"a/s\303\274\303\237.txt"`, which nothing downstream can read a blob by;
+//   - diff.suppressBlankEmpty drops the ' ' marker off blank context lines, so
+//     the parser skips them and misnumbers every line after;
+//   - diff.external (and $GIT_EXTERNAL_DIFF) replaces the whole patch with an
+//     arbitrary tool's output;
+//   - a textconv driver rewrites a file's hunks into text that matches no blob
+//     the rest of the review reads (expand-context, whole-file highlight and
+//     comment anchors all read the real blob by line number);
+//   - diff.noprefix/diff.mnemonicPrefix change the `a/`/`b/` path prefixes,
+//     pinned back by --src-prefix/--dst-prefix.
+const PARSED_DIFF_CONFIG = ['-c', 'core.quotePath=false', '-c', 'diff.suppressBlankEmpty=false'];
+const PARSED_DIFF_FLAGS = ['--no-color', '--no-ext-diff', '--no-textconv', '--src-prefix=a/', '--dst-prefix=b/'];
+
 // Parse `git diff --no-color -U3 base...head` into files -> hunks -> lines,
 // carrying old/new line numbers so the UI can render a two-column diff and
 // anchor comments to (side, line).
 export function structuredDiff(repoDir: string, base: string, head: string) {
-  const raw = gitOrThrowRaw(repoDir, ['diff', '--no-color', '-U3', `${base}...${head}`]);
+  const raw = gitOrThrowRaw(repoDir, [...PARSED_DIFF_CONFIG, 'diff', ...PARSED_DIFF_FLAGS, '-U3', `${base}...${head}`]);
   return parseDiff(raw);
 }
 
@@ -192,6 +210,47 @@ export type DiffFile = {
   hunks: DiffHunk[];
 };
 
+// Undo git's C-style path quoting (`"pfad\ta"` for a path with a control
+// character, quote or backslash in it): the surrounding double quotes, the
+// single-character escapes, and runs of `\ooo` octal escapes, which carry raw
+// bytes and must be UTF-8-decoded together (one non-ASCII character is several
+// consecutive escapes). Paths that aren't quoted pass through untouched.
+// PARSED_DIFF_CONFIG pins core.quotePath=false, so this only triggers for the
+// characters git quotes unconditionally.
+const PATH_ESCAPES: Record<string, string> = {
+  a: '\x07', b: '\b', f: '\f', n: '\n', r: '\r', t: '\t', v: '\v', '"': '"', '\\': '\\',
+};
+function unquoteGitPath(p: string): string {
+  if (p.length < 2 || !p.startsWith('"') || !p.endsWith('"')) return p;
+  const s = p.slice(1, -1);
+  let out = '';
+  let i = 0;
+  while (i < s.length) {
+    if (s[i] !== '\\') {
+      out += s[i++];
+      continue;
+    }
+    const oct = /^(?:\\[0-7]{3})+/.exec(s.slice(i));
+    if (oct) {
+      const bytes = oct[0].match(/[0-7]{3}/g)!.map((o) => parseInt(o, 8));
+      out += Buffer.from(bytes).toString('utf8');
+      i += oct[0].length;
+      continue;
+    }
+    out += PATH_ESCAPES[s[i + 1]] ?? s[i + 1] ?? '';
+    i += 2;
+  }
+  return out;
+}
+
+// A `--- `/`+++ ` header's path part: null for /dev/null, otherwise unquoted,
+// with the terminating tab git appends after any path containing a space
+// (patch(1)'s convention for finding the filename's end) stripped off.
+function headerPath(p: string): string | null {
+  if (p === '/dev/null') return null;
+  return unquoteGitPath(p.endsWith('\t') ? p.slice(0, -1) : p);
+}
+
 export function parseDiff(raw: string): { files: DiffFile[] } {
   const files: DiffFile[] = [];
   let file: DiffFile | null = null;
@@ -208,6 +267,16 @@ export function parseDiff(raw: string): { files: DiffFile[] } {
       if (m) {
         file.oldPath = m[1];
         file.path = m[2];
+      } else {
+        // Quoted form: `diff --git "a/x" "b/y"`, used when a path contains a
+        // quote, backslash or control character. The one-side-quoted mixed
+        // form only occurs for renames, whose `rename from`/`rename to` lines
+        // below carry the paths anyway.
+        const q = line.match(/^diff --git ("a\/(?:[^"\\]|\\.)*") ("b\/(?:[^"\\]|\\.)*")$/);
+        if (q) {
+          file.oldPath = unquoteGitPath(q[1]).replace(/^a\//, '');
+          file.path = unquoteGitPath(q[2]).replace(/^b\//, '');
+        }
       }
       continue;
     }
@@ -226,19 +295,19 @@ export function parseDiff(raw: string): { files: DiffFile[] } {
         file.status = 'deleted';
         continue;
       } else if (line.startsWith('rename from ')) {
-        file.oldPath = line.slice('rename from '.length);
+        file.oldPath = unquoteGitPath(line.slice('rename from '.length));
         continue;
       } else if (line.startsWith('rename to ')) {
-        file.path = line.slice('rename to '.length);
+        file.path = unquoteGitPath(line.slice('rename to '.length));
         file.status = 'renamed';
         continue;
       } else if (line.startsWith('--- ')) {
-        const p = line.slice(4);
-        if (p !== '/dev/null') file.oldPath = p.replace(/^a\//, '');
+        const p = headerPath(line.slice(4));
+        if (p !== null) file.oldPath = p.replace(/^a\//, '');
         continue;
       } else if (line.startsWith('+++ ')) {
-        const p = line.slice(4);
-        if (p !== '/dev/null') file.path = p.replace(/^b\//, '');
+        const p = headerPath(line.slice(4));
+        if (p !== null) file.path = p.replace(/^b\//, '');
         continue;
       }
     }
@@ -370,8 +439,8 @@ export function commitChangelog(
 export function commitDiff(repoDir: string, sha: string) {
   const hasParent = git(repoDir, ['rev-parse', '--verify', `${sha}^`]).code === 0;
   const raw = hasParent
-    ? gitOrThrowRaw(repoDir, ['diff', '--no-color', '-U3', `${sha}^`, sha])
-    : gitOrThrowRaw(repoDir, ['show', '--no-color', '-U3', '--format=', sha]);
+    ? gitOrThrowRaw(repoDir, [...PARSED_DIFF_CONFIG, 'diff', ...PARSED_DIFF_FLAGS, '-U3', `${sha}^`, sha])
+    : gitOrThrowRaw(repoDir, [...PARSED_DIFF_CONFIG, 'show', ...PARSED_DIFF_FLAGS, '-U3', '--format=', sha]);
   return parseDiff(raw);
 }
 
@@ -1295,9 +1364,9 @@ export function migrateFile(repoDir: string, fileA: string, commitA: string, com
   // Deliberately NO pathspec: git applies one *before* rename detection, so
   // limiting the diff to the old path turns every rename into a bare deletion
   // (`D <old>`) and loses the target. --diff-filter=RD keeps the scan small.
-  const names = git(repoDir, ['diff', '--name-status', '-M', '--diff-filter=RD', `${commitA}..${commitB}`]);
+  const names = git(repoDir, [...PARSED_DIFF_CONFIG, 'diff', '--name-status', '-M', '--diff-filter=RD', `${commitA}..${commitB}`]);
   for (const l of names.out.split('\n')) {
-    const parts = l.split('\t');
+    const parts = l.split('\t').map(unquoteGitPath);
     if (parts[0] === 'D' && parts[1] === fileA) return 'GONE';
     // R<score>\t<old>\t<new> — the pathspec matches either side, so a rename
     // *into* fileA (parts[2]) must not be mistaken for one away from it.
@@ -1309,12 +1378,12 @@ export function migrateFile(repoDir: string, fileA: string, commitA: string, com
 export function migrateLine(repoDir: string, fileA: string, commitA: string, commitB: string, line: number) {
   if (commitA === commitB) return line;
   // follow renames A..B
-  const names = git(repoDir, ['diff', '--name-status', '-M', `${commitA}..${commitB}`, '--', fileA]);
+  const names = git(repoDir, [...PARSED_DIFF_CONFIG, 'diff', '--name-status', '-M', `${commitA}..${commitB}`, '--', fileA]);
   // if the file was deleted between A and B, it's gone
-  const del = names.out.split('\n').find((l) => l.startsWith('D\t') && l.endsWith(fileA));
+  const del = names.out.split('\n').find((l) => l.startsWith('D\t') && unquoteGitPath(l.slice(2)) === fileA);
   if (del) return 'GONE';
 
-  const r = git(repoDir, ['diff', '--no-color', '-U0', `${commitA}..${commitB}`, '--', fileA]);
+  const r = git(repoDir, [...PARSED_DIFF_CONFIG, 'diff', ...PARSED_DIFF_FLAGS, '-U0', `${commitA}..${commitB}`, '--', fileA]);
   if (r.code !== 0) return 'GONE';
   const parsed = parseDiff(r.out);
   const f = parsed.files[0];
