@@ -2027,7 +2027,15 @@ const FileDiff = React.memo(function FileDiff({
   // expansions are meant to survive a comment, not a reload.
   const gaps = useMemo(() => computeGaps(file), [file]);
   const [gapState, setGapState] = useState<Record<string, GapExpansion>>({});
-  useEffect(() => setGapState({}), [contentKey, diffRef]);
+  // The epoch stamps each expansion fetch with the diff it was issued against:
+  // a reset (new diff content, or the ALL↔commit ref switch) bumps it, so a
+  // fetch that resolves late can't write the previous diff's lines — captured
+  // in its closed-over `cur` — into a same-id gap of the new one.
+  const gapEpoch = useRef(0);
+  useEffect(() => {
+    gapEpoch.current++;
+    setGapState({});
+  }, [contentKey, diffRef]);
 
   const expandGap = (gap: Gap, direction: 'head' | 'tail') => {
     const cur: GapExpansion = gapState[gap.id] ?? { start: gap.rangeStart, end: gap.rangeEnd, headLines: [], tailLines: [] };
@@ -2036,8 +2044,10 @@ const FileDiff = React.memo(function FileDiff({
     if (remaining === 0) return;
     const count = remaining != null ? Math.min(EXPAND_CHUNK, remaining) : EXPAND_CHUNK;
     const fromLine = direction === 'head' ? cur.start : cur.end! - count + 1;
+    const epoch = gapEpoch.current;
     setGapState((prev) => ({ ...prev, [gap.id]: { ...cur, loading: direction } }));
     window.api.getDiffContext(source, diffRef, file.path, fromLine, count).then(({ lines: texts }) => {
+      if (epoch !== gapEpoch.current) return;
       const revealed = toContextLines(texts, fromLine, gap.offset);
       setGapState((prev) => {
         const c = prev[gap.id] ?? cur;
@@ -2058,6 +2068,13 @@ const FileDiff = React.memo(function FileDiff({
           [gap.id]: { ...c, end: c.end! - texts.length, tailLines: [...revealed, ...c.tailLines], loading: undefined },
         };
       });
+    }).catch(() => {
+      // A failed read (server restart, source torn down mid-view) must not
+      // leave the gap stuck in `loading`, which disables its arrows for good.
+      if (epoch !== gapEpoch.current) return;
+      setGapState((prev) =>
+        prev[gap.id]?.loading ? { ...prev, [gap.id]: { ...prev[gap.id], loading: undefined } } : prev,
+      );
     });
   };
 
