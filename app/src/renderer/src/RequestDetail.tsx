@@ -941,6 +941,15 @@ export default function RequestDetail({
     setCommitView(sha);
     setTab('files');
   };
+  // Every other way of landing on a tab. Files changed means the whole diff, so
+  // arriving there by any route other than picking a commit resets the scope:
+  // once the human has navigated away and come back, a commit they opened
+  // earlier would silently keep the diff narrowed to it. `openCommit` above is
+  // the one path that deliberately narrows it.
+  const showTab = (id: ReviewTab): void => {
+    if (id === 'files') setCommitView('ALL');
+    setTab(id);
+  };
   const { items: activity, ready: activityReady } = useActivity(task.id);
   // Empty unless this turn is waiting on a container image build, in which case
   // it's that build's output so far (shown under the live row below).
@@ -1169,7 +1178,7 @@ export default function RequestDetail({
       const dir = e.key === 'l' || e.key === 'ArrowRight' ? 1 : -1;
       const next = idx + dir;
       if (next < 0 || next >= enabled.length) return;
-      setTab(enabled[next]);
+      showTab(enabled[next]);
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
@@ -1534,7 +1543,7 @@ export default function RequestDetail({
           <button
             key={id}
             className={`req-tab ${tab === id ? 'active' : ''}`}
-            onClick={() => setTab(id)}
+            onClick={() => showTab(id)}
             disabled={disabled}
             title={disabled ? 'No diff yet' : undefined}
           >
@@ -1639,7 +1648,7 @@ export default function RequestDetail({
                           suggestions={suggestionsFor(entry.msg, suggestions)}
                           taskId={task.id}
                           readOnly={task.lifecycle === 'ADOPTED' || task.lifecycle === 'MERGED'}
-                          onOpenFiles={() => setTab('files')}
+                          onOpenFiles={() => showTab('files')}
                           entering={freshEntries.has(entry.msg.id)}
                         />
                       )

@@ -69,6 +69,13 @@ export default function PrDetail({
     setCommitView(sha);
     setTab('files');
   };
+  // Clicking a tab, as opposed to clicking a commit: Files changed means the
+  // whole diff, so it resets the scope a commit opened from the Commits tab set
+  // (same rule as the request view's).
+  const showTab = (id: ReviewTab): void => {
+    if (id === 'files') setCommitView('ALL');
+    setTab(id);
+  };
 
   return (
     // The request view's own frame classes, deliberately: the point of this page is
@@ -123,7 +130,7 @@ export default function PrDetail({
               <button
                 key={id}
                 className={`req-tab ${tab === id ? 'active' : ''}`}
-                onClick={() => setTab(id)}
+                onClick={() => showTab(id)}
               >
                 {label}
                 {count != null && count !== 0 && <span className="tab-count">{count}</span>}

@@ -1,0 +1,34 @@
+<!doctype html>
+<!--
+  Harness for the Files changed tab's scope (RequestDetail.tsx + ReviewView.tsx) —
+  the REAL request pane against the real production stylesheet
+  (src/renderer/src/styles.css), so the walk from a commit's diff back to the
+  whole branch's diff can be recorded without an orchestrator. Driven by
+  scripts/screenshot-files-tab-scope.sh, which also builds
+  ./harness-files-tab-scope.bundle.js on the fly (gitignored, not checked in).
+-->
+<html data-theme="blue" data-mode="dark">
+  <head>
+    <meta charset="utf-8" />
+    <link rel="stylesheet" href="../src/renderer/src/styles.css" />
+    <style>
+      html,
+      body {
+        margin: 0;
+        height: 100%;
+        background: var(--bg);
+        font-family:
+          'IBM Plex Sans', system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      }
+      #root,
+      #root .layout,
+      #root .workspace {
+        height: 100%;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script src="./harness-files-tab-scope.bundle.js"></script>
+  </body>
+</html>
