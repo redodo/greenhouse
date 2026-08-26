@@ -175,3 +175,8 @@ Settings → Privacy & Security → **Open Anyway**, once per machine. Signing
 with a real Developer ID certificate and notarizing — both possible from
 Linux with the same rcodesign — would remove that step, when there's a
 certificate to do it with.
+
+Nothing in this loop launches the macOS artifact, since the build host is
+Linux. [`design/mac-build-validation.md`](./design/mac-build-validation.md) is
+the measurement of what can be checked about a mac bundle without a Mac, and
+why running one under Darling is not among the options.
