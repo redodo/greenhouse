@@ -1,8 +1,8 @@
-// Claude subscription usage limits (5h session / weekly): the endpoint, the
-// OAuth refresh a 'login' account needs to keep talking to it, and the
-// account-picking logic the orchestrator polls on a timer. One file because
-// it's one story — the refresh machinery exists purely so this fetch has a
-// live `user:profile` token to send.
+// Claude subscription usage limits (5h session / weekly / per-model weekly):
+// the endpoint, the OAuth refresh a 'login' account needs to keep talking to
+// it, and the account-picking logic the orchestrator polls on a timer. One
+// file because it's one story — the refresh machinery exists purely so this
+// fetch has a live `user:profile` token to send.
 //
 // The usage endpoint is the same one Claude Code's own CLI and claude.ai's
 // "Usage limits" settings page read from — there is no public, documented API
@@ -32,10 +32,16 @@ export const SCOPE_ERROR =
 
 // One usage window as the endpoint reports it, and as the app renders it.
 export type UsageBucket = { utilization: number; resetsAt: number | null };
+// The weekly window that covers one model rather than everything: the same
+// third bar claude.ai's own "Usage limits" page draws under "All models". It
+// carries its own label because the model it is scoped to is the endpoint's to
+// name, not ours (see scopedWeek below).
+export type ScopedUsageBucket = UsageBucket & { label: string };
 export type Usage = {
   fetchedAt: number | null;
   session: UsageBucket | null;
   week: UsageBucket | null;
+  weekScoped: ScopedUsageBucket | null;
   error?: string | null;
 };
 
@@ -46,12 +52,43 @@ function bucket(raw: unknown): UsageBucket | null {
   return { utilization: b.utilization, resetsAt: Number.isFinite(resetsAt) ? resetsAt : null };
 }
 
+// The per-model weekly limit, read out of the response's `limits` array: the
+// entry of kind 'weekly_scoped' whose `scope` names a model. Today that model
+// is Fable, and the label is taken from the response rather than hardcoded, so
+// a plan scoped to some other model renders that model's name instead of
+// lying about which usage the bar is showing — the same reason nothing else
+// here fabricates a number it didn't get back.
+//
+// The older top-level `seven_day_opus`/`seven_day_sonnet` keys look like they
+// should carry this and do not: on a live probe of two subscriptions they both
+// came back `null` while the scoped entry in `limits` held the number
+// claude.ai was drawing at that moment. Read defensively like every other
+// field here — an array we don't recognize just leaves the bucket null.
+type ScopedLimit = {
+  kind?: unknown;
+  percent?: unknown;
+  resets_at?: string;
+  scope?: { model?: { display_name?: unknown } | null } | null;
+};
 
-export function normalizeUsage(body: { five_hour?: unknown; seven_day?: unknown }): Usage {
+function scopedWeek(raw: unknown): ScopedUsageBucket | null {
+  if (!Array.isArray(raw)) return null;
+  for (const entry of raw as ScopedLimit[]) {
+    if (!entry || entry.kind !== 'weekly_scoped' || typeof entry.percent !== 'number') continue;
+    const label = entry.scope?.model?.display_name;
+    if (typeof label !== 'string' || !label) continue;
+    const resetsAt = entry.resets_at ? Date.parse(entry.resets_at) : NaN;
+    return { label, utilization: entry.percent, resetsAt: Number.isFinite(resetsAt) ? resetsAt : null };
+  }
+  return null;
+}
+
+export function normalizeUsage(body: { five_hour?: unknown; seven_day?: unknown; limits?: unknown }): Usage {
   return {
     fetchedAt: Date.now(),
     session: bucket(body.five_hour),
     week: bucket(body.seven_day),
+    weekScoped: scopedWeek(body.limits),
   };
 }
 
@@ -68,7 +105,7 @@ export async function fetchUsage(token: string, fetchImpl: typeof fetch = fetch)
     const body = await res.text().catch(() => '');
     throw new Error(`usage fetch failed: HTTP ${res.status}${body ? ` — ${body.slice(0, 200)}` : ''}`);
   }
-  return normalizeUsage((await res.json()) as { five_hour?: unknown; seven_day?: unknown });
+  return normalizeUsage((await res.json()) as { five_hour?: unknown; seven_day?: unknown; limits?: unknown });
 }
 
 // ---- refresh machinery for 'login' accounts ------------------------------
@@ -202,7 +239,7 @@ export async function usageForAccount(
   previous: Usage | null = null,
   { onRefreshed }: { onRefreshed?: (a: Account) => void } = {},
 ): Promise<Usage> {
-  const failed = (error: string): Usage => ({ fetchedAt: null, session: null, week: null, ...previous, error });
+  const failed = (error: string): Usage => ({ fetchedAt: null, session: null, week: null, weekScoped: null, ...previous, error });
   if (!account) return failed('no Claude account configured');
   try {
     const token = await accessTokenFor(account, { onRefreshed });

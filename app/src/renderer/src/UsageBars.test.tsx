@@ -14,7 +14,16 @@ const SCOPE_ERROR = 'Usage limits require a full account login (not available wi
 // Orchestrator#refreshUsage) — `account()` fills in the parts a test doesn't
 // care about.
 function account(over: Partial<AccountUsage> = {}): AccountUsage {
-  return { accountId: 'a1', label: 'Work', fetchedAt: 1, session: null, week: null, error: null, ...over };
+  return {
+    accountId: 'a1',
+    label: 'Work',
+    fetchedAt: 1,
+    session: null,
+    week: null,
+    weekScoped: null,
+    error: null,
+    ...over,
+  };
 }
 
 function installApi(usage: AccountUsage[]) {
@@ -113,6 +122,53 @@ describe('UsageBars hold-u shortcut', () => {
       window.dispatchEvent(new Event('blur'));
     });
     expect(screen.queryByText('Your usage limits')).not.toBeInTheDocument();
+  });
+});
+
+// The third bar: the weekly limit scoped to one model (Fable), which the
+// endpoint reports per account and not every plan has — see claude-usage.ts's
+// scopedWeek().
+describe('UsageBars per-model weekly limit', () => {
+  const fable = { label: 'Fable', utilization: 12, resetsAt: null };
+
+  it('adds a bar named by the response, and calls the plain weekly one All models', async () => {
+    installApi([account({ week: { utilization: 44, resetsAt: null }, weekScoped: fable })]);
+    render(<UsageBars />);
+    await hoverWidget();
+
+    expect(await screen.findByText('Fable')).toBeInTheDocument();
+    expect(screen.getByText('All models')).toBeInTheDocument();
+    expect(screen.queryByText('Weekly')).not.toBeInTheDocument();
+    expect(screen.getByText('12%')).toBeInTheDocument();
+    expect(widget().querySelectorAll('.usage-mini-track')).toHaveLength(3);
+  });
+
+  it('leaves a plan without one exactly as it was', async () => {
+    installApi([account({ week: { utilization: 44, resetsAt: null } })]);
+    render(<UsageBars />);
+    await hoverWidget();
+
+    expect(await screen.findByText('Weekly')).toBeInTheDocument();
+    expect(screen.queryByText('All models')).not.toBeInTheDocument();
+    expect(widget().querySelectorAll('.usage-mini-track')).toHaveLength(2);
+  });
+
+  it('keeps the columns aligned when only one account has a scoped limit', async () => {
+    installApi([
+      account({ accountId: 'a1', label: 'Work', weekScoped: fable }),
+      account({ accountId: 'a2', label: 'Personal' }),
+    ]);
+    render(<UsageBars />);
+    await hoverWidget();
+
+    // Three rows in both columns; the account without the limit shows the row
+    // as 'no data' rather than dropping it and shifting its bars up a line.
+    await screen.findByText('Fable');
+    const columns = document.querySelectorAll('.usage-account');
+    expect(columns[0].querySelectorAll('.usage-row')).toHaveLength(3);
+    expect(columns[1].querySelectorAll('.usage-row')).toHaveLength(3);
+    expect(columns[1].textContent).toContain('Weekly (per model)');
+    expect(widget().querySelectorAll('.usage-mini-track')).toHaveLength(6);
   });
 });
 

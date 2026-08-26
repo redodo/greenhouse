@@ -5,8 +5,9 @@ import { isTypingTarget } from './typing-target';
 import { useHoverBridge } from './hover-bridge';
 import { agoText } from './time-ago';
 
-// Sidebar usage widget: two thin progress bars (5h session / weekly) in the
-// nav rail, with a detail popover on hover or while `u` is held — mirrors claude.ai's
+// Sidebar usage widget: two or three thin progress bars (5h session / weekly /
+// the weekly limit scoped to one model, when the plan has one) in the nav rail,
+// with a detail popover on hover or while `u` is held — mirrors claude.ai's
 // own "Usage limits" settings page. Data comes from the same undocumented
 // account-usage endpoint that page and the Claude Code CLI itself read from
 // (orchestrator/src/claude-usage.ts); a bucket is `null` whenever that data isn't
@@ -69,16 +70,25 @@ function UsageRow({ title, bucket }: { title: string; bucket: UsageBucket | null
 }
 
 // One account's slice of the popover: its label (only worth showing when
-// there's another column to tell it apart from), its two buckets, and its own
+// there's another column to tell it apart from), its buckets, and its own
 // error — a failed fetch or a setup-token's missing scope is per-account, not
 // per-install.
+//
+// `showScoped` is decided for the popover as a whole rather than per account,
+// so several accounts keep the same number of rows and their bars stay on the
+// same lines; the account without a scoped limit shows an empty row rather
+// than a shorter column. The plain weekly row is called "All models" only
+// while a scoped one sits under it, which is what makes the two read as a
+// whole and a part of it instead of as two unrelated weeks.
 function AccountColumn({
   usage,
   showLabel,
+  showScoped,
   onOpenLogin,
 }: {
   usage: AccountUsage;
   showLabel: boolean;
+  showScoped: boolean;
   onOpenLogin?: () => void;
 }): React.ReactElement {
   return (
@@ -87,7 +97,9 @@ function AccountColumn({
 
       <UsageRow title="Current session" bucket={usage.session} />
 
-      <UsageRow title="Weekly" bucket={usage.week} />
+      <UsageRow title={showScoped ? 'All models' : 'Weekly'} bucket={usage.week} />
+
+      {showScoped && <UsageRow title={usage.weekScoped?.label || 'Weekly (per model)'} bucket={usage.weekScoped} />}
 
       {usage.error && (
         <div className="usage-popover-error">
@@ -136,18 +148,33 @@ export default function UsageBars({ onOpenLogin }: { onOpenLogin?: () => void })
   // Every column the popover will draw, and never fewer than one: before the
   // first fetch answers there's nothing to say per account, but the frame (and
   // the rail's empty tracks) still has to be there.
-  const empty: AccountUsage = { accountId: null, label: '', fetchedAt: null, session: null, week: null, error: null };
+  const empty: AccountUsage = {
+    accountId: null,
+    label: '',
+    fetchedAt: null,
+    session: null,
+    week: null,
+    weekScoped: null,
+    error: null,
+  };
   const accounts: AccountUsage[] = usage && usage.length ? usage : [empty];
+  // A third bar only where there is a third limit to draw: a plan without a
+  // per-model weekly window keeps exactly the widget it always had.
+  const showScoped = accounts.some((a) => a.weekScoped);
   // The keydown listener below is registered once, so it would otherwise place
   // the popover using the first render's (empty) account list; a ref keeps the
   // width estimate current without re-registering.
   const countRef = useRef(1);
   countRef.current = accounts.length;
+  // Same reason: the popover is a row taller once there's a scoped bar in it,
+  // and the placement clamp has to know that at keydown time.
+  const scopedRef = useRef(false);
+  scopedRef.current = showScoped;
 
   const placePopover = () => {
     const r = ref.current?.getBoundingClientRect();
     if (!r) return false;
-    const estHeight = 220;
+    const estHeight = scopedRef.current ? 254 : 220;
     // Widths mirror .usage-popover / .usage-account in styles.css: a 252px
     // column each, 33px between them (16px gutter + the rule and its padding),
     // 30px of padding and border. A rail-anchored popover this wide can run off
@@ -219,7 +246,7 @@ export default function UsageBars({ onOpenLogin }: { onOpenLogin?: () => void })
       <span className="rail-icon usage-mini">
         {accounts.map((a, i) => (
           <span className="usage-mini-col" key={a.accountId ?? i}>
-            {[a.session, a.week].map((bucket, j) => (
+            {(showScoped ? [a.session, a.week, a.weekScoped] : [a.session, a.week]).map((bucket, j) => (
               <span className="usage-mini-track" key={j}>
                 <span
                   className="usage-mini-fill"
@@ -256,6 +283,7 @@ export default function UsageBars({ onOpenLogin }: { onOpenLogin?: () => void })
                   key={a.accountId ?? i}
                   usage={a}
                   showLabel={accounts.length > 1}
+                  showScoped={showScoped}
                   onOpenLogin={onOpenLogin}
                 />
               ))}

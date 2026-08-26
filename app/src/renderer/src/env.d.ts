@@ -14,15 +14,20 @@ export type TokenStatus = {
   savedAt?: number;
 };
 
-// One subscription usage-limit bucket (5h session / weekly) —
+// One subscription usage-limit bucket (5h session / weekly / per-model weekly) —
 // see orchestrator/src/claude-usage.ts. null when the underlying data isn't
 // available (no matching bucket in the response, or the endpoint hasn't
 // been fetched yet).
 export type UsageBucket = { utilization: number; resetsAt: number | null };
+// The weekly window scoped to a single model (today: Fable) rather than to
+// everything, carrying the model's name as the endpoint reports it — null on a
+// plan that has no such limit.
+export type ScopedUsageBucket = UsageBucket & { label: string };
 export type UsageStatus = {
   fetchedAt: number | null;
   session: UsageBucket | null;
   week: UsageBucket | null;
+  weekScoped: ScopedUsageBucket | null;
   error: string | null;
 };
 // One configured account's limits. The orchestrator answers with one of these

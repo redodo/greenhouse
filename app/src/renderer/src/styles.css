@@ -1808,8 +1808,9 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   height: 17px;
 }
 
-/* Usage limits widget (sidebar): two thin bars in the nav rail (5h session /
-   weekly) — see UsageBars.tsx. Sits as a .rail-item so it shares
+/* Usage limits widget (sidebar): two or three thin bars in the nav rail (5h
+   session / weekly / the weekly limit scoped to one model, on a plan that has
+   one) — see UsageBars.tsx. Sits as a .rail-item so it shares
    the hover treatment, but it's a plain div (no click action of its own; the
    detail opens on hover, or while `u` is held — which reuses .rail-item.active
    as the "details are showing" highlight, since there's no pointer over the

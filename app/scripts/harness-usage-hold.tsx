@@ -4,7 +4,8 @@
 // `window.api`, so the rail item, its highlight and the detail popover are the
 // shipped ones rather than a mock-up — only the usage numbers are fixtures.
 // Two accounts' worth of them, since the widget shows one column per configured
-// usage account; `window.__usage(n)` picks how many are live.
+// usage account; `window.__usage(n)` picks how many are live. Both carry a
+// per-model weekly limit, so the captures show the widget's third bar.
 import React from 'react';
 import { createRoot } from 'react-dom/client';
 import UsageBars from '../src/renderer/src/UsageBars';
@@ -20,6 +21,7 @@ const accounts: AccountUsage[] = [
     fetchedAt: now - 30_000,
     session: { utilization: 63, resetsAt: now + 2 * 60 * 60 * 1000 + 12 * 60 * 1000 },
     week: { utilization: 88, resetsAt: now + 3 * 24 * 60 * 60 * 1000 },
+    weekScoped: { label: 'Fable', utilization: 31, resetsAt: now + 3 * 24 * 60 * 60 * 1000 },
     error: null,
   },
   {
@@ -28,6 +30,7 @@ const accounts: AccountUsage[] = [
     fetchedAt: now - 30_000,
     session: { utilization: 21, resetsAt: now + 4 * 60 * 60 * 1000 + 40 * 60 * 1000 },
     week: { utilization: 49, resetsAt: now + 5 * 24 * 60 * 60 * 1000 },
+    weekScoped: { label: 'Fable', utilization: 12, resetsAt: now + 5 * 24 * 60 * 60 * 1000 },
     error: null,
   },
 ];
