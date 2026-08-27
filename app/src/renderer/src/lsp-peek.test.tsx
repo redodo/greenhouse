@@ -407,6 +407,36 @@ describe('peek sheet', () => {
     expect(screen.getByText('No other references found')).toBeTruthy();
   });
 
+  it('marks the referenced token on an indented hit line in the expanded snippet', async () => {
+    // The server's `character` counts the real line; the one-line preview
+    // sent beside it is whitespace-trimmed. The mark used to be scanned out of the
+    // preview at the untrimmed column, shifted by exactly the indentation, so
+    // on any indented hit line it either vanished or named the wrong span. It
+    // is now scanned out of the line as the snippet actually shows it.
+    const api = installApi();
+    const line3 = '    const nifty = frobnicate(2);'; // 'frobnicate' starts at column 18
+    const def = { path: 'src/foo.ts', line: 3, character: 18, preview: line3.trim() };
+    api.lspQuery.mockImplementation((_t: string, p: { kind: string }): Promise<LspResult> =>
+      Promise.resolve(
+        p.kind === 'definition'
+          ? { status: 'ok', kind: 'definition', locations: [def] }
+          : { status: 'ok', kind: 'references', locations: [] },
+      ),
+    );
+    api.readSourceFile.mockResolvedValue({
+      path: 'src/foo.ts',
+      fromLine: 1,
+      lines: ['line one', 'line two', line3, 'line four', 'line five'],
+      totalLines: 5,
+    });
+    render(<SheetStack
+        initial={{ kind: 'peek', target: target, source: { kind: 'task', taskId: 't1' } }}
+        onClose={() => {}}
+        renderMarkdown={renderSheetMarkdown}
+      />);
+    await waitFor(() => expect(document.querySelector('.lsp-tok')?.textContent).toBe('frobnicate'));
+  });
+
   it("passes on the server's own reason when a definition dead-ends on an import", async () => {
     // A tree with no dependencies installed (a clone whose agent never ran an
     // install) can't point at React's declaration. The engine used to answer with

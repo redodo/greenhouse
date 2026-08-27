@@ -54,8 +54,9 @@ const STACK_TS = `import { clampSheetWidth, SheetPanel } from './sheets';
 // One stack, holding entries of any kind: a peek, a deep dive, a whole file.
 export function SheetStack({ initial }: { initial: SheetEntry }) {
   const [stack, setStack] = useState<SheetEntry[]>(() => [initial]);
+  const width = clampSheetWidth(window.innerWidth / 3);
   const top = stack.length - 1;
-  return stack.map((entry, i) => renderEntry(entry, { depth: top - i }));
+  return stack.map((entry, i) => renderEntry(entry, { depth: top - i, width }));
 }
 `;
 
@@ -69,16 +70,20 @@ function lines(path: string): string[] {
 }
 
 // Where `clampSheetWidth` is defined and used across the two fixture files —
-// what the stubbed language server answers with.
-const DEF = { path: 'app/src/renderer/src/sheets.tsx', line: 8, character: 16 };
+// what the stubbed language server answers with. The declaration, the import
+// binding, and one indented call site, so the peek shows each kind of row.
+const DEF = { path: 'app/src/renderer/src/sheets.tsx', line: 5, character: 16 };
 const REFS = [
   DEF,
-  { path: 'app/src/renderer/src/sheets.tsx', line: 9, character: 14 },
   { path: 'app/src/renderer/src/sheet-stack.tsx', line: 1, character: 9 },
+  { path: 'app/src/renderer/src/sheet-stack.tsx', line: 6, character: 16 },
 ];
 
 function withPreview(l: { path: string; line: number; character: number }) {
-  return { ...l, preview: lines(l.path)[l.line - 1] ?? '' };
+  // Trimmed exactly the way the orchestrator cuts previews (lsp.ts's
+  // _addPreviews), so the harness matches production behavior: `character`
+  // counts the untrimmed line, the preview text does not include the indent.
+  return { ...l, preview: (lines(l.path)[l.line - 1] ?? '').trim().slice(0, 200) };
 }
 
 installStubApi({

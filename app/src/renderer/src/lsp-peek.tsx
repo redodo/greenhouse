@@ -905,7 +905,9 @@ export function CodeSnippet({
   endLine?: number;
   context?: number;
   lang: string | null;
-  mark?: { character: number; word: string } | null;
+  // Column of the token to tint on the hit line; the token itself is scanned
+  // out of the line as this window shows it (see the marks computation below).
+  mark?: { character: number } | null;
   // Pre-resolved marks (a multi-line selection's per-line spans), used as-is
   // instead of the single-token `mark` above.
   marks?: CodeMark[];
@@ -985,15 +987,22 @@ export function CodeSnippet({
   const canUp = win != null && win.fromLine > 1;
   const canDown = win != null && (total == null || lastLine < total);
 
-  // Mark the clicked token on the hit line (when the clone still has it there),
-  // via CodeView's shared `marks` rather than a bespoke line splitter. A
-  // deep-dive snippet passes its selection's spans in ready-made instead.
+  // Mark the token at the hit column, via CodeView's shared `marks` rather than
+  // a bespoke line splitter (a deep-dive snippet passes its selection's spans in
+  // ready-made instead). The token is scanned out of the line as this window
+  // actually shows it. It used to arrive pre-extracted from `loc.preview`, but
+  // that preview is whitespace-trimmed while `character` counts the untrimmed
+  // line, so on any indented hit line the word was read off the wrong columns
+  // and the mark was silently dropped. Only the real window is scanned: the
+  // `fallback` line is that same trimmed preview, where the column doesn't
+  // apply.
   const hitIdx = centerLine - view.fromLine;
   const hitText = hitIdx >= 0 && hitIdx < view.lines.length ? view.lines[hitIdx] : '';
+  const hitTok = win && mark && hitText ? identifierAt(hitText, mark.character, file) : null;
   const marks: CodeMark[] | undefined =
     extraMarks ??
-    (mark && hitText.slice(mark.character, mark.character + mark.word.length) === mark.word
-      ? [{ line: centerLine, ranges: [[mark.character, mark.character + mark.word.length]], className: 'lsp-tok' }]
+    (hitTok
+      ? [{ line: centerLine, ranges: [[hitTok.start, hitTok.start + hitTok.word.length]], className: 'lsp-tok' }]
       : undefined);
 
   // Every line is click-through: hover highlights the identifier under the
@@ -1046,12 +1055,6 @@ function LocationRow({
   const [expanded, setExpanded] = useState(defaultExpanded);
   const sheets = useCodeSheets(source);
   const lang = useMemo(() => langFor(loc.path), [loc.path]);
-  // The preview line carries the referenced token's column — recover the token
-  // itself so the expanded snippet marks it in place.
-  const mark = useMemo(() => {
-    const id = identifierAt(loc.preview, loc.character, loc.path);
-    return id ? { character: id.start, word: id.word } : null;
-  }, [loc.preview, loc.character, loc.path]);
   // A location is a *place in a file*, so its path opens that whole file on the
   // stack, at the line it points to — the way out of "I can only see ±2 lines
   // of this reference". The caret/preview still toggles the inline snippet, so
@@ -1091,7 +1094,7 @@ function LocationRow({
           file={loc.path}
           centerLine={loc.line}
           lang={lang}
-          mark={mark}
+          mark={{ character: loc.character }}
           fallback={loc.preview}
         />
       )}
