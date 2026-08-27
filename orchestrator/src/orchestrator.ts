@@ -1152,10 +1152,15 @@ export class Orchestrator extends EventEmitter {
     // New projects join the end of the nav rail — one past the current max
     // sort_order (COALESCE handles the very first project, where MAX is NULL).
     const { next } = this.db.prepare<{ next: number }>(`SELECT COALESCE(MAX(sort_order) + 1, 0) AS next FROM project`).get()!;
+    // memories_enabled is written here rather than left to the column's DEFAULT:
+    // an install whose database predates the default flip still has the column
+    // declared `DEFAULT 0` (SQLite has no ALTER COLUMN, and db.ts's migrate()
+    // skips a column that already exists), so only an explicit value gives every
+    // install the same answer for a new project.
     this.db
       .prepare(
-        `INSERT INTO project (id,name,host_gitdir,sort_order,last_used_branch,created_at,updated_at)
-         VALUES (?,?,?,?,?,?,?)`,
+        `INSERT INTO project (id,name,host_gitdir,sort_order,last_used_branch,memories_enabled,created_at,updated_at)
+         VALUES (?,?,?,?,?,1,?,?)`,
       )
       .run(id, n, dir, next, branch, t, t);
     const project = this.requireProject(id);

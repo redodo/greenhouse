@@ -399,11 +399,16 @@ const MIGRATIONS = [
   // which stands for a real task having been filed.
   ['task_suggestion', 'dismissed', 'INTEGER NOT NULL DEFAULT 0'],
   // Developer-local Claude Code auto-memory (design/configuration.md §5/§7
-  // Phase 1). Off by default — a new persistence capability nothing wrote to
-  // before, so it's opt-in rather than silently starting to accrete memories.
-  // When on, ensureContainer mounts this project's memory dir (persistent,
-  // outside any single task's workspace) into every new task's container.
-  ['project', 'memories_enabled', 'INTEGER NOT NULL DEFAULT 0'],
+  // Phase 1). When on, ensureContainer mounts this project's memory dir
+  // (persistent, outside any single task's workspace) into every new task's
+  // container. It shipped off by default, as a new persistence capability
+  // nothing wrote to before; design/memory-nudge.md then measured what an empty
+  // store costs — dozens of consecutive requests re-deriving the same capture
+  // mechanics — so it is on by default now, and turning it off stays one
+  // checkbox in Project settings. This DEFAULT only governs databases that
+  // acquire the column here, so createProject sets the value explicitly to
+  // reach installs whose column already exists with the old default.
+  ['project', 'memories_enabled', 'INTEGER NOT NULL DEFAULT 1'],
   // Let this project's agents look up its *other* requests (find_requests,
   // design/mcp-contract.md §4.7). On by default — it only exposes requests filed
   // against this same project to an agent already working on one of them, which

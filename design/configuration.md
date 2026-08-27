@@ -405,8 +405,9 @@ view / edit / delete** them so the user controls what the agent remembers (§5
 Memory). It's the highest-novelty capability and self-contained: no
 sandbox-trust surface, no in-repo files, and it doesn't depend on any of the
 routing/proxying work below. Team-visible memory (via review→Adopt) and
-global/cross-repo (never) stay out. Implementation: an opt-in
-`project.memories_enabled` toggle gates both a bind-mount of a per-project host
+global/cross-repo (never) stay out. Implementation: a
+`project.memories_enabled` toggle — on by default for new projects since
+2026-08-27, see [`memory-nudge.md`](./memory-nudge.md) — gates both a bind-mount of a per-project host
 dir (`Orchestrator#projectMemoryDir`) over Claude Code's own default
 auto-memory path when on, and `CLAUDE_CODE_DISABLE_AUTO_MEMORY` when off — so a
 disabled project's tasks never persist (or even write) memories; the toggle and

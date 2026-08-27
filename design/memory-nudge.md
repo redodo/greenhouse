@@ -1,7 +1,8 @@
 # The memory nudge: a persistent store agents treated as task-local
 
 Phase 1 of [`configuration.md`](./configuration.md) (§5 Memory, §7) shipped a
-per-project persistent memory store: opt-in (`project.memories_enabled`),
+per-project persistent memory store, opt-in at the time
+(`project.memories_enabled`, on by default for new projects since 2026-08-27):
 viewable and editable in Project settings, and bind-mounted into every task
 container at the exact path Claude Code's own auto-memory defaults to, so tasks
 read and write it with no configuration of their own. Its purpose was
@@ -100,7 +101,11 @@ The cost is about 185 words per work turn, only on projects that opted in.
   repository's memories reaching another out, and this change does not revisit
   that.
 - **No change to the Memories default.** The setting stays opt-in and off; this
-  paragraph makes turning it on mean more, not happen more.
+  paragraph makes turning it on mean more, not happen more. *(Superseded on
+  2026-08-27: `project.memories_enabled` now defaults to on for new projects.
+  The evidence above is what a project with the store switched off keeps
+  paying, and an existing project's setting is still whatever it was — only the
+  starting point changed.)*
 
 ## Limits
 

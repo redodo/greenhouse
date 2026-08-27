@@ -132,7 +132,8 @@ manages `context_dirs` — default extra context directories every new request
 in the project inherits (`createDraft` seeds the draft with them; the compose
 form can still drop any per-request) — plus the two capabilities that are the
 project's to grant rather than the request's: `memories_enabled` (Claude Code's
-persistent auto-memory, off by default — see [`configuration.md`](./configuration.md) §5) and
+persistent auto-memory, **on** by default — see [`configuration.md`](./configuration.md) §5
+and [`memory-nudge.md`](./memory-nudge.md) for what an empty store costs) and
 `request_query_enabled` (its agents may look up its *other* requests,
 **on** by default — see [`mcp-contract.md`](./mcp-contract.md) §4.7). The repository path is shown
 there but not editable — moving a project's repo isn't supported yet.
