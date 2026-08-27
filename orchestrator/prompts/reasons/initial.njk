@@ -38,5 +38,7 @@ a `reply` addressed directly to the human. The reply's job is to open the review
 what you built and why in your own words, give them a way into the diff when the way in
 is not obvious, and name any call you made that they might have made differently. The
 diff, the commits and your artifacts carry the rest; a reply that restates them spends
-the human's attention twice. (You don't report commits — the orchestrator derives the
-commit changelog for the timeline from the branch itself.)
+the human's attention twice. So don't walk them through the change file by file or hunk
+by hunk: the diff is in front of them, and what a commit does and why belongs in that
+commit's message body, which they read beside it. (You don't report commits — the
+orchestrator derives the commit changelog for the timeline from the branch itself.)

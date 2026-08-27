@@ -112,3 +112,28 @@ cannot see its reply, its comments or a linked doc as the human sees them; the
 widget's screenshot-your-bundle check is still the only place it sees its own
 output. Every display fact remaining in the tool note is a substitute for that
 loop, and retiring them means building it, which is its own request.
+
+## Follow-up: the reply is not a report
+
+The human running this install then reported the opposite failure of the one the
+verification paragraph fixed. Agents were verifying, and then narrating: a reply
+would recount the diff hunk by hunk and list every command it had run with what
+each one reported. Both are already available to the reader, the first in the
+diff itself and the second in the trust the human extends to the agent and to
+the project's CI, so the reply spent attention on what the reader had assumed
+anyway.
+
+Three edits, on 2026-08-27, redirect that. `subprompts/verification.njk` gained
+a second half: leave the checks that passed out of the reply, because silence
+about verification reads as "it was verified", and write down instead what could
+not be verified, why not, and what would settle it. `reasons/initial.njk`'s step
+3 says not to walk the human through the change file by file, since the diff is
+in front of them. Those two take text out of the reply, so
+`subprompts/commit-history.njk` names where the explanation goes instead: each
+commit's message gets a body giving the reason for the change and what the diff
+cannot show, which the human reads in the review beside that commit's own diff.
+The four work turns grew by 129 words each, and `initial` by 168.
+
+This inherits the earlier section's caveat about behaviour: the wording is argued
+from what the human observed in the replies, and nothing here measures the
+replies written after it.
