@@ -49,11 +49,11 @@ export type ProjectRow = {
   codebase_revision: string | null; // Codebase tab's selected revision (branch/commit); null/@worktree = working tree
   codebase_metric: string | null; // Codebase tab's selected tree statistic (app codebase-metrics.ts MetricId); null = code lines
   sort_order: number | null;
-  memories_enabled: number; // Let this project's agents look up its *other* requests (find_requests,
-  github_prs_enabled: number; // Same per-project "return me where I was" state the request list already keeps
-  last_selected_pr: number | null;
-  pr_list_scroll: number | null; // Which of the project's pages (app PROJECT_PAGES: requests/prs/codebase) its
-  last_selected_page: string | null;
+  memories_enabled: number; // developer-local Claude Code auto-memory, mounted into task containers when on
+  github_prs_enabled: number; // the GitHub PRs page: a real off switch besides the remote-URL check
+  last_selected_pr: number | null; // same per-project "return me where I was" state the request list keeps, for the PR list
+  pr_list_scroll: number | null;
+  last_selected_page: string | null; // which of the project's pages (app PROJECT_PAGES: requests/prs/codebase) is open
 };
 
 export type TaskRow = {
