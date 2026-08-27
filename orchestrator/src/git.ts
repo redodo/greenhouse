@@ -144,6 +144,58 @@ export function baseRemote(hostRepoDir: string, baseBranch: string) {
   return m ? m[1] : null;
 }
 
+// How long one `git fetch <remote>` may run before it is killed. The fetch
+// contacts a remote we do not control, and every caller below runs while the
+// human waits (creating a container, changing a base, pressing Refresh), so an
+// unreachable remote must cost a bounded pause rather than block indefinitely.
+// On timeout the remote-tracking refs keep the values they already had, which
+// is the state the caller would have read anyway.
+const REMOTE_FETCH_TIMEOUT_MS = 30_000;
+
+// Update the host repo's remote-tracking refs for the remotes that the given
+// refs name, and return which remotes those were.
+//
+// Every ref a request is pinned to (its base branch, and its optional fork
+// point `tip`) is resolved against the host repo, and a `refs/remotes/*` ref
+// only advances when somebody fetches. Without this, a human who last fetched
+// `origin` yesterday gets a request forked from yesterday's `origin/main`, a
+// mergeability verdict computed against that same commit, and a "rebase onto
+// the latest base" turn that rebases onto it too. So the paths that bind a
+// base or a tip to a task call this first.
+//
+// Local bases (`main`, any `refs/heads/*`) name no remote, so they fetch
+// nothing: the ref on disk is already the truth. See `baseRemote`.
+//
+// Best effort throughout. A failed fetch (offline, no credentials, remote
+// deleted) leaves the existing refs unchanged and reports nothing: the result
+// is exactly the behaviour that preceded this call, and failing a container
+// launch because a remote is unreachable would be worse than working from the
+// snapshot the host already has. The remote names are still returned, because
+// callers use them to name the remote in the UI rather than to assert that the
+// fetch succeeded. `GIT_TERMINAL_PROMPT=0` makes a credential prompt fail
+// instead of waiting on a terminal nobody is attached to.
+export function fetchRemotesFor(
+  hostRepoDir: string,
+  refs: readonly (string | null | undefined)[],
+): string[] {
+  const remotes = [
+    ...new Set(
+      refs
+        .filter((r): r is string => Boolean(r && r.trim()))
+        .map((r) => baseRemote(hostRepoDir, r.trim()))
+        .filter((r): r is string => Boolean(r)),
+    ),
+  ];
+  for (const remote of remotes) {
+    spawnSync('git', ['-C', hostRepoDir, 'fetch', '--quiet', remote], {
+      encoding: 'utf8',
+      timeout: REMOTE_FETCH_TIMEOUT_MS,
+      env: { ...process.env, GIT_TERMINAL_PROMPT: '0' },
+    });
+  }
+  return remotes;
+}
+
 // --- branches (new-request form autocomplete) -------------------------------
 // Local + remote-tracking branch names, deduped and sorted, excluding symbolic
 // refs like "origin/HEAD".

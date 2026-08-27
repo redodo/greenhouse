@@ -471,6 +471,17 @@ has no credentials and no egress to actually fetch/push there itself; kept
 current later via `Orchestrator#refreshUpstream` (`orchestrator/src/orchestrator.ts`),
 which re-syncs that same namespace without touching `host/*`.
 
+The snapshot is only as new as the host repo's own `refs/remotes/origin/*`,
+which advance when the human fetches and not otherwise, so a request based on
+`origin/main` would start from whatever they last pulled. `ensureContainer`
+therefore runs `git fetch <remote>` in the **host** repo immediately before
+creating the container, for whichever remotes the request's base branch and
+tip name (`fetchRemotesFor` in `orchestrator/src/git.ts`; a local base names
+none and fetches nothing). That is the one network call in this path, it runs
+host-side where the credentials are, and it is best effort with a 30-second
+timeout: if the remote is unreachable the existing refs keep their values and
+the container is created from them rather than failing to launch.
+
 That snapshot is also **load-bearing for the checkout below**, not just context:
 the new-request form offers remote-tracking names as base branches/tips
 (`listBranches` lists `refs/remotes` too), and a base like `origin/preview`

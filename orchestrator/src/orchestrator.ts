@@ -97,6 +97,7 @@ import {
   filterFilenames,
   searchAtRevision,
   baseRemote,
+  fetchRemotesFor,
 } from './git.ts';
 import { countTree } from './scc.ts';
 import { distillCtx, distillEvent, distillLog } from './activity.ts';
@@ -2010,6 +2011,11 @@ export class Orchestrator extends EventEmitter {
     if (next === task.base_branch) return this.getTask(taskId);
     const prev = task.base_branch;
     const t = now();
+    // Retargeting onto a remote-tracking branch must retarget onto what that
+    // branch is now, not onto the host repo's last fetched copy of it: the
+    // mergeability recompute below and any rebase turn that follows both read
+    // the host's ref.
+    fetchRemotesFor(this.hostRepoDir(task), [next]);
     this.updateTask(taskId, { base_branch: next, updated_at: t });
     // Remembered per project so the next request defaults to it, same as
     // createTask/startDraft.
@@ -3985,7 +3991,7 @@ export class Orchestrator extends EventEmitter {
   // all host-side against the on-disk clone.
   //
   // The upstream fetch only happens when the base actually *is* an upstream ref
-  // (`baseRemote` — e.g. `origin/main`). For a base that's a local branch there
+  // (`fetchRemotesFor` — e.g. `origin/main`). For a base that's a local branch there
   // is nothing to fetch: the host repo's own ref is the truth, and hitting the
   // network for it just makes Refresh slow (or fail outright on a repo with no
   // `origin`/no creds) for no change in the answer. Then all we need is
@@ -4003,9 +4009,8 @@ export class Orchestrator extends EventEmitter {
     const task = this.getTask(taskId);
     if (!task) throw new Error('no such task');
     const hostRepo = this.hostRepoDir(task);
-    const remote = baseRemote(hostRepo, task.base_branch);
+    const [remote = null] = fetchRemotesFor(hostRepo, [task.base_branch]);
     if (remote) {
-      git(hostRepo, ['fetch', remote]); // best effort; real network + user's creds
       git(this.cloneRepoDir(task), [
         'fetch', task.host_gitdir, `+refs/remotes/${remote}/*:refs/remotes/${remote}/*`,
       ]);
@@ -4020,6 +4025,12 @@ export class Orchestrator extends EventEmitter {
   rebaseWithAgent(taskId: string) {
     const task = this.getTask(taskId);
     if (!task) throw new Error('no such task');
+    // "Rebase onto the latest base" has to mean the latest. When the base is a
+    // remote-tracking ref, the host repo's copy of it is only as new as the
+    // human's last fetch, and the agent's own `git fetch host <base>` reads
+    // that copy through the read-only bind mount. Fetching here is what makes
+    // the commit the agent rebases onto equal the remote's current tip.
+    fetchRemotesFor(this.hostRepoDir(task), [task.base_branch]);
     this.addMessage(taskId, {
       author: 'human', kind: 'rebase',
       // A log of the action taken, not an instruction — the actual rebase
@@ -5656,6 +5667,19 @@ export class Orchestrator extends EventEmitter {
 
       this.updateTask(task.id, { phase: 'launching' });
       this.emitTask(task.id);
+      // First spawn only: entrypoint.sh is about to clone the host repo and
+      // fork the task branch off BASE_BRANCH (or TIP). It resolves both against
+      // the copy of the host repo's refs the clone takes, so a base like
+      // `origin/main` would start the request at whatever the human last
+      // fetched, which can be days behind what origin/main actually points at.
+      // Fetching those remotes into the host repo now is what the clone then
+      // copies. Recreating an existing container skips this: that clone exists
+      // on the mount already and its branch was forked when it was made, so the
+      // fetch would only add a network wait to a recovery path (the review's
+      // Refresh is what moves an already-forked task's base forward).
+      if (!fs.existsSync(path.join(this.cloneRepoDir(task), '.git'))) {
+        fetchRemotesFor(hostRepoDir, [task.base_branch, task.tip]);
+      }
       fs.mkdirSync(task.workspace_dir, { recursive: true });
       const envFile = path.join(task.workspace_dir, 'agent.env');
       fs.writeFileSync(envFile, `CLAUDE_CODE_OAUTH_TOKEN=${token}\n`, { mode: 0o600 });
