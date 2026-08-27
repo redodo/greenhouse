@@ -295,8 +295,28 @@ export type { LspSource, LspTarget, ReviewSource } from './sheets';
 const resolvableCache = new Map<string, boolean>();
 const resolvablePending = new Map<string, Promise<boolean>>();
 
+// The tree under a source can change while its key stays the same: a task's
+// key is `task:<id>`, and the agent addressing review comments lands new
+// commits under it. Every verdict cached above names a (line, character) in
+// the tree it was asked about, so ReviewView reports each load's head here; a
+// change increments the tree's epoch, which invalidates that tree's cached and
+// in-flight verdicts at once (a late answer is stored under the old epoch's
+// key and is never read again). `noServerExts` below is deliberately not
+// epoched: which extensions have a server comes from the base branch's
+// lsp.json, which a new head doesn't change.
+const treeEpochs = new Map<string, number>();
+const treeHeads = new Map<string, string>();
+
+export function noteTreeHead(treeKey: string, head: string | null | undefined): void {
+  if (!head) return;
+  const prev = treeHeads.get(treeKey);
+  treeHeads.set(treeKey, head);
+  if (prev != null && prev !== head) treeEpochs.set(treeKey, (treeEpochs.get(treeKey) ?? 0) + 1);
+}
+
 function resolveKey(source: LspSource, file: string, line: number, character: number): string {
-  return `${treeFor(source).key}|${file}|${line}|${character}`;
+  const tree = treeFor(source).key;
+  return `${tree}@${treeEpochs.get(tree) ?? 0}|${file}|${line}|${character}`;
 }
 
 // Per-(tree, extension) memo of `{status:'no-server'}`, the one answer that is

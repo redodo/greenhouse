@@ -7,7 +7,7 @@ import { buildFileHighlight, highlightDiffLines, type FileHighlight } from './di
 import { collectMatches, applyHighlights, clearHighlights, scrollRangeIntoView } from './code-find';
 import { applyWordDiff } from './word-diff';
 import { CodeCell } from './CodeView';
-import { codeGestures, useSelectionActions, warmResolvable, hideTokenHighlight } from './lsp-peek';
+import { codeGestures, useSelectionActions, warmResolvable, hideTokenHighlight, noteTreeHead } from './lsp-peek';
 import SheetStack from './sheet-stack';
 import { fileTargetFor, type LspSource, type ReviewSource, type SheetEntry } from './sheets';
 import { treeFor } from './source-tree';
@@ -912,6 +912,10 @@ export default function ReviewView({
   const load = useCallback(() => {
     window.api.getReview(source).then((r) => {
       lastTaskSig.current = reviewTaskSig(r.task);
+      // A head that moved since this tree was last seen (the agent landed more
+      // commits) invalidates the hover-resolvability verdicts cached against
+      // the old tree: they name positions in a checkout that no longer exists.
+      noteTreeHead(treeFor(source).key, r.headCommit);
       let additions = 0;
       let deletions = 0;
       for (const f of r.diff.files) {

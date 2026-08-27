@@ -8,6 +8,7 @@ import {
   identifierStarts,
   ensureResolvable,
   hideTokenHighlight,
+  noteTreeHead,
   warmResolvable,
   HOVER_RESOLVE_DEBOUNCE_MS,
   type LspTarget,
@@ -245,6 +246,7 @@ describe('ensureResolvable', () => {
     await expect(ensureResolvable(source, 'src/f.ts', 1, 0)).resolves.toBe(true);
     await expect(ensureResolvable(source, 'src/f.ts', 1, 4)).resolves.toBe(false);
   });
+
   it('does not cache a failed lookup as "not resolvable"; the next hover asks again', async () => {
     // An `error` is a lookup that failed (a dying server, a container start
     // that timed out), not a verdict on the token. Caching it as false withheld
@@ -266,6 +268,30 @@ describe('ensureResolvable', () => {
     // …and the recovered verdict IS cached, as usual.
     await ensureResolvable(src, 'src/t.ts', 1, 0);
     expect(api.lspQuery.mock.calls.length).toBe(afterFailure + 2);
+  });
+
+  it('a moved head invalidates the tree’s cached verdicts; a mere reopen keeps them', async () => {
+    // A task's tree key is `task:<id>` however far its head advances, but every
+    // cached verdict names a (line, character) in the tree it was asked about.
+    // ReviewView reports each load's head via noteTreeHead: same head → cache
+    // kept (closing and reopening the review stays instant), new head → the
+    // tree's verdicts are invalidated and re-asked against the new checkout.
+    const api = installApi();
+    const src = { kind: 'task' as const, taskId: 'head-1' };
+    api.lspQuery.mockResolvedValue({
+      status: 'ok',
+      kind: 'definition',
+      locations: [{ path: 'src/foo.ts', line: 3, character: 5, preview: '' }],
+    } as LspResult);
+    noteTreeHead('task:head-1', 'aaa111');
+    await expect(ensureResolvable(src, 'src/h.ts', 1, 0)).resolves.toBe(true);
+    const afterFirst = api.lspQuery.mock.calls.length;
+    noteTreeHead('task:head-1', 'aaa111'); // the review was closed and reopened
+    await ensureResolvable(src, 'src/h.ts', 1, 0);
+    expect(api.lspQuery.mock.calls.length).toBe(afterFirst);
+    noteTreeHead('task:head-1', 'bbb222'); // the agent landed more commits
+    await ensureResolvable(src, 'src/h.ts', 1, 0);
+    expect(api.lspQuery.mock.calls.length).toBe(afterFirst + 2);
   });
 });
 
