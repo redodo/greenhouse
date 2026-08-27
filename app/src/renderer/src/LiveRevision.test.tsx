@@ -180,3 +180,35 @@ it('starts the host-side countdowns when the human closes it', async () => {
   await userEvent.click(screen.getByRole('button', { name: 'Close' }));
   await waitFor(() => expect(api.closeLiveRevision).toHaveBeenCalledWith(SOURCE));
 });
+
+it('rechecks availability when the request reaches a new commit', async () => {
+  // A task source is `{kind:'task', taskId}` at every commit the request has, so
+  // the revision prop is the only thing that tells the check to run again. Before
+  // the submit there is no commit and the orchestrator says so; after it, the
+  // same source resolves to a revision that commits a Live Revision.
+  const api = installApi({
+    liveRevisionAvailability: vi
+      .fn()
+      .mockResolvedValueOnce({
+        key: 'task:t1',
+        available: false,
+        reason: 'this request has no commit yet',
+        phase: 'idle',
+      })
+      .mockResolvedValue({
+        key: 'task:t1',
+        available: true,
+        local: false,
+        revision: 'abc1234',
+        reason: null,
+        phase: 'idle',
+      }),
+  });
+  const { rerender } = render(<LiveRevisionButton source={SOURCE} label="Rename two" revision={null} />);
+  const btn = await screen.findByRole('button', { name: 'Live Revision' });
+  await waitFor(() => expect(btn).toBeDisabled());
+
+  rerender(<LiveRevisionButton source={SOURCE} label="Rename two" revision="abc1234" />);
+  await waitFor(() => expect(btn).not.toBeDisabled());
+  expect(api.liveRevisionAvailability.mock.calls.length).toBe(2);
+});

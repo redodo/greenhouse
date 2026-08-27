@@ -913,7 +913,9 @@ export default function RequestDetail({
   const reviewSource = useMemo(() => ({ kind: 'task' as const, taskId: task.id }), [task.id]);
   // Same triple, for the header's Live Revision button. Its own memo because that
   // union is a different one (it reaches the Codebase tab, which is no review) and
-  // because re-identifying it would re-run the availability check.
+  // because re-identifying it would re-run the availability check. What that check
+  // *should* run again for is the request reaching a new commit, which is why the
+  // button is also given `task.head_commit`.
   const liveRevisionSource = useMemo(() => ({ kind: 'task' as const, taskId: task.id }), [task.id]);
   // Kept in sync so the scroll handler below (defined in an effect keyed only
   // on task.id, so it doesn't get recreated on every tab switch) can read the
@@ -1510,6 +1512,7 @@ export default function RequestDetail({
             <LiveRevisionButton
               source={liveRevisionSource}
               label={task.title || task.id}
+              revision={task.head_commit}
               onError={failure.report}
             />
           </span>

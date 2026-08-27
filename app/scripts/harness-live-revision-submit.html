@@ -1,0 +1,33 @@
+<!doctype html>
+<!--
+  Harness for "a submit makes the Live Revision launchable": the REAL App on a
+  stubbed IPC layer, holding a request its agent is still working on — see
+  harness-live-revision-submit.tsx, whose `window.__submit()` moves that request
+  to AWAITING_REVIEW the way the orchestrator's signal does.
+  ./harness-live-revision-submit.bundle.js is built on the fly by
+  scripts/screenshot-live-revision-submit.sh (esbuild, gitignored); not checked in.
+-->
+<html data-theme="blue" data-mode="dark">
+  <head>
+    <meta charset="utf-8" />
+    <link rel="stylesheet" href="../src/renderer/src/styles.css" />
+    <style>
+      html,
+      body,
+      #root {
+        height: 100%;
+      }
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--text);
+        font-family:
+          'IBM Plex Sans', system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script src="./harness-live-revision-submit.bundle.js"></script>
+  </body>
+</html>

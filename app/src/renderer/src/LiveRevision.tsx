@@ -34,6 +34,7 @@ function sourceKey(source: LiveRevisionSource): string {
 export function LiveRevisionButton({
   source,
   label,
+  revision,
   // Where a failure that isn't the launch's own goes (the pane's one error slot),
   // matching TerminalButton's. A launch failure is shown in the modal instead —
   // it is usually a build log, which no header has room for.
@@ -42,6 +43,14 @@ export function LiveRevisionButton({
   source: LiveRevisionSource;
   /** What the modal's header calls this revision. */
   label: string;
+  /**
+   * The commit the source currently names, when the surface knows it. A task
+   * source is `{kind:'task', taskId}` whichever commit the request is at, so
+   * without this the availability check below never runs again: a request open
+   * while its agent works was checked when it had no commit yet, and stayed
+   * disabled after the submit that gave it one.
+   */
+  revision?: string | null;
   onError?: (action: string, e: unknown) => void;
 }): React.ReactElement | null {
   const [status, setStatus] = useState<LiveRevisionStatus | null>(null);
@@ -60,7 +69,7 @@ export function LiveRevisionButton({
 
   // One availability call per (source, revision) — a `git cat-file` and a stat,
   // the same shape as the review's other "is this offered here?" checks.
-  const key = sourceKey(source);
+  const key = `${sourceKey(source)}@${revision ?? ''}`;
   useEffect(() => {
     let cancelled = false;
     setStatus(null);
@@ -69,7 +78,7 @@ export function LiveRevisionButton({
       .then((s) => !cancelled && setStatus(s))
       .catch(() => !cancelled && setStatus(null));
     return () => void (cancelled = true);
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- the source's identity is its key
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the source's identity plus the revision it names is the key
   }, [key]);
 
   // The build's own narration, while the modal is up. The orchestrator broadcasts
