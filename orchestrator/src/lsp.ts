@@ -201,6 +201,15 @@ class Deadline {
   }
 }
 
+// How long one definition/references/hover request may take: the rest of the
+// lookup's own deadline, never less than a second. These used to run on
+// request()'s fixed 15s default, which a server that queues requests while it
+// indexes a big project exceeds on the first lookup of a session, and the
+// timeout then either read as "no definition" or evicted a healthy,
+// nearly-warm server just to start indexing over. The deadline is what bounds
+// the whole lookup; a request that exceeds it fails with the query.
+const requestTimeout = (deadline: Deadline) => Math.max(1000, deadline.left);
+
 // A query that fails outright (server died mid-request, container vanished) is
 // retried from scratch — fresh session, fresh container if needed. The UI shows
 // "Lookup failed. Retrying…" with the error in between.
@@ -559,7 +568,17 @@ class LspClient {
         resolve: (v: any) => { clearTimeout(timer); resolve(v); },
         reject: (e: Error) => { clearTimeout(timer); reject(e); },
       });
-      this._send({ jsonrpc: '2.0', id, method, params });
+      try {
+        this._send({ jsonrpc: '2.0', id, method, params });
+      } catch (e) {
+        // A dead server rejects this promise via the executor throw, but the
+        // timer and the pending entry registered above must not outlive it, or
+        // every request written to a dead server holds the entry (and an armed
+        // timer) for the full timeout.
+        clearTimeout(timer);
+        this.pending.delete(id);
+        throw e;
+      }
     });
   }
 
@@ -1315,7 +1334,7 @@ export class LspManager {
       } catch {
         return { loc: current }; // unreadable → can't hop, keep what we have
       }
-      const forward = await this._resolveForward(session, ur);
+      const forward = await this._resolveForward(session, ur, deadline);
       if (!forward) {
         // An import we couldn't resolve past. Keep the binding, unless the server
         // has already said why it didn't resolve — asking it is the whole of our
@@ -1362,15 +1381,23 @@ export class LspManager {
   // costs all 8 attempts (~1.9s) against bash-language-server, which reports no
   // progress at all, but 844ms against a tsserver still loading its project and
   // 3ms against a warm one.
-  async _resolveInitialDefinition(session: Session, uri: string, position: Position, thorough: boolean) {
+  async _resolveInitialDefinition(
+    session: Session,
+    uri: string,
+    position: Position,
+    thorough: boolean,
+    deadline: Deadline,
+  ) {
     const from = { uri, range: { start: position, end: position } };
     let locs: unknown;
     for (let attempt = 0; attempt < DEF_RESOLVE_RETRIES; attempt++) {
       const before = this._progressMark(session.client);
       try {
-        locs = await session.client.request('textDocument/definition', {
-          textDocument: { uri }, position,
-        });
+        locs = await session.client.request(
+          'textDocument/definition',
+          { textDocument: { uri }, position },
+          requestTimeout(deadline),
+        );
       } catch (e) {
         // A failure after an answer keeps the answer (an echo is still more
         // useful than nothing). A failure with nothing gathered yet (the
@@ -1383,7 +1410,7 @@ export class LspManager {
         return locs;
       }
       if (hasLocations(locs) ? this._pickForward(locs, from) : !thorough) return locs;
-      if (!this._keepRetryingDef(session.client, before)) return locs;
+      if (deadline.passed || !this._keepRetryingDef(session.client, before)) return locs;
       if (attempt < DEF_RESOLVE_RETRIES - 1) await delay(DEF_RESOLVE_RETRY_MS);
     }
     return locs;
@@ -1420,21 +1447,25 @@ export class LspManager {
   // project-load race (see DEF_RESOLVE_RETRIES): a cold tsserver first echoes the
   // import specifier, then resolves the same query to the declaration once the
   // project finishes loading. Returns null if it never gets past the binding.
-  async _resolveForward(session: Session, ur: { uri: string; range: Range }) {
+  async _resolveForward(session: Session, ur: { uri: string; range: Range }, deadline: Deadline) {
     for (let attempt = 0; attempt < DEF_RESOLVE_RETRIES; attempt++) {
       const before = this._progressMark(session.client);
       let res;
       try {
-        res = await session.client.request('textDocument/definition', {
-          textDocument: { uri: ur.uri },
-          position: { line: ur.range.start.line, character: ur.range.start.character },
-        });
+        res = await session.client.request(
+          'textDocument/definition',
+          {
+            textDocument: { uri: ur.uri },
+            position: { line: ur.range.start.line, character: ur.range.start.character },
+          },
+          requestTimeout(deadline),
+        );
       } catch {
-        return null;
+        return null; // mid-chain failure: keep the binding we already have
       }
       const fwd = this._pickForward(res, ur);
       if (fwd) return fwd;
-      if (!this._keepRetryingDef(session.client, before)) return null;
+      if (deadline.passed || !this._keepRetryingDef(session.client, before)) return null;
       if (attempt < DEF_RESOLVE_RETRIES - 1) await delay(DEF_RESOLVE_RETRY_MS);
     }
     return null;
@@ -1469,7 +1500,7 @@ export class LspManager {
     for (let attempt = 0; attempt < REF_ATTEMPTS; attempt++) {
       const cyclesBefore = client.progressCycles;
       const busyBefore = client.progressOpen > 0;
-      const res = await client.request('textDocument/references', params);
+      const res = await client.request('textDocument/references', params, requestTimeout(deadline));
       if (countLocations(res) > countLocations(best)) best = res;
       const overlapped = busyBefore || client.progressOpen > 0 || client.progressCycles !== cyclesBefore;
       const coldAndThin =
@@ -1716,15 +1747,17 @@ export class LspManager {
     this._statusTo(queryId ?? '', { phase: 'query' });
 
     if (kind === 'hover') {
-      const hover = await session.client.request('textDocument/hover', {
-        textDocument: { uri }, position,
-      });
+      const hover = await session.client.request(
+        'textDocument/hover',
+        { textDocument: { uri }, position },
+        requestTimeout(deadline),
+      );
       return { status: 'ok', kind, hover: hoverText(hover) };
     }
     if (kind === 'definition') {
       // Resolve the initial query, absorbing the cold-server race where
       // tsserver echoes the clicked position while loading the project…
-      const initial = await this._resolveInitialDefinition(session, uri, position, !!queryId);
+      const initial = await this._resolveInitialDefinition(session, uri, position, !!queryId, deadline);
       // …then, since a definition on an imported symbol lands on the
       // import/re-export rather than the declaration, trace the chain the rest
       // of the way to the source.
