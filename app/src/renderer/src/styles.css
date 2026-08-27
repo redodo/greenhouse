@@ -7835,13 +7835,19 @@ tr.hunk.gap-only td {
 }
 .add-comment {
   position: absolute;
-  left: -2px;
-  top: 0;
+  /* Centred on the sign column rather than merely near it: `.sign` is one
+     character wide and starts at the cell's left edge, so the glyph it covers is
+     centred at 0.5ch within a line box one line-height tall. Half the button's
+     own size off each of those puts the hovered "+" in exactly the column and
+     row the unhovered +/- signs sit in, instead of 3px right and 1px up. */
+  left: calc(0.5ch - 8px);
+  top: calc((var(--code-font-size) * var(--code-line-height) - 16px) / 2);
   width: 16px;
   height: 16px;
   padding: 0;
-  line-height: 14px;
-  font-size: 12px;
+  /* the code font, so the `ch` above is the code column's own character width
+     and the button's "+" is drawn like the sign glyph it covers */
+  font: var(--code-font-size) / 14px var(--font-mono);
   border-radius: 4px;
   opacity: 0;
   background: var(--accent);
