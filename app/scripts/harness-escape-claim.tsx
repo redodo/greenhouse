@@ -23,7 +23,6 @@ import { makeConfig, makeProject } from '../src/renderer/src/test-fixtures';
 installStubApi({
   getConfig: async () =>
     makeConfig({
-      defaultModel: 'claude-opus',
       models: ['claude-opus', 'claude-sonnet'],
       efforts: ['low', 'medium', 'high'],
       settings: { model: 'claude-opus', effort: 'high' },

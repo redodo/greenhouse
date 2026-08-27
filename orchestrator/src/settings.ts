@@ -10,8 +10,16 @@ import path from 'node:path';
 // isn't any one row's data.
 const DEFAULTS = {
   baseDir: '',
-  model: '',
-  effort: '',
+  // The model and the reasoning effort a request runs at unless it picks its
+  // own (Orchestrator#createTask). Both name a real choice rather than a
+  // deferral to something downstream: the pickers used to offer an entry
+  // labelled "default", meaning Claude Code's own configured model and the
+  // API's own effort default, and a choice named "default" sitting next to
+  // named models read as one more model rather than as "whatever is
+  // configured elsewhere". That entry is gone, so these two are what a
+  // request gets when it names nothing.
+  model: 'opus',
+  effort: 'medium',
   maxConcurrent: '',
   // How many CPUs one agent container may use, as podman's own `--cpus` figure
   // (a cgroup cpu.max quota, so fractions are allowed: '1.5' means one and a
@@ -135,12 +143,21 @@ const DEFAULTS = {
 export type Settings = typeof DEFAULTS & Record<string, unknown>;
 
 export function readSettings(settingsFile: string): Settings {
+  let stored: Settings;
   try {
-    const raw = JSON.parse(fs.readFileSync(settingsFile, 'utf8'));
-    return { ...DEFAULTS, ...raw };
+    stored = { ...DEFAULTS, ...JSON.parse(fs.readFileSync(settingsFile, 'utf8')) };
   } catch {
-    return { ...DEFAULTS };
+    stored = { ...DEFAULTS };
   }
+  // An install made before the model/effort pickers dropped their "default"
+  // entry has an empty string stored for whichever of the two the human left on
+  // it. There is no such choice to make any more, so read it as the default
+  // above rather than handing a reader an empty model to pass to `claude`.
+  return {
+    ...stored,
+    model: stored.model || DEFAULTS.model,
+    effort: stored.effort || DEFAULTS.effort,
+  };
 }
 
 export function writeSettings(settingsFile: string, patch: Partial<Settings>): Settings {

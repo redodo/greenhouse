@@ -12,7 +12,6 @@ import { makeConfig as fixtureConfig, makeProject as fixtureProject } from './te
 // or the untouched form looks unsaved the instant it loads.
 function makeConfig(overrides: Partial<Config> = {}): Config {
   return fixtureConfig({
-    defaultModel: 'claude-opus',
     models: ['claude-opus', 'claude-sonnet'],
     efforts: ['low', 'medium', 'high'],
     ...overrides,

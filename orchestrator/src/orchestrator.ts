@@ -321,19 +321,6 @@ function readFileTail(filePath: string, maxBytes: number) {
   }
 }
 
-// Claude Code's own configured model, read from the host's `claude` settings
-// (not the Configuration-modal's `settings.ts`, which is this app's separate
-// per-project default) — used as the last-resort fallback so a task's model
-// is never left null when nothing else specifies one.
-function readClaudeDefaultModel() {
-  try {
-    const s = JSON.parse(fs.readFileSync(path.join(os.homedir(), '.claude/settings.json'), 'utf8'));
-    return s.model || null;
-  } catch {
-    return null;
-  }
-}
-
 // A composed request text carries its attachments as a *trailing* block of
 // Markdown lines — a pasted screenshot as an image, a dropped file as a link to
 // the attachments store — which the compose form splits back off when it reopens
@@ -1583,16 +1570,12 @@ export class Orchestrator extends EventEmitter {
     const ctx = Array.isArray(contextDirs)
       ? contextDirs.map((d: string) => path.resolve(d)).filter(Boolean)
       : [];
-    // If the caller didn't specify model/effort (e.g. the new-request form's
-    // "default" option), fall back to the Configuration-modal defaults so the
-    // task is actually created with them rather than silently landing null.
-    // For effort specifically, if neither the caller nor the Configuration
-    // modal picked one, resolve to "high" — the Claude API's own documented
-    // default when --effort is omitted — so the task always records the
-    // effort it actually ran at instead of leaving it blank.
+    // If the caller didn't specify model/effort, fall back to the
+    // Configuration-modal defaults (settings.ts, never empty) so the task
+    // records the model and effort it actually ran at rather than landing null.
     const settings = readSettings(this.config.settingsFile);
-    const effectiveModel = model || settings.model || readClaudeDefaultModel();
-    const effectiveEffort = effort || settings.effort || 'high';
+    const effectiveModel = model || settings.model;
+    const effectiveEffort = effort || settings.effort;
     // Which subscription this task authenticates as. If the caller named an
     // account that no longer exists, drop it to null so it falls back to the
     // default account at container-launch time (tokenForTask).
@@ -1764,8 +1747,8 @@ export class Orchestrator extends EventEmitter {
       resolveHostRepoDir(task.host_gitdir), task.base_branch, task.tip,
     );
     const settings = readSettings(this.config.settingsFile);
-    const effectiveModel = task.model || settings.model || readClaudeDefaultModel();
-    const effectiveEffort = task.effort || settings.effort || 'high';
+    const effectiveModel = task.model || settings.model;
+    const effectiveEffort = task.effort || settings.effort;
     const t = now();
     this.updateTask(taskId, {
       title: task.title || 'Untitled',
@@ -2127,9 +2110,9 @@ export class Orchestrator extends EventEmitter {
     this.emitTask(taskId);
   }
 
-  // Defaults/options for the request-creation form: Claude Code's own
-  // configured model (informational), the valid model/effort choices, and the
-  // user's app-level defaults (Configuration modal) that prefill new requests.
+  // Defaults/options for the request-creation form: the valid model/effort
+  // choices, and the user's app-level defaults (Configuration modal) that
+  // prefill new requests.
   // `accounts` here is specifically the request-creation account picker's
   // options, so it's filtered to setup-token accounts only — a 'login'
   // account can't run a task (tokenForTask) and would just be a confusing,
@@ -2137,7 +2120,6 @@ export class Orchestrator extends EventEmitter {
   // management view uses listAccounts() directly to see both kinds.
   getConfig() {
     return {
-      defaultModel: readClaudeDefaultModel(),
       models: ['opus', 'sonnet', 'haiku', 'fable', FAST_MODE_MODEL],
       efforts: ['low', 'medium', 'high', 'xhigh', 'max'],
       defaultMaxConcurrent: this.config.maxConcurrent,

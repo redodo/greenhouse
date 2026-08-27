@@ -75,8 +75,9 @@ export default function DraftDetail({
     window.api.getConfig().then((c) => {
       setConfig(c);
       // A freshly-created draft has no model/effort of its own yet — prefill
-      // from the configured defaults (matching NewRequestWindow's behavior)
-      // instead of leaving the dropdowns on the CLI-default placeholder.
+      // from the configured defaults (matching NewRequestWindow's behavior),
+      // which is also what the two dropdowns show, since neither offers an
+      // "inherit the default" entry any more.
       if (!task.model && c.settings.model) {
         setModel(c.settings.model);
         save({ model: c.settings.model });
@@ -435,9 +436,6 @@ export default function DraftDetail({
               save({ model: e.target.value });
             }}
           >
-            <option value="">
-              default{(config?.settings.model || config?.defaultModel) ? ` (${config.settings.model || config.defaultModel})` : ''}
-            </option>
             {config?.models.map((m) => (
               <option key={m} value={m}>
                 {m}
@@ -454,7 +452,6 @@ export default function DraftDetail({
               save({ effort: e.target.value });
             }}
           >
-            <option value="">default ({config?.settings.effort || 'high'})</option>
             {config?.efforts.map((e2) => (
               <option key={e2} value={e2}>
                 {e2}

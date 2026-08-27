@@ -19,7 +19,7 @@ const PICKS = ['/home/jane/src/design-system', '/home/jane/notes/api-contract'];
 let picked = 0;
 
 installStubApi({
-  getConfig: async () => makeConfig({ settings: { model: '', effort: '' } }),
+  getConfig: async () => makeConfig({ models: ['opus', 'sonnet', 'haiku', 'fable'], efforts: ['low', 'medium', 'high', 'xhigh', 'max'] }),
   getProject: async () =>
     makeProject({ id: 'p1', name: 'Greenhouse', host_gitdir: '/home/jane/src/greenhouse/.git' }),
   listBranches: async () => ['origin/main', 'origin/master'],

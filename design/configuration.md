@@ -145,8 +145,8 @@ podman exec -i -e HOME=/workspace/.home -w /workspace/repo <container> \
 
 | Mechanism | Global | Project | Request | Status |
 |-----------|:------:|:-------:|:-------:|--------|
-| **model** | `settings.model` | — | `task.model` → `--model` | ✅ exposed (request wins → global → Claude host default) |
-| **effort** | `settings.effort` | — | `task.effort` → `--effort` | ✅ exposed |
+| **model** | `settings.model` | — | `task.model` → `--model` | ✅ exposed (request wins → global, which is `opus`) |
+| **effort** | `settings.effort` | — | `task.effort` → `--effort` | ✅ exposed (request wins → global, which is `medium`) |
 | **account** (credential) | `accounts.json` | — | `task.account_id` | ✅ exposed |
 | **MCP servers** | — | — | — | ⚙️ fixed: only `greenhouse-agent`, via `--mcp-config`; a repo's own `.mcp.json` is **not** passed |
 | **Skills** | baked `greenhouse-config`, `generate-checks`, `excalidraw` → `~/.claude/skills` (`entrypoint.sh`) | a repo's own `.claude/skills` works (auto-discovery) | — | ◑ partial: the global set is hardcoded in the image; no UI |

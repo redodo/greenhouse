@@ -52,7 +52,7 @@ let onNewRequest: (projectId: string, prefill: { title?: string; text?: string }
   getTask: async () => ({ id: 'clone', project_id: 'p1' }),
   openNewRequest: (projectId: string, prefill: { title?: string; text?: string } = {}) =>
     onNewRequest(projectId, prefill),
-  getConfig: async () => ({ settings: {}, accounts: [], models: ['opus', 'sonnet'], efforts: ['low', 'medium', 'high'], defaultModel: 'opus' }),
+  getConfig: async () => ({ settings: {}, accounts: [], models: ['opus', 'sonnet'], efforts: ['low', 'medium', 'high'] }),
   getProject: async (id: string) => ({ id, name: 'greenhouse', host_gitdir: '/home/you/code/greenhouse/.git', last_used_branch: 'main' }),
   listBranches: async () => ['main'],
   listDirs: async () => [],

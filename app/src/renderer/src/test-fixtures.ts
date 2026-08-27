@@ -253,8 +253,10 @@ export function makeProject(overrides: Partial<Project> = {}): Project {
 export function makeSettings(overrides: Partial<AppSettings> = {}): AppSettings {
   return {
     baseDir: '',
-    model: '',
-    effort: '',
+    // The two settings that are never empty in a real install (the pickers offer
+    // no "default" entry to leave them on) — orchestrator/src/settings.ts.
+    model: 'opus',
+    effort: 'medium',
     maxConcurrent: '',
     agentCpus: '',
     gpuDevices: '',
@@ -299,7 +301,6 @@ export function makeConfig(
   overrides: Partial<Omit<Config, 'settings'>> & { settings?: Partial<AppSettings> } = {},
 ): Config {
   return {
-    defaultModel: null,
     models: [],
     efforts: [],
     defaultMaxConcurrent: 1,

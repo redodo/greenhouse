@@ -42,9 +42,9 @@ CREATE TABLE IF NOT EXISTS task (
   host_port_base INTEGER,                  -- base of this task's unique host preview-port block (null = unassigned/freed)
   workspace_dir  TEXT NOT NULL,
   context_dirs   TEXT,                     -- JSON array of extra host dirs (RO context)
-  model          TEXT,                     -- claude --model (null = default)
+  model          TEXT,                     -- claude --model (null only on a draft; createTask/startDraft fill it in from settings.model)
   resolved_model TEXT,                     -- exact model that alias resolved to ('claude-opus-5'), as Claude Code reported it for this session (recordModelInfo)
-  effort         TEXT,                     -- claude --effort (null = default)
+  effort         TEXT,                     -- claude --effort (null only on a draft, same as model above)
   account_id     TEXT,                     -- chosen Claude subscription (accounts.ts; null = default account)
   adopted_branch TEXT,                     -- set on Adopt (for read-only history)
   adopted_sha    TEXT,

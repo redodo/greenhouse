@@ -14,7 +14,6 @@ const EXIT_MS = 140;
 
 function config(): Config {
   return makeConfig({
-    defaultModel: 'claude-opus-5',
     models: ['claude-opus-5'],
     efforts: ['high'],
   });

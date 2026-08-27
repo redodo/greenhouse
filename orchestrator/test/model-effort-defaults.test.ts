@@ -1,0 +1,88 @@
+// The model and the effort a request runs at when it names neither. The pickers
+// used to offer an entry labelled "default", stored as an empty string, that
+// deferred to Claude Code's own configured model and to the API's own effort
+// default. It is gone, so settings.ts names both itself — and the second case
+// below is why that needs a test rather than just a changed literal: an install
+// that predates the change still has the empty string on disk, and a reader
+// that took it at face value would pass `claude` an empty --model.
+//
+// Run with:  node --experimental-sqlite --experimental-test-module-mocks --test
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { Orchestrator } from '../src/orchestrator.ts';
+
+function makeOrch(stored?: Record<string, unknown>) {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'greenhouse-model-defaults-test-'));
+  const repo = path.join(home, 'repo');
+  fs.mkdirSync(repo, { recursive: true });
+  execFileSync('git', ['-C', repo, 'init', '-q', '-b', 'main']);
+  execFileSync('git', ['-C', repo, 'commit', '-q', '--allow-empty', '-m', 'init'], {
+    env: {
+      ...process.env,
+      GIT_AUTHOR_NAME: 'Ada Lovelace', GIT_AUTHOR_EMAIL: 'ada@host.local',
+      GIT_COMMITTER_NAME: 'Ada Lovelace', GIT_COMMITTER_EMAIL: 'ada@host.local',
+    },
+  });
+  const settingsFile = path.join(home, 'settings.json');
+  if (stored) fs.writeFileSync(settingsFile, JSON.stringify(stored));
+  const orch = new Orchestrator({
+    dbPath: path.join(home, 'db.sqlite'),
+    tasksRoot: path.join(home, 'tasks'),
+    attachmentsDir: path.join(home, 'attachments'),
+    projectsDir: path.join(home, 'projects'),
+    lspTreesRoot: path.join(home, 'lsp-trees'),
+    settingsFile,
+  });
+  orch.watcher.watch = () => {};
+  orch.watcher.unwatch = () => {};
+  // Nothing here should reach podman: the task is only inspected as a row.
+  orch.tick = () => {};
+  return { orch, gitDir: path.join(repo, '.git') };
+}
+
+function createTask(orch: Orchestrator, gitDir: string, picked: { model?: string; effort?: string }) {
+  const project = orch.createProject({ name: 'p', hostGitDir: gitDir });
+  const id = orch.createTask({
+    title: 'T', requestText: 'req', baseBranch: 'main', projectId: project.id, ...picked,
+  });
+  return orch.requireTask(id);
+}
+
+test('a fresh install runs a request at opus/medium', () => {
+  const { orch, gitDir } = makeOrch();
+  assert.equal(orch.getConfig().settings.model, 'opus');
+  assert.equal(orch.getConfig().settings.effort, 'medium');
+
+  const task = createTask(orch, gitDir, {});
+  assert.equal(task.model, 'opus');
+  assert.equal(task.effort, 'medium');
+});
+
+test('an install left on the old "default" entry reads as opus/medium too', () => {
+  const { orch, gitDir } = makeOrch({ model: '', effort: '', theme: 'green' });
+  assert.equal(orch.getConfig().settings.model, 'opus');
+  assert.equal(orch.getConfig().settings.effort, 'medium');
+  assert.equal(orch.getConfig().settings.theme, 'green', 'the rest of the file is untouched');
+
+  const task = createTask(orch, gitDir, {});
+  assert.equal(task.model, 'opus');
+  assert.equal(task.effort, 'medium');
+});
+
+test('the configured default, and then the request, each override what is below it', () => {
+  const { orch, gitDir } = makeOrch({ model: 'sonnet', effort: 'high' });
+  assert.deepEqual(
+    [orch.getConfig().settings.model, orch.getConfig().settings.effort],
+    ['sonnet', 'high'],
+  );
+
+  const inherited = createTask(orch, gitDir, {});
+  assert.deepEqual([inherited.model, inherited.effort], ['sonnet', 'high']);
+
+  const picked = createTask(orch, gitDir, { model: 'haiku', effort: 'max' });
+  assert.deepEqual([picked.model, picked.effort], ['haiku', 'max']);
+});

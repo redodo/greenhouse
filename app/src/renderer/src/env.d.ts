@@ -733,7 +733,6 @@ export type AppSettings = {
 };
 
 export type Config = {
-  defaultModel: string | null;
   models: string[];
   efforts: string[];
   defaultMaxConcurrent: number;

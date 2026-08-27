@@ -12,7 +12,6 @@ import { makeConfig } from './test-fixtures';
 // actually defer their fields to it.
 function config(): Config {
   return makeConfig({
-    defaultModel: 'claude-opus-5',
     models: ['claude-opus-5'],
     efforts: ['high'],
   });

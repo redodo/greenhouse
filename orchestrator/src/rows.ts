@@ -69,9 +69,9 @@ export type TaskRow = {
   host_port_base: number | null; // base of this task's unique host preview-port block (null = unassigned/freed)
   workspace_dir: string;
   context_dirs: string | null; // JSON array of extra host dirs (RO context)
-  model: string | null; // claude --model (null = default)
+  model: string | null; // claude --model (null only on a draft; createTask/startDraft fill it in from settings.model)
   resolved_model: string | null; // exact model that alias resolved to ('claude-opus-5'), as Claude Code reported it for this session (recordModelInfo)
-  effort: string | null; // claude --effort (null = default)
+  effort: string | null; // claude --effort (null only on a draft, same as model above)
   account_id: string | null; // chosen Claude subscription (accounts.ts; null = default account)
   adopted_branch: string | null; // set on Adopt (for read-only history)
   adopted_sha: string | null;

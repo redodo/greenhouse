@@ -490,9 +490,6 @@ function ConfigForm({
                 <label className="field">
                   <span>Default model</span>
                   <select value={model} onChange={(e) => setModel(e.target.value)}>
-                    <option value="">
-                      default{config?.defaultModel ? ` (${config.defaultModel})` : ''}
-                    </option>
                     {config?.models.map((m) => (
                       <option key={m} value={m}>
                         {m}
@@ -503,7 +500,6 @@ function ConfigForm({
                 <label className="field">
                   <span>Default effort</span>
                   <select value={effort} onChange={(e) => setEffort(e.target.value)}>
-                    <option value="">default (high)</option>
                     {config?.efforts.map((e2) => (
                       <option key={e2} value={e2}>
                         {e2}

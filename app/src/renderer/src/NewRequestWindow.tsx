@@ -54,10 +54,7 @@ export default function NewRequestWindow({
   useEffect(() => {
     window.api.getConfig().then((c) => {
       setConfig(c);
-      const d = {
-        model: c.settings.model || '',
-        effort: c.settings.effort || '',
-      };
+      const d = { model: c.settings.model, effort: c.settings.effort };
       setDefaults((prev) => ({ ...prev, ...d }));
       setModel((v) => v || d.model);
       setEffort((v) => v || d.effort);
@@ -284,9 +281,6 @@ export default function NewRequestWindow({
         <label className="field">
           <span>Model</span>
           <select value={model} onChange={(e) => setModel(e.target.value)}>
-            <option value="">
-              default{(config?.settings.model || config?.defaultModel) ? ` (${config.settings.model || config.defaultModel})` : ''}
-            </option>
             {config?.models.map((m) => (
               <option key={m} value={m}>
                 {m}
@@ -297,7 +291,6 @@ export default function NewRequestWindow({
         <label className="field">
           <span>Effort</span>
           <select value={effort} onChange={(e) => setEffort(e.target.value)}>
-            <option value="">default ({config?.settings.effort || 'high'})</option>
             {config?.efforts.map((e2) => (
               <option key={e2} value={e2}>
                 {e2}

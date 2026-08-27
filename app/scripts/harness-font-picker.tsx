@@ -33,7 +33,7 @@ let settings: AppSettings = makeSettings({
 });
 
 const listeners = new Set<(evt: { name: string; data: unknown }) => void>();
-const config = (): Config => makeConfig({ settings, defaultModel: 'claude-opus-5' });
+const config = (): Config => makeConfig({ settings });
 
 // main.tsx's applyMonoFont/applyMainFont/applyMode, which every window runs for
 // itself.
