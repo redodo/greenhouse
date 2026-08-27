@@ -196,10 +196,16 @@ export default function DraftDetail({
   // still can't be lost, since it happens on the persisted row.
   const lastSaved = useRef(task.request_text ?? '');
 
+  // The same, for the title: what this form last wrote out, so a title that
+  // changed on the row while the form was mounted can be told apart from the
+  // echo of our own save (see the adopt effect below).
+  const lastSavedTitle = useRef(task.title);
+
   // Autosave helper: persist a patch of the current form. Fire-and-forget — a
   // failing write just leaves the last-good draft on disk.
   const save = (patch: DraftPatch) => {
     if (patch.requestText != null) lastSaved.current = patch.requestText;
+    if (patch.title != null) lastSavedTitle.current = patch.title;
     window.api.updateDraft(task.id, patch).catch(() => {});
   };
 
@@ -255,6 +261,19 @@ export default function DraftDetail({
     save({ requestText: requestAttach.withAttachments(next) });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [task.request_text]);
+
+  // The row's context menu can rename this draft while the form is open (the
+  // list's in-place title field — App.tsx's RowRenameInput), and that writes the
+  // new title to the row, not into this form. Left alone, the form's own state
+  // would put the old title back on its next save, so take the row's title
+  // whenever it differs from the one we last wrote ourselves. Our own saves echo
+  // back through the same task:updated event and are ignored here, because
+  // save() records what it wrote in lastSavedTitle first.
+  useEffect(() => {
+    if (task.title === lastSavedTitle.current) return;
+    lastSavedTitle.current = task.title;
+    setTitle(task.title);
+  }, [task.title]);
 
   const contextDirsChanged =
     contextDirs.length !== seededContextDirs.current.length ||

@@ -3158,6 +3158,14 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   caret-color: var(--accent);
   box-shadow: inset 0 -1px 0 var(--accent);
 }
+/* Renaming a draft that has no title yet: the field stands where the
+   "untitled draft" placeholder stood, so its own placeholder is styled to
+   match that span (.ti-placeholder below) rather than the browser's default. */
+.task-item .ti-title-edit::placeholder {
+  color: var(--muted);
+  font-style: italic;
+  opacity: 1;
+}
 /* The app's shared focus edge (an accent border thickened by a spread shadow,
    see `input:focus` near the end of this file) is for a field with a box; this
    one has none, so it keeps the underline above — which outranks that rule on

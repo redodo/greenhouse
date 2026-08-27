@@ -274,21 +274,21 @@ function rowMenuItems(
   );
   // Rename edits the row's title in place, in the list (see RowRenameInput
   // below), rather than opening the request to reach the pane's own title
-  // field. Not offered on a draft: a draft's title belongs to the compose form
-  // in the pane (DraftDetail), which keeps its own form state and would write
-  // the old title back over the rename on its next save.
+  // field. Offered on a draft too, including one that has no title yet: the
+  // compose form in the pane (DraftDetail) keeps its own copy of the title in
+  // form state, but it reads a title changed underneath it back out of the row
+  // rather than saving over it.
   //
   // It takes 'n', because 'r' is Resume's whenever Resume is in the menu and
   // Mark as read's the rest of the time, and neither of those wants to lose it
   // over a third item that has an unclaimed letter of its own. Nothing else
   // here uses 'n', so it is the same key in every version of this menu.
-  if (!isDraft(t))
-    items.push({
-      title: 'Rename…',
-      icon: <RenameIcon />,
-      accel: 'n',
-      onClick: () => rename(t.id),
-    });
+  items.push({
+    title: 'Rename…',
+    icon: <RenameIcon />,
+    accel: 'n',
+    onClick: () => rename(t.id),
+  });
   // Same rule as the header's AbandonMenu (RequestDetail.tsx): an integrated
   // request has nothing left to abandon, and a draft is discarded, not shelved.
   // Unabandon takes 'a' too — it's the same slot in the menu, never beside
@@ -710,9 +710,14 @@ function useFlipMove(
 // just abandoned.
 function RowRenameInput({
   initial,
+  placeholder,
   onDone,
 }: {
   initial: string;
+  // What the row said while it had no title of its own — a draft's "untitled
+  // draft". Shown as the field's placeholder so the row doesn't go blank for
+  // the length of the edit.
+  placeholder?: string;
   // The new title, or null for "left it as it was" — which an empty field
   // counts as, since renameTask rejects an empty title and the row would be
   // left nameless.
@@ -730,6 +735,7 @@ function RowRenameInput({
     <input
       className="ti-title-edit"
       autoFocus
+      placeholder={placeholder}
       value={value}
       onChange={(e) => setValue(e.target.value)}
       // Typing replaces the old title, which is what a rename usually is; the
@@ -798,7 +804,11 @@ const RequestRow = React.memo(function RequestRow({
       flipKey={t.id}
       title={
         renaming ? (
-          <RowRenameInput initial={t.title} onDone={(title) => onRenameDone(t.id, title)} />
+          <RowRenameInput
+            initial={t.title}
+            placeholder={isDraft(t) ? 'untitled draft' : undefined}
+            onDone={(title) => onRenameDone(t.id, title)}
+          />
         ) : isDraft(t) && !t.title.trim() ? (
           <em className="ti-placeholder">untitled draft</em>
         ) : (

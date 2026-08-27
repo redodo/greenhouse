@@ -1,8 +1,9 @@
 // Right-clicking a request row (App.tsx's `rowMenu`/`rowMenuItems` +
 // context-menu.tsx): the menu offers Pause or Resume while there is an agent to
 // freeze, the popout, the unread flag in whichever direction the row isn't
-// already in, plus Abandon and Delete — both behind their confirmation — and
-// closes on Escape, and while it is open the row it was opened on stays marked
+// already in, plus Rename (which turns the row's label into a text field, on a
+// draft as well as on a request that has started), plus Abandon and Delete —
+// both behind their confirmation — and closes on Escape, and while it is open the row it was opened on stays marked
 // (`ctx-target`). Plus the nav rail's own menu
 // (`projectMenu`/`projectMenuItems`), which marks its project the same way and
 // offers Pause/Resume over every request of that project at once, a compose
@@ -12,6 +13,7 @@ import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import App from './App';
+import DraftDetail from './DraftDetail';
 import type { Project, Task } from './env';
 import { makeConfig, makeProject, makeSettings, makeTask } from './test-fixtures';
 
@@ -908,11 +910,94 @@ describe('request row context menu', () => {
     expect(document.querySelector('.ti-title-edit')).toBeTruthy();
   });
 
-  it('leaves a draft to the compose form that owns its title', async () => {
-    installApi([makeTask({ id: 't1', project_id: 'p1', title: 'A draft', lifecycle: 'DRAFT' })]);
+  it('renames a draft too, keeping its placeholder while the field is empty', async () => {
+    const { renameTask } = installApi([
+      makeTask({ id: 't1', project_id: 'p1', title: '', lifecycle: 'DRAFT' }),
+    ]);
     render(<App />);
-    await waitFor(() => expect(screen.getByText('A draft')).toBeTruthy());
-    rightClick('A draft');
-    expect(screen.queryByRole('menuitem', { name: 'Rename…' })).toBeNull();
+    await waitFor(() => expect(screen.getByText('untitled draft')).toBeTruthy());
+    rightClick('untitled draft');
+    act(() => {
+      screen.getByRole('menuitem', { name: 'Rename…' }).click();
+    });
+    const input = await waitFor(() => {
+      const el = document.querySelector('.ti-title-edit');
+      if (!el) throw new Error('no rename field');
+      return el as HTMLInputElement;
+    });
+    expect(input.value).toBe('');
+    expect(input.placeholder).toBe('untitled draft');
+    act(() => {
+      fireEvent.change(input, { target: { value: 'Add a footer' } });
+      fireEvent.keyDown(input, { key: 'Enter' });
+    });
+    expect(renameTask).toHaveBeenCalledWith('t1', 'Add a footer');
+  });
+});
+
+// The other half of renaming a draft: its compose form (DraftDetail) is where a
+// draft's title is normally typed, and it keeps the whole form in local state so
+// the echoes of its own autosaves can't clobber what is being typed. A rename
+// from the row writes to the row instead, so the form has to take that title in
+// deliberately — otherwise its next save puts the old one back.
+describe('a draft renamed from its row while its compose form is open', () => {
+  beforeEach(installDomStubs);
+
+  function draft(over: Partial<Task> = {}): Task {
+    return makeTask({
+      id: 'd1',
+      project_id: 'p1',
+      title: 'Add a footer',
+      request_text: 'Please do this.',
+      lifecycle: 'DRAFT',
+      draft_saved: 1,
+      ...over,
+    });
+  }
+
+  function installDraftApi() {
+    const api: Record<string, ReturnType<typeof vi.fn>> = {
+      getConfig: vi.fn().mockResolvedValue(makeConfig()),
+      getProject: vi.fn().mockResolvedValue(PROJECTS[0]),
+      listBranches: vi.fn().mockResolvedValue([]),
+      updateDraft: vi.fn().mockResolvedValue(undefined),
+    };
+    (window as unknown as { api: typeof api }).api = api;
+    return api;
+  }
+
+  const titleField = (): HTMLInputElement =>
+    screen.getByPlaceholderText('Title') as HTMLInputElement;
+
+  it('shows the new title and saves it, not the one the form was mounted on', async () => {
+    const api = installDraftApi();
+    const { rerender } = render(<DraftDetail task={draft()} />);
+    await waitFor(() => expect(titleField().value).toBe('Add a footer'));
+
+    rerender(<DraftDetail task={draft({ title: 'Add a footer to every page' })} />);
+    await waitFor(() => expect(titleField().value).toBe('Add a footer to every page'));
+
+    // The form's next save of the title (its own field losing focus) writes the
+    // renamed one; before the adopt effect it wrote 'Add a footer' back.
+    act(() => {
+      fireEvent.blur(titleField());
+    });
+    expect(api.updateDraft).toHaveBeenCalledWith('d1', { title: 'Add a footer to every page' });
+  });
+
+  it('ignores the echo of its own title save', async () => {
+    const api = installDraftApi();
+    const { rerender } = render(<DraftDetail task={draft()} />);
+    await waitFor(() => expect(titleField().value).toBe('Add a footer'));
+
+    act(() => {
+      fireEvent.change(titleField(), { target: { value: 'Typed here' } });
+      fireEvent.blur(titleField());
+    });
+    expect(api.updateDraft).toHaveBeenCalledWith('d1', { title: 'Typed here' });
+
+    // The row event that write comes back as must not re-set the field.
+    rerender(<DraftDetail task={draft({ title: 'Typed here' })} />);
+    await waitFor(() => expect(titleField().value).toBe('Typed here'));
   });
 });
