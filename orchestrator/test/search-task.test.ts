@@ -69,10 +69,11 @@ test('searches the task clone, with filename matches alongside the content hits'
   const res = await orch.searchSource({ kind: 'task', taskId: id }, 'greet');
 
   assert.equal(res.error, undefined);
-  // Content hits, repo-relative. Order is the walker's, so compare as a set.
+  // Content hits, repo-relative and in path order (searchWorkingTree sorts, so
+  // the same query lists the same hits the same way every time).
   assert.deepEqual(
-    new Set(res.results.map((r: SearchHit) => `${r.path}:${r.line}`)),
-    new Set(['src/greet.js:1', 'notes/greet.md:1']),
+    res.results.map((r: SearchHit) => `${r.path}:${r.line}`),
+    ['notes/greet.md:1', 'src/greet.js:1'],
   );
   // Each carries the matched span, for the renderer to <mark>.
   assert.deepEqual(res.results.find((r: { path: string; }) => r.path === 'src/greet.js').ranges, [[16, 21]]);

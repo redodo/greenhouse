@@ -1154,6 +1154,33 @@ export function filterFilenames(files: string[], query: string, maxResults = 50)
 // the stdio channel. Each match carries char-index `ranges` (converted from
 // rg's byte offsets) so the renderer can highlight the matched span directly.
 const MAX_MATCH_LINE = 400;
+// How much of the line before the first match a clipped window keeps, so a hit
+// clipped out of the middle of a long line still shows what precedes it.
+const CLIP_LEAD = 40;
+
+// Clip a long line for display, keeping its *first match* inside the window.
+// Clipping the head of the line instead (which is what this used to do) meant a
+// match past column 400, which is routine in a minified bundle, a data blob or
+// a long generated line, came back as a hit whose 400 shown characters held no
+// match at all: every range fell outside the clip and was dropped, so the row
+// rendered with nothing marked in it. Ranges outside the window are dropped and
+// the rest are rebased onto it. Shared by both search backends, which clip
+// identically. Ranges must be sorted ascending.
+function clipMatchLine(text: string, ranges: [number, number][]): { text: string; ranges: [number, number][] } {
+  if (text.length <= MAX_MATCH_LINE) return { text, ranges };
+  const first = ranges[0];
+  // A first match that already fits in the head of the line keeps the old
+  // window, so an ordinary long line still reads from its start.
+  const from = !first || first[1] <= MAX_MATCH_LINE ? 0 : Math.max(0, first[0] - CLIP_LEAD);
+  const to = from + MAX_MATCH_LINE;
+  return {
+    text: text.slice(from, to),
+    ranges: ranges
+      .filter(([start, end]) => start >= from && start < to && end > start)
+      .map(([start, end]) => [start - from, Math.min(end, to) - from] as [number, number]),
+  };
+}
+
 // Async so it never blocks the orchestrator's event loop while rg runs — a slow
 // search on a huge tree can't stall task scheduling or a later keystroke's
 // search. Pass `signal` (an AbortSignal) to kill an in-flight rg when a newer
@@ -1186,6 +1213,18 @@ type RipgrepEvent = {
   };
 };
 
+// Both searches are line-oriented and literal, so a query holding a newline can
+// never match a line, but neither tool said so. ripgrep rejected the pattern
+// outright, which reached the results panel as a raw regex error ("the literal
+// '\n' is not allowed in a regex. Consider enabling multiline mode…"), and
+// `git grep -F` reads a multi-line pattern as one alternative per line, so a
+// pasted snippet came back as a pile of hits for its individual lines with
+// nothing marked in them. Both now answer the same way an unmatchable query
+// does. Reachable by pasting into either search box, which is the only way to
+// get a newline into them (a multi-line *selection* is already refused a search
+// by searchQueryFor).
+const searchableQuery = (q: string): boolean => !!q.trim() && !q.includes('\n');
+
 export function searchWorkingTree(
   repoDir: string,
   query: string,
@@ -1193,13 +1232,24 @@ export function searchWorkingTree(
   { signal }: { signal?: AbortSignal } = {},
 ): Promise<SearchResult> {
   const q = String(query || '');
-  if (!q.trim()) return Promise.resolve({ results: [], truncated: false });
+  if (!searchableQuery(q)) return Promise.resolve({ results: [], truncated: false });
   if (signal?.aborted) return Promise.resolve({ results: [], truncated: false, aborted: true });
 
   return new Promise<any>((resolve) => {
     let child;
     try {
-      child = spawn('rg', ['--json', '--smart-case', '--fixed-strings', '--hidden', '-g', '!.git', '--', q, '.'], { cwd: repoDir, signal });
+      // `--sort=path` is what makes the result set *stable*: without it rg walks
+      // the tree on several threads and prints each file's matches as that
+      // worker finishes, so the order, and therefore which matches survive the
+      // `maxResults` cap, differs between two runs of the same query. That was
+      // visible as a list that reshuffled on every keystroke and dropped a
+      // different ~70% of a common query's hits each time it was run. Sorting
+      // costs rg its parallelism (measured 9ms → 22ms over this repo, 125ms →
+      // 657ms over a 793MB unignored node_modules), which the 120ms typing
+      // debounce absorbs, and it keeps the cap deterministic *and* early: the
+      // parse below can still stop at maxResults rather than reading every
+      // match to sort them here, on the orchestrator's own event loop.
+      child = spawn('rg', ['--json', '--sort=path', '--smart-case', '--fixed-strings', '--hidden', '-g', '!.git', '--', q, '.'], { cwd: repoDir, signal });
     } catch (e) {
       resolve({ results: [], truncated: false, error: String((e instanceof Error && e.message) || e) });
       return;
@@ -1242,20 +1292,14 @@ export function searchWorkingTree(
         // indices via a Buffer so highlighting stays correct for multibyte lines.
         const buf = Buffer.from(text, 'utf8');
         const byteToChar = (off: number) => buf.subarray(0, off).toString('utf8').length;
-        let ranges: [number, number][] = (d.submatches || []).map(
+        const ranges: [number, number][] = (d.submatches || []).map(
           (m: { start: number; end: number }) => [byteToChar(m.start), byteToChar(m.end)] as [number, number],
         );
-        let clipped = text;
-        if (clipped.length > MAX_MATCH_LINE) {
-          clipped = clipped.slice(0, MAX_MATCH_LINE);
-          ranges = ranges
-            .filter(([start]) => start < MAX_MATCH_LINE)
-            .map(([start, end]) => [start, Math.min(end, MAX_MATCH_LINE)] as [number, number]);
-        }
+        const clipped = clipMatchLine(text, ranges);
         // Searching '.' prefixes paths with './'; drop it so they match the
         // repo-relative paths listTrackedFiles/the file tree use.
         const relPath = (d.path?.text ?? '').replace(/^\.\//, '');
-        results.push({ path: relPath, line: d.line_number ?? 0, text: clipped, ranges });
+        results.push({ path: relPath, line: d.line_number ?? 0, text: clipped.text, ranges: clipped.ranges });
       }
       resolve({ results, truncated });
     });
@@ -1352,7 +1396,7 @@ function occurrenceRanges(text: string, query: string): [number, number][] {
 // searchWorkingTree so a superseded keystroke search is killed.
 export function searchAtRevision(repoDir: string, rev: string, query: string, maxResults = 500, { signal }: any = {}) {
   const q = String(query || '');
-  if (!q.trim()) return Promise.resolve({ results: [], truncated: false });
+  if (!searchableQuery(q)) return Promise.resolve({ results: [], truncated: false });
   if (signal?.aborted) return Promise.resolve({ results: [], truncated: false, aborted: true });
   const smartCase = /[A-Z]/.test(q) ? [] : ['-i'];
   return new Promise<any>((resolve) => {
@@ -1395,16 +1439,10 @@ export function searchAtRevision(repoDir: string, rev: string, query: string, ma
         if (parts.length < 3) continue;
         const path = parts[0].startsWith(prefix) ? parts[0].slice(prefix.length) : parts[0];
         const line = Number(parts[1]) || 0;
-        let text = parts.slice(2).join('\0');
+        const text = parts.slice(2).join('\0');
         if (results.length >= maxResults) { truncated = true; break; }
-        let ranges = occurrenceRanges(text, q);
-        if (text.length > MAX_MATCH_LINE) {
-          text = text.slice(0, MAX_MATCH_LINE);
-          ranges = ranges
-            .filter(([start]: [number, number]) => start < MAX_MATCH_LINE)
-            .map(([start, end]: [number, number]): [number, number] => [start, Math.min(end, MAX_MATCH_LINE)]);
-        }
-        results.push({ path, line, text, ranges });
+        const clipped = clipMatchLine(text, occurrenceRanges(text, q));
+        results.push({ path, line, text: clipped.text, ranges: clipped.ranges });
       }
       resolve({ results, truncated });
     });
