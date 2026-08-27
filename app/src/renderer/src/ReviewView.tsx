@@ -488,6 +488,34 @@ function sortFilesLikeTree(files: DiffFile[]): DiffFile[] {
 }
 
 const fileDomId = (path: string) => `file:${path}`;
+// A thread's card, wherever the review currently renders it — under a file
+// header, under a diff line, or under a commit row. Only one surface renders a
+// given thread at a time (the Conversation tab, which renders threads too, is a
+// different component and unmounts this one), so the id stays unique.
+const threadDomId = (threadId: string) => `thread:${threadId}`;
+
+// Where a thread is anchored, in words: the file plus its line or range, or the
+// commit alone when the anchor is that coarse (review-view.md §2). Rendered by
+// the conversation's location header and by the submit form's pending-comment
+// list, which need the same sentence; the caller supplies the surrounding
+// button or row, so this is only its contents.
+export function ThreadLocation({ thread }: { thread: Thread }): React.ReactElement {
+  return (
+    <>
+      <code>{thread.anchor_file ?? `commit ${thread.anchor_commit.slice(0, 8)}`}</code>
+      {thread.anchor_file != null && (
+        <span>
+          {thread.anchor_line == null
+            ? 'whole file'
+            : thread.anchor_start_line != null
+              ? `lines ${thread.anchor_start_line}–${thread.anchor_line}`
+              : `line ${thread.anchor_line}`}
+          {thread.anchor_side === 'LEFT' ? ' (old)' : ''}
+        </span>
+      )}
+    </>
+  );
+}
 
 function TreeNode({
   entry,
@@ -631,6 +659,7 @@ export default function ReviewView({
   view,
   setView,
   onOpenCommit,
+  onOpenCommitList,
   onMeta,
 }: {
   // Which review this is: a request's own
@@ -642,6 +671,12 @@ export default function ReviewView({
   view: string; // 'ALL' | commit sha
   setView: (v: string) => void;
   onOpenCommit: (sha: string) => void;
+  // Show the commit *list*, as opposed to onOpenCommit's one commit's diff.
+  // Jumping to a comment left on a whole commit needs it, because the commit
+  // list is the only surface that renders one. Optional like onMeta: a caller
+  // that leaves it out (a test harness mounting only the diff) keeps every
+  // other jump and loses that one.
+  onOpenCommitList?: () => void;
   onMeta?: (m: ReviewMeta) => void;
 }): React.ReactElement {
   // What this review is *of*, resolved once (source-tree.ts): its stable key for
@@ -1127,12 +1162,88 @@ export default function ReviewView({
     writeCollapsedFiles(sourceKey, collapsed.paths);
   }, [collapsed, collapseSeedKey, view, sourceKey]);
 
+  // A comment picked out of the submit form's pending list, waiting for its
+  // card to appear so it can be scrolled to. It is not there the moment it is
+  // picked: switching to a commit's view refetches that commit's diff, and a
+  // file only mounts its rows once it nears the viewport — so this unfolds the
+  // file, asks it to mount, and retries each frame until the card turns up or
+  // ~90 frames have passed. `path` is null for a commit-level comment, which
+  // renders on the Commits tab and has no file to unfold.
+  const [jumpThread, setJumpThread] = useState<{ id: string; path: string | null } | null>(null);
+  useEffect(() => {
+    if (!jumpThread) return;
+    const { id, path } = jumpThread;
+    let raf = 0;
+    let framesLeft = 90;
+    const tick = () => {
+      if (path) {
+        // A file ticked viewed arrives folded, and a folded file renders
+        // neither its own threads nor any of its lines'.
+        setCollapsed((prev) => {
+          if (!prev.paths.has(path)) return prev; // same object ⇒ no re-render
+          const paths = new Set(prev.paths);
+          paths.delete(path);
+          return { ...prev, paths };
+        });
+        revealFns.current.get(path)?.();
+      }
+      const el = document.getElementById(threadDomId(id));
+      if (el) {
+        el.scrollIntoView({ block: 'center' });
+        // Restart the highlight rather than let a second jump to the same
+        // comment land silently: removing the class and reading a layout
+        // property forces the animation to play again.
+        el.classList.remove('thread-found');
+        void el.offsetWidth;
+        el.classList.add('thread-found');
+        setJumpThread(null);
+        return;
+      }
+      if (--framesLeft <= 0) {
+        setJumpThread(null);
+        return;
+      }
+      raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [jumpThread]);
+
+  // Put the review on the one surface that renders a given comment, then let
+  // the effect above scroll to it. Which surface that is follows the anchor:
+  // a commit-level comment only ever renders in the commit list, and everything
+  // else renders in the diff — narrowed to the commit it was written on, or the
+  // whole-diff view when that is where it was written. The two are told apart
+  // by the head commit, because a comment written in the whole-diff view is
+  // anchored to it by default (Orchestrator#addComment). A comment written on
+  // the head commit's own diff is therefore indistinguishable from one written
+  // in the whole diff and lands in the whole diff, which renders it too.
+  const goToThread = useCallback(
+    (t: Thread) => {
+      if (!t.anchor_file) {
+        onOpenCommitList?.();
+        setJumpThread({ id: t.id, path: null });
+        return;
+      }
+      const onCommit = !!t.anchor_commit && t.anchor_commit !== review?.headCommit;
+      setView(onCommit ? t.anchor_commit : 'ALL');
+      // Which path the diff files it under: only a file-level thread follows a
+      // rename, and only in the whole-diff view (see threadsByFile above).
+      const path = !onCommit && t.anchor_line == null ? (t.display_file ?? t.anchor_file) : t.anchor_file;
+      setJumpThread({ id: t.id, path });
+    },
+    [onOpenCommitList, setView, review?.headCommit],
+  );
+
   // Conversation renders nothing (its UI lives in RequestDetail); bail before
   // the loading box so it never flashes on that tab.
   if (tab === 'conversation') return <></>;
   if (!review) return <div className="review-panel">Loading…</div>;
 
-  const pendingCount = review.threads.filter((t) => t.submitted === 0).length;
+  // The comments still waiting to go to the agent, in the order they were
+  // written (the server lists threads by created_at) — counted on the Submit
+  // button, and listed inside its form so one can be found again.
+  const pending = review.threads.filter((t) => t.submitted === 0);
   const viewedCount = files.filter((f) => review.viewedFiles[f.path] === fileHash(f)).length;
   // Null for a PR: no agent to be working, no base branch of ours to merge into.
   const task = review.task;
@@ -1382,7 +1493,13 @@ export default function ReviewView({
                 {task?.run_state === 'blocked' ? 'rate-limited' : 'agent working'}
               </span>
             ) : null}
-            <ReviewSubmitMenu pendingCount={pendingCount} busy={!!busy} busyLabel={busy} onSubmit={submit} />
+            <ReviewSubmitMenu
+              pending={pending}
+              busy={!!busy}
+              busyLabel={busy}
+              onSubmit={submit}
+              onGoTo={goToThread}
+            />
             <MergeMenu
               base={base}
               busy={busy}
@@ -2912,17 +3029,22 @@ const overlayOpen = (el?: Element | null): boolean =>
 // Note text is local state, same reasoning as CommentComposer: typing it doesn't
 // re-render ReviewView (and with it every file's diff table).
 function ReviewSubmitMenu({
-  pendingCount,
+  pending,
   busy,
   busyLabel,
   onSubmit,
+  onGoTo,
 }: {
-  pendingCount: number;
+  pending: Thread[];
   busy: boolean;
   busyLabel: string;
   onSubmit: (note: string | undefined) => void;
+  onGoTo: (t: Thread) => void;
 }): React.ReactElement {
   const [open, setOpen] = useState(false);
+  // Whether the pending-comment list under the count is unfolded. Its own
+  // state, so opening the form doesn't reopen the list along with it.
+  const [listOpen, setListOpen] = useState(false);
   const [note, setNote] = useState('');
   const noteAttach = useAttachments();
   const ref = useRef<HTMLDivElement | null>(null);
@@ -2930,10 +3052,17 @@ function ReviewSubmitMenu({
     if (!open) return;
     const onDown = (e: MouseEvent) => {
       const t = e.target as Element | null;
-      if (ref.current && !ref.current.contains(t) && !overlayOpen(t)) setOpen(false);
+      if (ref.current && !ref.current.contains(t) && !overlayOpen(t)) {
+        setListOpen(false);
+        setOpen(false);
+      }
     };
+    // Escape closes the list first and the form only once the list is shut, so
+    // one keystroke never takes away both.
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !overlayOpen()) setOpen(false);
+      if (e.key !== 'Escape' || overlayOpen()) return;
+      if (listOpen) setListOpen(false);
+      else setOpen(false);
     };
     window.addEventListener('mousedown', onDown);
     window.addEventListener('keydown', onKey);
@@ -2941,7 +3070,8 @@ function ReviewSubmitMenu({
       window.removeEventListener('mousedown', onDown);
       window.removeEventListener('keydown', onKey);
     };
-  }, [open]);
+  }, [open, listOpen]);
+  const pendingCount = pending.length;
   // Nothing to submit: no comments waiting to go to the agent and no note of
   // their own — submitting would hand it an empty turn.
   const empty = pendingCount === 0 && !note && noteAttach.isEmpty;
@@ -2950,13 +3080,26 @@ function ReviewSubmitMenu({
     onSubmit(noteAttach.withAttachments(note) || undefined);
     setNote('');
     noteAttach.clear();
+    setListOpen(false);
     setOpen(false);
+  };
+  // Picking a comment navigates the review to it, so the form that was covering
+  // it closes on the way.
+  const goTo = (t: Thread) => {
+    setListOpen(false);
+    setOpen(false);
+    onGoTo(t);
   };
   return (
     <div className="review-submit" ref={ref}>
       <button
         className="review-submit-open"
-        onClick={() => setOpen((o) => !o)}
+        // Either way round: a form opened afresh shouldn't come back with the
+        // list still unfolded from last time.
+        onClick={() => {
+          setListOpen(false);
+          setOpen((o) => !o);
+        }}
         disabled={busy}
         aria-haspopup="dialog"
         aria-expanded={open}
@@ -2980,11 +3123,45 @@ function ReviewSubmitMenu({
             onSubmit={send}
           />
           <div className="rsp-foot">
-            <span className="rsp-pending">
-              {pendingCount
-                ? `${pendingCount} pending comment${pendingCount === 1 ? '' : 's'}`
-                : 'No pending comments'}
-            </span>
+            {pendingCount ? (
+              <div className="rsp-pending-wrap">
+                <button
+                  className="rsp-pending rsp-pending-open"
+                  onClick={() => setListOpen((o) => !o)}
+                  aria-haspopup="menu"
+                  aria-expanded={listOpen}
+                  title="Show them; pick one to go to it"
+                >
+                  {pendingCount} pending comment{pendingCount === 1 ? '' : 's'}
+                </button>
+                {listOpen && (
+                  <div className="rsp-list" role="menu" aria-label="Pending comments">
+                    {pending.map((t) => {
+                      // The newest comment, not the oldest: a thread is also
+                      // pending when the human replies to one the agent has
+                      // already answered, and it's that reply they are looking
+                      // for.
+                      const last = t.comments[t.comments.length - 1];
+                      return (
+                        <button
+                          key={t.id}
+                          className="rsp-list-item"
+                          role="menuitem"
+                          onClick={() => goTo(t)}
+                        >
+                          <span className="rsp-item-loc">
+                            <ThreadLocation thread={t} />
+                          </span>
+                          {last && <span className="rsp-item-text">{summarize(last.body, 90)}</span>}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            ) : (
+              <span className="rsp-pending">No pending comments</span>
+            )}
             <button className="rsp-submit" onClick={send} disabled={busy || empty}>
               Submit review
             </button>
@@ -3161,7 +3338,7 @@ export function ThreadCard({
   if (collapsed) {
     const last = thread.comments[thread.comments.length - 1];
     return (
-      <div className="thread resolved collapsed">
+      <div className="thread resolved collapsed" id={threadDomId(thread.id)}>
         <button className="thread-collapsed-bar" onClick={() => setExpanded(true)}>
           <span className="chevron">▸</span>
           {last && (
@@ -3179,9 +3356,11 @@ export function ThreadCard({
     );
   }
 
+  // The card has its thread's DOM id (so does the collapsed form above) so the
+  // submit form's pending-comment list can scroll to it.
   return (
     <DrawingSinkProvider value={replySink}>
-    <div className={`thread ${thread.status}`}>
+    <div className={`thread ${thread.status}`} id={threadDomId(thread.id)}>
       {/* No open/resolved tag: the card's own actions already say which of the
           two it is in — an open thread offers "Resolve", a resolved one is
           collapsed behind "Show resolved" and offers "Reopen" once expanded.

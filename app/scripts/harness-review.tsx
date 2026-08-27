@@ -8,7 +8,7 @@
 // `?fixture=commit-viewed`, `?fixture=commit-body`,
 // `?fixture=search`, `?fixture=search-codebase`, `?fixture=suggestion`,
 // `?fixture=snippet`, `?fixture=coarse-comments`, `?fixture=comment-visibility`,
-// `?fixture=submit-review`, `?fixture=integrate`,
+// `?fixture=submit-review`, `?fixture=find-comment`, `?fixture=integrate`,
 // `?fixture=hunk-expansion`, `?fixture=sticky-hunks`, `?fixture=python-docstring`,
 // `?fixture=markdown-prose`, `?fixture=latex`, `?fixture=latex-codebase`,
 // `?fixture=word-diff`, `?fixture=word-diff-block`.
@@ -26,7 +26,7 @@
 // changed row the way Orchestrator#appendToDraft does.
 import React from 'react';
 import { createRoot } from 'react-dom/client';
-import ReviewView from '../src/renderer/src/ReviewView';
+import ReviewView, { type ReviewTab } from '../src/renderer/src/ReviewView';
 import CodebaseFileView from '../src/renderer/src/CodebaseFileView';
 import DraftDetail from '../src/renderer/src/DraftDetail';
 import {
@@ -53,6 +53,10 @@ const stubContext = (fromLine: number, count: number, line: (no: number) => stri
     line(fromLine + i),
   ),
 });
+// A thread's comments, for the fixtures whose threads carry a single remark.
+const note = (id: string, author: 'human' | 'agent', body: string) => [
+  { id: `c-${id}`, author, body, linked_commits: null, created_at: Date.now() },
+];
 const REVIEW_SOURCE = { kind: 'task' as const, taskId: TASK_ID };
 const PROJECT_ID = 'p1';
 const HEAD = 'a1b2c3d4';
@@ -1233,9 +1237,6 @@ const VISIBILITY_FILES: DiffFile[] = [
 // Two open threads and two resolved ones, spread over both files, so "only
 // unresolved" and "hide all" each visibly change the diff.
 function visibilityApi(review: () => Review): StubApi {
-  const note = (id: string, author: 'human' | 'agent', body: string) => [
-    { id: `c-${id}`, author, body, linked_commits: null, created_at: Date.now() },
-  ];
   const threads = [
     makeThread({
       id: 'vOpen1',
@@ -1613,6 +1614,189 @@ function CommitPane(): React.ReactElement {
 }
 
 // ---------------------------------------------------------------------------
+// find-comment — finding a comment again after wandering off. The submit form's
+// pending count opens the list of them, and picking one puts the review back on
+// whichever surface renders it: the whole diff, one commit's diff, or the commit
+// list (the only place a comment on a whole commit appears at all).
+// ---------------------------------------------------------------------------
+
+const FIND_OLDER = '7c31be40';
+const FIND_COMMITS = [
+  makeCommit({ sha: FIND_OLDER, shortSha: '7c31be4', subject: 'orchestrator: write the request index before each turn' }),
+  makeCommit({ sha: HEAD, shortSha: 'a1b2c3d', subject: 'orchestrator: search the request index from the container' }),
+];
+
+const indexFile = (hunk: DiffFile['hunks'][number]): DiffFile =>
+  makeFile({ path: 'orchestrator/src/request-index.ts', hunks: [hunk] });
+
+// The prompt fragment the head commit added, on its own.
+const FIND_PROMPT_FILE: DiffFile = makeFile({
+  path: 'orchestrator/prompts/subprompts/find-requests.njk',
+  status: 'added',
+  hunks: [
+    {
+      oldStart: 0,
+      oldCount: 0,
+      newStart: 1,
+      newCount: 4,
+      header: '',
+      lines: [
+        { type: 'add', oldNo: null, newNo: 1, text: 'The other requests filed against this project are searchable with' },
+        { type: 'add', oldNo: null, newNo: 2, text: 'the `find_requests` tool. Use it when this request leans on earlier' },
+        { type: 'add', oldNo: null, newNo: 3, text: 'work, or to turn a commit from `git log` into the request that' },
+        { type: 'add', oldNo: null, newNo: 4, text: 'produced it.' },
+      ],
+    },
+  ],
+});
+
+// What each commit changed on its own — the diff the review narrows to when a
+// comment written on that commit is picked. request-index.ts is changed by both,
+// so its line numbers differ between the two.
+const FIND_BY_SHA: Record<string, DiffFile[]> = {
+  [FIND_OLDER]: [
+    indexFile({
+      oldStart: 8,
+      oldCount: 3,
+      newStart: 8,
+      newCount: 5,
+      header: 'function writeRequestIndex()',
+      lines: [
+        { type: 'context', oldNo: 8, newNo: 8, text: 'export function writeRequestIndex(db, task, dir) {' },
+        { type: 'add', oldNo: null, newNo: 9, text: '  if (!project.request_query_enabled) return;' },
+        { type: 'add', oldNo: null, newNo: 10, text: '  const rows = listRequests(db, task.project_id);' },
+        { type: 'context', oldNo: 9, newNo: 11, text: '  fs.writeFileSync(join(dir, "requests.json"), JSON.stringify(rows));' },
+        { type: 'context', oldNo: 10, newNo: 12, text: '}' },
+      ],
+    }),
+  ],
+  [HEAD]: [
+    indexFile({
+      oldStart: 8,
+      oldCount: 5,
+      newStart: 8,
+      newCount: 6,
+      header: 'function writeRequestIndex()',
+      lines: [
+        { type: 'context', oldNo: 8, newNo: 8, text: 'export function writeRequestIndex(db, task, dir) {' },
+        { type: 'context', oldNo: 9, newNo: 9, text: '  if (!project.request_query_enabled) return;' },
+        { type: 'context', oldNo: 10, newNo: 10, text: '  const rows = listRequests(db, task.project_id);' },
+        { type: 'add', oldNo: null, newNo: 11, text: '  const index = rows.map((r) => ({ ...r, text: summarize(r.request_text) }));' },
+        { type: 'context', oldNo: 11, newNo: 12, text: '  fs.writeFileSync(join(dir, "requests.json"), JSON.stringify(rows));' },
+        { type: 'context', oldNo: 12, newNo: 13, text: '}' },
+      ],
+    }),
+    FIND_PROMPT_FILE,
+  ],
+};
+
+// The whole branch: both commits' additions to request-index.ts land in one
+// hunk, plus the file the head commit added.
+const FIND_FILES: DiffFile[] = [
+  indexFile({
+    oldStart: 8,
+    oldCount: 3,
+    newStart: 8,
+    newCount: 6,
+    header: 'function writeRequestIndex()',
+    lines: [
+      { type: 'context', oldNo: 8, newNo: 8, text: 'export function writeRequestIndex(db, task, dir) {' },
+      { type: 'add', oldNo: null, newNo: 9, text: '  if (!project.request_query_enabled) return;' },
+      { type: 'add', oldNo: null, newNo: 10, text: '  const rows = listRequests(db, task.project_id);' },
+      { type: 'add', oldNo: null, newNo: 11, text: '  const index = rows.map((r) => ({ ...r, text: summarize(r.request_text) }));' },
+      { type: 'context', oldNo: 9, newNo: 12, text: '  fs.writeFileSync(join(dir, "requests.json"), JSON.stringify(rows));' },
+      { type: 'context', oldNo: 10, newNo: 13, text: '}' },
+    ],
+  }),
+  FIND_PROMPT_FILE,
+];
+
+// One of each kind of anchor, because each one is found again somewhere else.
+const FIND_THREADS = [
+  makeThread({
+    id: 'thLine',
+    anchor_commit: HEAD,
+    anchor_file: 'orchestrator/src/request-index.ts',
+    anchor_line: 11,
+    display_line: 11,
+    submitted: 0,
+    comments: note('cLine', 'human', '`index` is built and then never used — did you mean to write it instead of `rows`?'),
+  }),
+  makeThread({
+    id: 'thFile',
+    anchor_commit: HEAD,
+    anchor_file: 'orchestrator/prompts/subprompts/find-requests.njk',
+    anchor_line: null,
+    display_line: null,
+    submitted: 0,
+    comments: note('cFile', 'human', 'Worth saying here that the agent never sees its own request in the results.'),
+  }),
+  makeThread({
+    id: 'thOnCommit',
+    anchor_commit: FIND_OLDER,
+    anchor_file: 'orchestrator/src/request-index.ts',
+    anchor_line: 9,
+    display_line: 9,
+    submitted: 0,
+    comments: note('cOnCommit', 'human', 'This reads the project before the guard that would tell us it exists.'),
+  }),
+  makeThread({
+    id: 'thWholeCommit',
+    anchor_commit: FIND_OLDER,
+    anchor_file: null,
+    anchor_line: null,
+    display_line: null,
+    submitted: 0,
+    comments: note('cWholeCommit', 'human', 'Squash this one into the commit after it — on its own it leaves the file broken.'),
+  }),
+];
+
+function findCommentApi(): StubApi {
+  return {
+    getReview: async () =>
+      makeReview({
+        task: makeTask({ project_id: PROJECT_ID, head_commit: HEAD, ...FIXTURES['find-comment'].task }),
+        diff: { files: JSON.parse(JSON.stringify(FIND_FILES)) },
+        commits: FIND_COMMITS,
+        headCommit: HEAD,
+        threads: JSON.parse(JSON.stringify(FIND_THREADS)),
+      }),
+    getDiff: async (_source, ref) => ({
+      ref,
+      files: JSON.parse(JSON.stringify(ref === 'ALL' ? FIND_FILES : (FIND_BY_SHA[ref] ?? []))),
+    }),
+    getDiffContext: async (_source, _ref, _file, fromLine, count) =>
+      stubContext(fromLine, count, (no) => `  // context line ${no}`),
+    lspQuery: async () => ({ status: 'no-server', ext: '.ts' }),
+    listSideQuestions: async () => [],
+  };
+}
+
+// Which tab and which commit are on screen belong to RequestDetail in the app;
+// here they belong to the harness, so a comment picked out of the submit form
+// really moves the review the way it does there — including off Files changed
+// altogether, which is where a comment on a whole commit sends it.
+function FindCommentPane(): React.ReactElement {
+  const [tab, setTab] = React.useState<ReviewTab>('files');
+  const [view, setView] = React.useState('ALL');
+  return (
+    <div className="detail">
+      <ReviewView
+        source={REVIEW_SOURCE}
+        tab={tab}
+        view={view}
+        setView={setView}
+        onOpenCommit={(sha) => {
+          setView(sha);
+          setTab('files');
+        }}
+        onOpenCommitList={() => setTab('commits')}
+      />
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
 
 // ---------------------------------------------------------------------------
 // commit-body — the Commits tab showing a commit's message body. The row lists
@@ -1677,6 +1861,14 @@ const FIXTURES: Record<string, Fixture> = {
     caption: 'Files changed — one commit at a time',
     api: commitViewedApi,
     pane: () => <CommitPane />,
+  },
+  'find-comment': {
+    task: { id: TASK_ID, title: 'findable comments in review' },
+    subject: FIND_COMMITS[1].subject,
+    files: FIND_FILES,
+    caption: 'Files changed  ·  four comments pending',
+    api: findCommentApi,
+    pane: () => <FindCommentPane />,
   },
   'review-state': {
     task: { id: TASK_ID, title: 'diff resets after comment', request_text: 'In the review diff, when I mark files as viewed…' },

@@ -6368,6 +6368,80 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   font-size: 11px;
   color: var(--muted);
 }
+/* The pending count doubles as the way back to any one of those comments: a
+   dotted underline marks it as something to click, and the list it opens is
+   anchored to the count rather than to the form, so it reads as belonging to
+   it. It hangs below the form's bottom edge, which nothing clips — the form
+   itself already escapes the review bar the same way. */
+.rsp-pending-wrap {
+  position: relative;
+  display: inline-flex;
+}
+.review-bar .rsp-pending-open {
+  padding: 0;
+  border: none;
+  background: none;
+  font-size: 11px;
+  color: var(--muted);
+  text-decoration: underline dotted;
+  text-underline-offset: 3px;
+}
+.review-bar .rsp-pending-open:hover {
+  color: var(--text);
+}
+.rsp-list {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  z-index: 1; /* over the form's own note box, which it hangs across */
+  width: 440px;
+  max-width: calc(100vw - 32px);
+  max-height: min(320px, 50vh);
+  overflow-y: auto;
+  padding: 4px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+  transform-origin: top left;
+  animation: popover-in 120ms var(--m3-emphasized-decelerate);
+}
+/* Two lines per comment: where it is, then the start of what it says. The text
+   is what the human recognizes, so it gets the readable color and the location
+   stays muted. */
+.review-bar .rsp-list-item {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  width: 100%;
+  padding: 6px 8px;
+  background: none;
+  border: none;
+  border-radius: 6px;
+  text-align: left;
+}
+.review-bar .rsp-list-item:hover {
+  background: var(--panel2);
+}
+.rsp-item-loc {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 11px;
+  color: var(--muted);
+}
+.rsp-item-loc code {
+  color: var(--status-info);
+}
+.rsp-item-text {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  color: var(--text);
+}
 .review-bar .rsp-submit {
   margin-left: auto;
   background: #2f7d4f;
@@ -8080,6 +8154,26 @@ tr.hunk.gap-only td {
    rendered under it still needs the card's reading edge and closing gap */
 .thread.collapsed > .task-suggestion-strip {
   padding: 0 10px 6px;
+}
+/* Arriving at a comment picked from the submit form's pending list. The scroll
+   lands the card in the middle of a page full of near-identical cards, so it
+   marks itself with a ring in the accent color that fades on its own; the class
+   is left on afterwards (the animation leaves nothing behind) and restarted by
+   ReviewView when the same comment is picked twice. The ring holds at full
+   strength for the first 40% and only then fades, so it is still up when the
+   reader's eye reaches the card; a fade starting at 0% is already most of the
+   way done by then. */
+@keyframes thread-found {
+  0%,
+  40% {
+    box-shadow: 0 0 0 2px var(--accent);
+  }
+  100% {
+    box-shadow: 0 0 0 2px transparent;
+  }
+}
+.thread.thread-found {
+  animation: thread-found 2s ease-out;
 }
 .thread-collapsed-bar {
   display: flex;

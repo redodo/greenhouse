@@ -157,6 +157,7 @@ export default function PrDetail({
             view={commitView}
             setView={setCommitView}
             onOpenCommit={openCommit}
+            onOpenCommitList={() => showTab('commits')}
             onMeta={setMeta}
           />
         </ErrorBoundary>

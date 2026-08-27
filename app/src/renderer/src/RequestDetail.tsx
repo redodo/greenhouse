@@ -10,7 +10,7 @@ import type {
   TaskSuggestion,
   Thread,
 } from './env';
-import ReviewView, { ThreadCard, type ReviewTab, type ReviewMeta } from './ReviewView';
+import ReviewView, { ThreadCard, ThreadLocation, type ReviewTab, type ReviewMeta } from './ReviewView';
 import ErrorBoundary from './ErrorBoundary';
 import {
   useActivity,
@@ -321,21 +321,12 @@ function ConvoThread({
   const [collapsed, setCollapsed] = useState(thread.status === 'resolved');
   return (
     <div className="convo-item">
+      {/* A coarser anchor has less to say about where it is: a file-level
+          thread names only the file, a commit-level one only the commit
+          (review-view.md §2). Shared with the submit form's pending-comment
+          list, which says where a comment is the same way. */}
       <button className="convo-loc" onClick={onOpenFiles} title="Open in Files changed">
-        {/* A coarser anchor has less to say about where it is: a file-level
-            thread names only the file, a commit-level one only the commit
-            (review-view.md §2). */}
-        <code>{thread.anchor_file ?? `commit ${thread.anchor_commit.slice(0, 8)}`}</code>
-        {thread.anchor_file != null && (
-          <span>
-            {thread.anchor_line == null
-              ? 'whole file'
-              : thread.anchor_start_line != null
-                ? `lines ${thread.anchor_start_line}–${thread.anchor_line}`
-                : `line ${thread.anchor_line}`}
-            {thread.anchor_side === 'LEFT' ? ' (old)' : ''}
-          </span>
-        )}
+        <ThreadLocation thread={thread} />
       </button>
       {!collapsed && <ThreadSnippet taskId={taskId} thread={thread} code={code} />}
       {/* refreshes ride the thread:updated events ReviewView already handles */}
@@ -1775,6 +1766,7 @@ export default function RequestDetail({
               view={commitView}
               setView={setCommitView}
               onOpenCommit={openCommit}
+              onOpenCommitList={() => showTab('commits')}
               onMeta={setMeta}
             />
           </ErrorBoundary>

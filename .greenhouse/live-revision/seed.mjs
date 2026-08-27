@@ -3,9 +3,10 @@
 // Everything a human needs to exercise the app is fabricated here, on first
 // boot, from nothing: a git repository to be the project, two clones with a
 // task branch each so a review has a real diff to render, the screenshots one
-// of them talks in (painted below, since this base ships no image tool), and
-// the rows that make them requests. Then, at the bottom, the rest of an
-// install's worth of it — twenty projects and a thousand requests — so the
+// of them talks in (painted below, since this base ships no image tool), the
+// unsent review comments that give the submit form's pending list something to
+// list, and the rows that make them requests. Then, at the bottom, the rest of
+// an install's worth of it — twenty projects and a thousand requests — so the
 // surfaces that only misbehave at scale (a rail that has to scroll, a list two
 // hundred rows long, a badge that runs out of digits) can be tried here at all.
 // There are no secrets in it and none is needed: the Claude account is the
@@ -30,7 +31,18 @@ if (fs.existsSync(path.join(STATE, 'orchestrator.db'))) {
   process.exit(0);
 }
 
-const git = (cwd, ...args) => execFileSync('git', ['-C', cwd, ...args], { encoding: 'utf8' }).trim();
+// Whatever `git config user.*` each repository below sets is meant to author
+// that repository's commits, and an ambient GIT_AUTHOR_NAME/GIT_COMMITTER_NAME
+// beats config. Nothing sets those in the Live Revision container, but a
+// Greenhouse task container sets all four, so seeding from inside one to check
+// this file authors the whole demo history as whoever is working on the repo.
+// Drop them, and the per-repository config decides as intended.
+const gitEnv = { ...process.env };
+for (const k of ['GIT_AUTHOR_NAME', 'GIT_AUTHOR_EMAIL', 'GIT_COMMITTER_NAME', 'GIT_COMMITTER_EMAIL']) {
+  delete gitEnv[k];
+}
+const git = (cwd, ...args) =>
+  execFileSync('git', ['-C', cwd, ...args], { encoding: 'utf8', env: gitEnv }).trim();
 
 // ---- the project: a small repo with a history worth browsing ---------------
 const repo = path.join(DEMO, 'acme-web');
@@ -88,7 +100,33 @@ execFileSync('git', ['clone', '-q', repo, clone]);
 git(clone, 'config', 'user.email', 'dev@acme.example');
 git(clone, 'config', 'user.name', 'Acme Developer');
 git(clone, 'checkout', '-qb', `task/${reviewing}`);
-fs.writeFileSync(path.join(clone, 'src/cart.js'), `export function subtotal(items) {
+// Two commits rather than one. A review comment stores the commit that was on
+// screen when it was written (Orchestrator#addComment), and the review reads a
+// comment on the branch head as one written in the whole diff, so a branch of a
+// single commit cannot produce a comment that belongs to one commit's own diff.
+// The pending comments seeded below need both kinds.
+const cartWithDiscountTable = `export function subtotal(items) {
+  return items.reduce((sum, item) => sum + item.price * item.qty, 0);
+}
+
+export function discountFor(code) {
+  return code === 'SPRING' ? 0.1 : 0;
+}
+
+export function total(items, taxRate) {
+  return subtotal(items) * (1 + taxRate);
+}
+
+export function itemCount(items) {
+  return items.reduce((n, item) => n + item.qty, 0);
+}
+`;
+fs.writeFileSync(path.join(clone, 'src/cart.js'), cartWithDiscountTable);
+git(clone, 'add', '-A');
+git(clone, 'commit', '-qm', 'cart: work out the discount a code is worth');
+const discountCommit = git(clone, 'rev-parse', 'HEAD');
+
+const cartAtHead = `export function subtotal(items) {
   return items.reduce((sum, item) => sum + item.price * item.qty, 0);
 }
 
@@ -104,7 +142,8 @@ export function total(items, taxRate, code) {
 export function itemCount(items) {
   return items.reduce((n, item) => n + item.qty, 0);
 }
-`);
+`;
+fs.writeFileSync(path.join(clone, 'src/cart.js'), cartAtHead);
 git(clone, 'add', '-A');
 git(clone, 'commit', '-qm', 'cart: apply a discount code to the total');
 const head = git(clone, 'rev-parse', 'HEAD');
@@ -179,6 +218,48 @@ message(reviewing, 'human', 'request',
 message(reviewing, 'agent', 'submission',
   'Added `discountFor` and threaded the code through `total`, so the discount lands before tax rather than after. The existing subtotal test still passes.',
   now - 6e5);
+
+// ---- four unsent review comments, one of every anchor ----------------------
+// They make the review's Submit button read "Submit review (4)", and the list
+// the count opens holds one row of each kind it can draw. That list is also how
+// a comment is reached again, and where it sends you depends on the anchor: a
+// comment on a whole commit is only drawn in Commits, a comment written on one
+// commit's diff sends Files changed to that commit, and a comment written in
+// the whole diff stays in the whole diff. Without these you would have to write
+// four comments by hand before any of that could be tried here.
+let threadSerial = 0;
+const pending = (body, anchor) => {
+  const id = `thpend${++threadSerial}`;
+  const row = {
+    id, task_id: reviewing, anchor_commit: head, anchor_file: null, anchor_side: 'RIGHT',
+    anchor_line: null, display_line: null, status: 'open', submitted: 0,
+    created_at: now - 5e5 + threadSerial * 6e4, ...anchor,
+  };
+  const keys = Object.keys(row);
+  db.prepare(`INSERT INTO thread (${keys.join(',')}) VALUES (${keys.map(() => '?').join(',')})`)
+    .run(...keys.map((k) => row[k]));
+  db.prepare(`INSERT INTO comment (id,thread_id,author,body,created_at) VALUES (?,?,?,?,?)`)
+    .run(`c${id}`, id, 'human', body, row.created_at);
+};
+
+// Line numbers are read out of the files rather than written down here, where
+// an edit to either version above would leave a comment on the wrong line
+// without anything failing. A comment's display line is its anchor line
+// migrated onto the branch head, so the two come from different versions.
+const lineOf = (body, needle) => body.split('\n').findIndex((l) => l.includes(needle)) + 1;
+const grossLine = lineOf(cartAtHead, 'const gross =');
+const discountFnAtCommit = lineOf(cartWithDiscountTable, 'export function discountFor');
+const discountFnAtHead = lineOf(cartAtHead, 'export function discountFor');
+
+pending('`taxRate` still comes before `code`, so every existing caller keeps working. Worth a line in the commit message?',
+  { anchor_file: 'src/cart.js', anchor_line: grossLine, display_line: grossLine });
+pending('This file does enough now to want tests of its own, rather than only the subtotal one.',
+  { anchor_file: 'src/cart.js' });
+pending('An unknown code returns 0 rather than raising. Is that deliberate, or should a typo be loud?',
+  { anchor_commit: discountCommit, anchor_file: 'src/cart.js',
+    anchor_line: discountFnAtCommit, display_line: discountFnAtHead });
+pending('Squash this into the commit after it: on its own it adds a function nothing calls.',
+  { anchor_commit: discountCommit });
 
 // ---- fabricated screenshots ------------------------------------------------
 // The long request below is here to be scrolled, so its messages hold real
@@ -728,5 +809,6 @@ console.log(
   `[seed] ${os.hostname()}: ${counted('SELECT count(*) n FROM project')} projects, ` +
     `${counted('SELECT count(*) n FROM task')} requests, ` +
     `${counted('SELECT count(*) n FROM message')} messages, ` +
+    `${counted('SELECT count(*) n FROM thread WHERE submitted=0')} pending review comments, ` +
     `review head ${head.slice(0, 8)}, ${fs.readdirSync(attachments).length} screenshots`,
 );
