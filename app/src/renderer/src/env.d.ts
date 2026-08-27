@@ -805,6 +805,8 @@ declare global {
       rendererCrashInfo(): Promise<RendererCrash | null>;
       checkHostRepo(hostGitDir: string): Promise<{ valid: boolean; dir?: string; error?: string }>;
       listBranches(hostGitDir: string): Promise<string[]>;
+      /** Does this branch/commit name resolve in that repository? */
+      checkRef(hostGitDir: string, ref: string): Promise<{ valid: boolean }>;
       listCodebaseFiles(projectId: string, revision?: string | null): Promise<string[]>;
       codebaseLoc(projectId: string, revision?: string | null): Promise<CodebaseLoc>;
       readCodebaseFile(projectId: string, filePath: string, revision?: string | null): Promise<CodebaseFile>;

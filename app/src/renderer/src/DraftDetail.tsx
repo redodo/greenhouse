@@ -7,104 +7,7 @@ import { parseContextDirs } from './drafts';
 import { playActionSound } from './sounds';
 import ConfirmDialog from './confirm-dialog';
 import { defaultAccountSuffix, hasAccountChoice } from './accounts';
-
-// Base-branch input with branch autocomplete against the project's repo. Same
-// widget as NewRequestWindow's, kept local to each compose surface (the two
-// don't otherwise share code).
-function BranchAutocomplete({
-  value,
-  onChange,
-  onCommit,
-  hostGitDir,
-  placeholder = 'Base branch',
-}: {
-  value: string;
-  onChange: (v: string) => void;
-  onCommit: () => void;
-  hostGitDir: string;
-  placeholder?: string;
-}): React.ReactElement {
-  const [branches, setBranches] = useState<string[]>([]);
-  const [open, setOpen] = useState(false);
-  const [highlight, setHighlight] = useState(0);
-
-  useEffect(() => {
-    if (!hostGitDir.trim()) {
-      setBranches([]);
-      return;
-    }
-    let cancelled = false;
-    const t = setTimeout(() => {
-      window.api.listBranches(hostGitDir).then((b) => {
-        if (!cancelled) setBranches(b);
-      });
-    }, 200);
-    return () => {
-      cancelled = true;
-      clearTimeout(t);
-    };
-  }, [hostGitDir]);
-
-  const filtered = value
-    ? branches.filter((b) => b.toLowerCase().includes(value.toLowerCase()))
-    : branches;
-
-  const choose = (b: string) => {
-    onChange(b);
-    setOpen(false);
-    onCommit();
-  };
-
-  return (
-    <div className="path-field">
-      <input
-        placeholder={placeholder}
-        value={value}
-        onChange={(e) => {
-          onChange(e.target.value);
-          setOpen(true);
-          setHighlight(0);
-        }}
-        onFocus={() => setOpen(true)}
-        onBlur={() => {
-          setTimeout(() => setOpen(false), 120);
-          onCommit();
-        }}
-        onKeyDown={(e) => {
-          if (e.key === 'ArrowDown' && filtered.length) {
-            e.preventDefault();
-            setHighlight((h) => Math.min(h + 1, filtered.length - 1));
-          } else if (e.key === 'ArrowUp' && filtered.length) {
-            e.preventDefault();
-            setHighlight((h) => Math.max(h - 1, 0));
-          } else if (e.key === 'Enter' && open && filtered[highlight]) {
-            e.preventDefault();
-            choose(filtered[highlight]);
-          } else if (e.key === 'Escape' && open) {
-            e.stopPropagation();
-            setOpen(false);
-          }
-        }}
-      />
-      {open && filtered.length > 0 && (
-        <ul className="path-suggestions">
-          {filtered.map((b, i) => (
-            <li
-              key={b}
-              className={i === highlight ? 'active' : ''}
-              onMouseDown={(e) => {
-                e.preventDefault();
-                choose(b);
-              }}
-            >
-              {b}
-            </li>
-          ))}
-        </ul>
-      )}
-    </div>
-  );
-}
+import BranchField, { BranchErrors, branchFieldError } from './branch-field';
 
 // In-pane compose form for a DRAFT task (replaces the old new-request window).
 // Keyed on task.id by the caller so switching drafts fully remounts it, which
@@ -133,6 +36,10 @@ export default function DraftDetail({
   const [project, setProject] = useState<Project | null>(null);
   const [starting, setStarting] = useState(false);
   const [startError, setStartError] = useState<string | null>(null);
+  // What the blur check (or the one right before Submit) said about each branch
+  // field, shown under that field.
+  const [baseError, setBaseError] = useState<string | null>(null);
+  const [tipError, setTipError] = useState<string | null>(null);
 
   // Initialized once at mount (per task.id, via the caller's key) from the
   // draft row; thereafter local state is the source of truth. A previously
@@ -358,6 +265,21 @@ export default function DraftDetail({
     setStarting(true);
     setStartError(null);
     try {
+      // The same check the fields run on blur, in case neither was ever blurred
+      // (or a branch went away since the draft was written). The orchestrator
+      // checks again anyway; this is what puts the answer at the field instead
+      // of under the form.
+      const host = project.host_gitdir;
+      const [base, forkPoint] = await Promise.all([
+        branchFieldError(host, baseBranch, { required: true }),
+        branchFieldError(host, tip),
+      ]);
+      setBaseError(base);
+      setTipError(forkPoint);
+      if (base || forkPoint) {
+        setStarting(false);
+        return;
+      }
       await window.api.startDraft(task.id, {
         title,
         requestText: composed(),
@@ -410,10 +332,13 @@ export default function DraftDetail({
       <div className="grid grid-branches">
         <label className="field">
           <span>Base branch</span>
-          <BranchAutocomplete
+          <BranchField
             value={baseBranch}
             onChange={setBaseBranch}
             onCommit={() => save({ baseBranch })}
+            onError={setBaseError}
+            invalid={!!baseError}
+            required
             hostGitDir={project?.host_gitdir ?? ''}
           />
         </label>
@@ -421,15 +346,18 @@ export default function DraftDetail({
           <span>
             Tip <span className="field-hint">optional, an existing branch on top of base to rework</span>
           </span>
-          <BranchAutocomplete
+          <BranchField
             value={tip}
             onChange={setTip}
             onCommit={() => save({ tip })}
+            onError={setTipError}
+            invalid={!!tipError}
             hostGitDir={project?.host_gitdir ?? ''}
             placeholder="Fork off the base branch"
           />
         </label>
       </div>
+      <BranchErrors base={baseError} tip={tipError} />
 
       <label className="field-label">Description</label>
       <CommentBox

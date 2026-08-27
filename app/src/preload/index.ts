@@ -192,6 +192,10 @@ const api = {
     ipcRenderer.invoke('orchestrator:cmd', 'checkHostRepo', { hostGitDir }),
   listBranches: (hostGitDir: string) =>
     ipcRenderer.invoke('orchestrator:cmd', 'listBranches', { hostGitDir }) as Promise<string[]>,
+  checkRef: (hostGitDir: string, ref: string) =>
+    ipcRenderer.invoke('orchestrator:cmd', 'checkRef', { hostGitDir, ref }) as Promise<{
+      valid: boolean;
+    }>,
   listCodebaseFiles: (projectId: string, revision?: string | null) =>
     ipcRenderer.invoke('orchestrator:cmd', 'listCodebaseFiles', { projectId, revision }) as Promise<string[]>,
   codebaseLoc: (projectId: string, revision?: string | null) =>

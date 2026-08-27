@@ -9256,6 +9256,27 @@ section {
   grid-template-columns: 1fr 1fr;
   align-items: end;
 }
+/* Their two messages, in a row of their own with the same columns, so each one
+   is under the field it is about. Inside the field it would have lifted that
+   input out of line with the other, which `align-items: end` above bottom-aligns
+   the two labels to keep. */
+.compose-window .branch-errors,
+.draft-detail .branch-errors {
+  margin: -6px 0 10px;
+}
+.field-error {
+  font-size: 12px;
+  color: var(--status-error);
+  animation: m3-act-in 180ms var(--m3-emphasized-decelerate);
+}
+@media (prefers-reduced-motion: reduce) {
+  .field-error {
+    animation: none;
+  }
+}
+.path-field input.invalid {
+  border-color: var(--status-error);
+}
 .field-hint {
   font-size: 11px;
   font-weight: normal;

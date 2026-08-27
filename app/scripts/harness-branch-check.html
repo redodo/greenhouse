@@ -1,0 +1,32 @@
+<!doctype html>
+<!--
+  Harness for the new-request form refusing a base branch the repository does
+  not have: the REAL NewRequestWindow on a stubbed IPC layer, with only the
+  orchestrator's own check faked; see harness-branch-check.tsx.
+  ./harness-branch-check.bundle.js is built on the fly by
+  scripts/screenshot-branch-check.sh (esbuild, gitignored); not checked in.
+-->
+<html data-theme="blue" data-mode="dark">
+  <head>
+    <meta charset="utf-8" />
+    <link rel="stylesheet" href="../src/renderer/src/styles.css" />
+    <style>
+      html,
+      body,
+      #root {
+        height: 100%;
+      }
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--text);
+        font-family:
+          'IBM Plex Sans', system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script src="./harness-branch-check.bundle.js"></script>
+  </body>
+</html>
