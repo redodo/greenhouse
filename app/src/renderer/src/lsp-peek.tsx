@@ -340,7 +340,7 @@ export function ensureResolvable(source: LspSource, file: string, line: number, 
   const pending = resolvablePending.get(key);
   if (pending) return pending;
   const pos = { file, line: line - 1, character }; // 0-based for the LSP, like every other query call site
-  const p = Promise.all([
+  const asked = Promise.all([
     treeFor(source).query( { ...pos, kind: 'definition' }),
     treeFor(source).query( { ...pos, kind: 'references' }),
   ])
@@ -349,15 +349,24 @@ export function ensureResolvable(source: LspSource, file: string, line: number, 
     // affordance would look like the identifier simply isn't known.
     .then(([d, r]) => {
       if (d.status === 'no-server' && r.status === 'no-server') noServerExts.add(extKey(source, file));
-      return (
-        (d.status === 'ok' && ((d.locations?.length ?? 0) > 0 || !!d.note)) ||
-        (r.status === 'ok' && (r.locations?.length ?? 0) > 0)
-      );
+      return {
+        ok:
+          (d.status === 'ok' && ((d.locations?.length ?? 0) > 0 || !!d.note)) ||
+          (r.status === 'ok' && (r.locations?.length ?? 0) > 0),
+        // An `error` answer (or a rejected call, the catch below) is a lookup
+        // that failed (a server that died, a container start that timed out),
+        // not a verdict on the token. Answer "not resolvable" for now but leave
+        // it uncached: cached, a single failed launch would withhold the hover
+        // affordance from every token it queried for the rest of the session,
+        // even after the server recovers.
+        verdict: d.status !== 'error' && r.status !== 'error',
+      };
     })
-    .catch(() => false);
+    .catch(() => ({ ok: false, verdict: false }));
+  const p = asked.then(({ ok }) => ok);
   resolvablePending.set(key, p);
-  p.then((ok) => {
-    resolvableCache.set(key, ok);
+  asked.then(({ ok, verdict }) => {
+    if (verdict) resolvableCache.set(key, ok);
     resolvablePending.delete(key);
   });
   return p;

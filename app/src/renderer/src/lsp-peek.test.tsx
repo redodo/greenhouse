@@ -245,6 +245,28 @@ describe('ensureResolvable', () => {
     await expect(ensureResolvable(source, 'src/f.ts', 1, 0)).resolves.toBe(true);
     await expect(ensureResolvable(source, 'src/f.ts', 1, 4)).resolves.toBe(false);
   });
+  it('does not cache a failed lookup as "not resolvable"; the next hover asks again', async () => {
+    // An `error` is a lookup that failed (a dying server, a container start
+    // that timed out), not a verdict on the token. Caching it as false withheld
+    // the hover affordance from every token the failed launch was asked about,
+    // for the rest of the session, even after the server recovered.
+    const api = installApi();
+    const src = { kind: 'task' as const, taskId: 'transient-1' };
+    api.lspQuery.mockResolvedValue({ status: 'error', reason: 'language server exited (code 137)' } as LspResult);
+    await expect(ensureResolvable(src, 'src/t.ts', 1, 0)).resolves.toBe(false);
+    const afterFailure = api.lspQuery.mock.calls.length;
+    // The server is back. The same token must be asked about again, and resolve.
+    api.lspQuery.mockResolvedValue({
+      status: 'ok',
+      kind: 'definition',
+      locations: [{ path: 'src/foo.ts', line: 3, character: 5, preview: '' }],
+    } as LspResult);
+    await expect(ensureResolvable(src, 'src/t.ts', 1, 0)).resolves.toBe(true);
+    expect(api.lspQuery.mock.calls.length).toBe(afterFailure + 2);
+    // …and the recovered verdict IS cached, as usual.
+    await ensureResolvable(src, 'src/t.ts', 1, 0);
+    expect(api.lspQuery.mock.calls.length).toBe(afterFailure + 2);
+  });
 });
 
 describe('identifierStarts', () => {
