@@ -556,6 +556,18 @@ Three rules keep it honest:
   composer) carries no tag at all, so a right-click there falls through to
   Chromium's own menu, which is the one with Copy and Paste in it.
 
+Under those items, on a **single commit's** diff only, the menu ends with a
+two-column row stepping to the **previous or next commit**, picked by `p` and `n`:
+the same letters the Files changed tab already listens for, and the same two steps
+as the commit header's Prev/Next buttons. It is there for the reason the
+rest of the menu is: that header scrolls off the top of a long commit, so the way
+to the next one goes with the file being read. Two things about it differ from
+the rules above. It is one row of two items rather than two stacked items
+(`context-menu.tsx`'s `ContextMenuRow`, which also draws the rule above it and
+the one between them), and at either end of the commit list the half with nowhere
+to step is **disabled rather than left out**, so both directions stay in the same
+place. The whole-branch diff (`ALL`) has no commit selected and so has no row.
+
 ---
 
 ## 10. Syntax highlighting is a function of the whole file

@@ -1283,3 +1283,27 @@ export function ExpandFileIcon(): React.ReactElement {
     </MenuIcon>
   );
 }
+
+// Plain back and forward arrows, the pair every browser toolbar uses for
+// stepping through a list one item at a time: a full-width shaft with a
+// chevron head on it. Drawn at MenuIcon's weight so they sit in the diff
+// right-click menu's icon column beside the drawn-object glyphs above them,
+// where anything more detailed (a commit node on the shaft, say) only reads as
+// noise at 15px.
+export function ArrowLeftIcon(): React.ReactElement {
+  return (
+    <MenuIcon>
+      <path d="M19.6 12H4.4" />
+      <path d="m10.6 5.6-6.2 6.4 6.2 6.4" />
+    </MenuIcon>
+  );
+}
+
+export function ArrowRightIcon(): React.ReactElement {
+  return (
+    <MenuIcon>
+      <path d="M4.4 12h15.2" />
+      <path d="m13.4 5.6 6.2 6.4-6.2 6.4" />
+    </MenuIcon>
+  );
+}

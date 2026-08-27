@@ -556,8 +556,8 @@ replayed on the orchestrator's own 300ms snapshot throttle. It runs past the end
 the build too, because the box going away with it is as much the behaviour as the
 box: `-early.png` (filling), `-late.png` (the tail at `Successfully tagged`),
 `-agent.png` (the agent engaged, peek box in its place). Same `SPEED` dial.
-The twelve that mount `ReviewView` — `screenshot-review-state.sh`,
-`screenshot-commit-viewed.sh`,
+The thirteen that mount `ReviewView` — `screenshot-review-state.sh`,
+`screenshot-commit-viewed.sh`, `screenshot-commit-nav-menu.sh`,
 `screenshot-search-sheet.sh` (twice: `SURFACE=codebase` gives the Codebase tab),
 `screenshot-diff-search.sh`,
 `screenshot-snippet-request.sh`, `screenshot-suggestion.sh`,
@@ -687,6 +687,12 @@ both change the same file, where ticking that file off in one and stepping to th
 other with Next shows the mark (and the fold it causes) belonging to the commit it
 was made in. Its fixture keeps its viewed marks in memory and never reloads the
 page, so `file://` is enough. Writes `-viewed.png` / `-next.png` / `-back.png`.
+
+`screenshot-commit-nav-menu.sh` drives the same two commits from the diff's
+right-click menu instead of the commit header: the Prev. / Next commit pair the
+menu adds while one commit's diff is on screen, with the half that has no commit
+to step to disabled. Writes `-first.png` / `-stepped.png` /
+`-last.png` and a `-crop.png` framing of each menu.
 
 ## Benchmarking launch (headless)
 

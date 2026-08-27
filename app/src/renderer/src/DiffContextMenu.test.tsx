@@ -10,7 +10,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import ReviewView from './ReviewView';
 import type { DiffFile, DiffHunk, Review, ReviewSource } from './env';
-import { makeComment, makeReviewOf, makeThread } from './test-fixtures';
+import { makeComment, makeCommit, makeReviewOf, makeThread } from './test-fixtures';
 
 // One hunk of two lines starting at `newStart`, tagged so each hunk's content
 // (and therefore its hash) is distinct.
@@ -78,6 +78,8 @@ function installApi(files: DiffFile[] = [THREE, SINGLE], overrides: Partial<Revi
       reload();
     }),
     openInEditor: vi.fn().mockResolvedValue(true),
+    // What a single commit's Files changed tab renders instead of review.diff.
+    getDiff: vi.fn().mockImplementation(async () => ({ files: JSON.parse(JSON.stringify(files)) })),
     getDiffContext: vi.fn().mockResolvedValue({ lines: Array.from({ length: 4 }, (_, i) => `ctx line ${i}`) }),
     listSideQuestions: vi.fn().mockResolvedValue([]),
   };
@@ -101,12 +103,28 @@ function installDomStubs(): void {
 
 const TASK: ReviewSource = { kind: 'task', taskId: 't1' };
 
-const renderReview = (source: ReviewSource = TASK) =>
+// Three commits, oldest first, so a middle one has both a previous and a next.
+const COMMITS = [
+  makeCommit({ sha: 'aaaaaa1', shortSha: 'aaaaaa1', subject: 'first' }),
+  makeCommit({ sha: 'bbbbbb2', shortSha: 'bbbbbb2', subject: 'second' }),
+  makeCommit({ sha: 'cccccc3', shortSha: 'cccccc3', subject: 'third' }),
+];
+
+const renderReview = (source: ReviewSource = TASK, view = 'ALL', setView: (v: string) => void = () => {}) =>
   render(
     <div className="detail">
-      <ReviewView source={source} tab="files" view="ALL" setView={() => {}} onOpenCommit={() => {}} />
+      <ReviewView source={source} tab="files" view={view} setView={setView} onOpenCommit={() => {}} />
     </div>,
   );
+
+/** The commit-level Files changed tab, showing `COMMITS[idx]`'s own diff. */
+function renderCommit(idx: number, files: DiffFile[] = [SINGLE]) {
+  const setView = vi.fn();
+  const api = installApi(files, { commits: COMMITS });
+  return { ...renderReview(TASK, COMMITS[idx].sha, setView), api, setView };
+}
+
+const menuitem = (name: string) => screen.getByRole('menuitem', { name }) as HTMLButtonElement;
 
 const fileEl = (path: string) => screen.getByText(path).closest('.file') as HTMLElement;
 const hunkBoxes = (path: string) =>
@@ -271,6 +289,66 @@ describe('the diff’s right-click menu', () => {
     expect(titles()[1]).toBe('Mark hunk as viewed');
     act(() => screen.getByRole('menuitem', { name: 'Mark hunk as viewed' }).click());
     await waitFor(() => expect(hunkBoxes('src/many.ts').map((b) => b.checked)).toEqual([false, true, false]));
+  });
+
+  it('steps to the next or previous commit on a single commit’s diff, and offers neither on the full one', async () => {
+    const { setView } = renderCommit(1);
+    await screen.findByText('src/one.ts');
+
+    rightClickHead('src/one.ts');
+    expect(titles()).toEqual([
+      'Mark file as viewed',
+      'Collapse file',
+      'Open file in editor',
+      'Prev. commit',
+      'Next commit',
+    ]);
+    act(() => menuitem('Next commit').click());
+    expect(setView).toHaveBeenCalledWith('cccccc3');
+
+    cleanup();
+    installApi([SINGLE], { commits: COMMITS });
+    renderReview();
+    await screen.findByText('src/one.ts');
+    rightClickHead('src/one.ts');
+    expect(titles()).toEqual(['Mark file as viewed', 'Collapse file', 'Open file in editor']);
+  });
+
+  it('picks either direction by its letter, the same p and n the tab already listens for', async () => {
+    const { setView } = renderCommit(1);
+    await screen.findByText('src/one.ts');
+
+    rightClickHead('src/one.ts');
+    press('p');
+    expect(setView).toHaveBeenCalledWith('aaaaaa1');
+    // The menu closes on a pick, so the second letter needs it opened again.
+    // The count also checks the review's own p/n handler did not step as well.
+    expect(setView).toHaveBeenCalledTimes(1);
+
+    rightClickLine('src/one.ts', 0);
+    press('n');
+    expect(setView).toHaveBeenNthCalledWith(2, 'cccccc3');
+  });
+
+  it('disables the half the commit list has run out of, keeping the pair in place', async () => {
+    const { setView } = renderCommit(0);
+    await screen.findByText('src/one.ts');
+
+    rightClickHead('src/one.ts');
+    expect(menuitem('Prev. commit').disabled).toBe(true);
+    expect(menuitem('Next commit').disabled).toBe(false);
+    // Its letter is inert too, and is not passed on to the tab's own handler.
+    press('p');
+    expect(setView).not.toHaveBeenCalled();
+
+    cleanup();
+    const last = renderCommit(2);
+    await screen.findByText('src/one.ts');
+    rightClickHead('src/one.ts');
+    expect(menuitem('Prev. commit').disabled).toBe(false);
+    expect(menuitem('Next commit').disabled).toBe(true);
+    press('n');
+    expect(last.setView).not.toHaveBeenCalled();
   });
 
   it('offers the file’s menu on context revealed by an expand arrow, which is in no hunk', async () => {

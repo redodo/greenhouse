@@ -3,7 +3,7 @@
 // inside, this one is `position: fixed` at an arbitrary point — but it reuses
 // the same `.mm-item`/`.mm-title` item styling so the two read as one menu
 // idiom. The icon column down its left is this menu's own: the split button's
-// items each carry a line of description instead, and stack rather than sit on
+// items each have a line of description instead, and stack rather than sit on
 // one line.
 //
 // Renderer-side rather than an Electron menu: the main process's
@@ -27,7 +27,36 @@ export type ContextMenuItem = {
       the title. Bound to the *meaningful* word: 'w' for "Open in new window"
       underlines window, not "new". */
   accel?: string;
+  /** Drawn dimmed, not clickable, and its accelerator does nothing. Meant for
+      one half of a `ContextMenuRow` pair, where dropping the unavailable item
+      would leave a single button in a two-column row. A menu of plain items
+      still leaves out an action it cannot offer rather than disabling it. */
+  disabled?: boolean;
+  /** Put the icon after the title, at the far end of the item, instead of in
+      the icon column before it. For the second half of a `ContextMenuRow` pair,
+      whose two arrows then point outwards from the middle of the row. */
+  iconEnd?: boolean;
 };
+
+/** Two items drawn side by side on one line instead of stacked, with a
+    horizontal rule above the line and a vertical rule between them. Use it for a
+    pair that is one control in two directions (previous/next), where two
+    full-width rows would read as two unrelated actions. Both keep the padding of
+    a full-width item, so the first one's title starts at the same x as every
+    title above it. */
+export type ContextMenuRow = { row: ContextMenuItem[] };
+
+export type ContextMenuEntry = ContextMenuItem | ContextMenuRow;
+
+function isRow(entry: ContextMenuEntry): entry is ContextMenuRow {
+  return 'row' in entry;
+}
+
+/** Every item the menu holds, with each row's items flattened in place. This is
+    what the accelerator lookup searches. */
+function flatten(entries: ContextMenuEntry[]): ContextMenuItem[] {
+  return entries.flatMap((e) => (isRow(e) ? e.row : [e]));
+}
 
 /** Where in `title` an accelerator letter is underlined: the start of the first
     word beginning with it ("Open in new **w**indow"), or failing that its first
@@ -54,6 +83,42 @@ function ItemTitle({ item }: { item: ContextMenuItem }): React.ReactElement {
   );
 }
 
+function Item({ item, onClose }: { item: ContextMenuItem; onClose: () => void }): React.ReactElement {
+  const icon = (
+    <span className="mm-icon" aria-hidden>
+      {item.icon}
+    </span>
+  );
+  return (
+    <button
+      className={`mm-item${item.danger ? ' danger' : ''}${item.iconEnd ? ' icon-end' : ''}`}
+      role="menuitem"
+      disabled={item.disabled}
+      // The underlined letter is its own <span>, which splits the title
+      // into three text nodes; name the item outright so what a screen
+      // reader announces stays the whole title, unbroken.
+      aria-label={item.title}
+      aria-keyshortcuts={item.accel}
+      onClick={() => {
+        onClose();
+        item.onClick();
+      }}
+    >
+      {item.iconEnd ? (
+        <>
+          <ItemTitle item={item} />
+          {icon}
+        </>
+      ) : (
+        <>
+          {icon}
+          <ItemTitle item={item} />
+        </>
+      )}
+    </button>
+  );
+}
+
 export function ContextMenu({
   x,
   y,
@@ -62,7 +127,7 @@ export function ContextMenu({
 }: {
   x: number;
   y: number;
-  items: ContextMenuItem[];
+  items: ContextMenuEntry[];
   onClose: () => void;
 }): React.ReactElement {
   const ref = useRef<HTMLDivElement | null>(null);
@@ -105,7 +170,9 @@ export function ContextMenu({
         return;
       }
       if (e.ctrlKey || e.metaKey || e.altKey) return;
-      const hit = itemsRef.current.find((it) => it.accel?.toLowerCase() === e.key.toLowerCase());
+      const hit = flatten(itemsRef.current).find(
+        (it) => !it.disabled && it.accel?.toLowerCase() === e.key.toLowerCase(),
+      );
       if (!hit) return;
       swallow();
       onClose();
@@ -148,27 +215,23 @@ export function ContextMenu({
   }, [onClose, x, y]);
   return (
     <div className="ctx-menu-pop" role="menu" ref={ref} style={{ left: pos.left, top: pos.top }}>
-      {items.map((it) => (
-        <button
-          key={it.title}
-          className={`mm-item${it.danger ? ' danger' : ''}`}
-          role="menuitem"
-          // The underlined letter is its own <span>, which splits the title
-          // into three text nodes; name the item outright so what a screen
-          // reader announces stays the whole title, unbroken.
-          aria-label={it.title}
-          aria-keyshortcuts={it.accel}
-          onClick={() => {
-            onClose();
-            it.onClick();
-          }}
-        >
-          <span className="mm-icon" aria-hidden>
-            {it.icon}
-          </span>
-          <ItemTitle item={it} />
-        </button>
-      ))}
+      {items.map((entry) =>
+        isRow(entry) ? (
+          <div className="ctx-menu-row" key={entry.row.map((it) => it.title).join('|')}>
+            {entry.row.map((it, i) => (
+              <React.Fragment key={it.title}>
+                {/* The rule between the halves is an element of its own rather
+                    than a border on the button, whose rounded corners would bend
+                    the ends of it. */}
+                {i > 0 && <span className="ctx-menu-div" aria-hidden />}
+                <Item item={it} onClose={onClose} />
+              </React.Fragment>
+            ))}
+          </div>
+        ) : (
+          <Item key={entry.title} item={entry} onClose={onClose} />
+        ),
+      )}
     </div>
   );
 }

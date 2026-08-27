@@ -28,6 +28,8 @@ import {
   CollapseFileIcon,
   ExpandFileIcon,
   OpenExternalIcon,
+  ArrowLeftIcon,
+  ArrowRightIcon,
 } from './icons';
 import ChecksTab from './ChecksTab';
 import { TaskSuggestionStrip } from './TaskSuggestion';
@@ -42,7 +44,7 @@ import ConfirmDialog from './confirm-dialog';
 import { useActionError, type ActionError } from './action-error';
 import { useHoverTip } from './hover-tip';
 import { OpenInEditorButton, openInEditor } from './open-in-editor';
-import { ContextMenu, type ContextMenuItem } from './context-menu';
+import { ContextMenu, type ContextMenuEntry, type ContextMenuItem } from './context-menu';
 
 export type DiffLayout = 'unified' | 'split';
 
@@ -976,6 +978,22 @@ export default function ReviewView({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [tab, view, review, setView]);
 
+  // The same two steps as an object, for the diff's right-click menu (the n/p
+  // handler above reads the list directly, since it only ever needs one of them
+  // at a time). Memoized because every FileDiff of the diff takes it as a prop,
+  // and those are memoized on their props.
+  const commitNav = useMemo<CommitNav | null>(() => {
+    const commits = review?.commits;
+    if (view === 'ALL' || !commits) return null;
+    const idx = commits.findIndex((c) => c.sha === view);
+    if (idx < 0) return null;
+    return {
+      prev: idx > 0 ? commits[idx - 1] : null,
+      next: idx < commits.length - 1 ? commits[idx + 1] : null,
+      onNav: setView,
+    };
+  }, [view, review?.commits, setView]);
+
   // 'd' toggles the diff layout between unified and split, mirroring the
   // review bar's LayoutSwitch. Applies regardless of ALL vs. a specific
   // commit view. Ignored while typing in a comment/note field.
@@ -1739,6 +1757,7 @@ export default function ReviewView({
               collapsed={collapsed.paths.has(f.path)}
               viewed={review.viewedFiles[f.path] === fileHash(f)}
               viewedHunks={viewedHunks.get(f.path)}
+              commitNav={commitNav}
               onToggleCollapse={toggleCollapse}
               onToggleViewed={toggleViewed}
               onToggleHunkViewed={toggleHunkViewed}
@@ -1916,25 +1935,47 @@ function CommentSwitch({
   );
 }
 
-// What right-clicking inside a file's diff offers — the header, or any line of
+// The two neighbours of the commit whose diff is on screen, and the setter that
+// switches to one. Precomputed by ReviewView (rather than passed as the commit
+// list plus the current sha) so a file's memoized diff only re-renders when the
+// step actually changes, and so the one place that knows the list is ordered
+// oldest to newest stays the one place.
+export type CommitNav = {
+  prev: Commit | null;
+  next: Commit | null;
+  onNav: (sha: string) => void;
+};
+
+// What right-clicking inside a file's diff offers: the header, or any line of
 // one of its hunks (context-menu.tsx does the drawing, and takes the keyboard
 // while the menu is up so each item's letter picks it). Every entry is a control
 // the diff already has, gathered at the pointer so reading a hunk halfway down a
-// long file doesn't mean travelling back up to the header to act on it: the
+// long file doesn't mean scrolling back up to the header to act on it: the
 // file's Viewed checkbox, the hunk's own, the header's fold triangle and its
 // "Open in editor".
 //
 // The two menus are one list with the file's mark first and the hunk's right
 // under it, since the file's own action is the more common one and everything
-// below that line acts on the file either way. Each of the three pairs shows only
-// the direction the thing isn't already in — the same rule the request row's menu
-// follows for Mark as read/unread — which is also what frees 'c' and 'e' to be
-// two items rather than one toggle.
+// below that line acts on the file either way. Each of the three pairs offers
+// only the direction the thing isn't already in, which is the same rule the
+// request row's menu follows for Mark as read/unread, and is also what frees 'c'
+// and 'e' to be two items rather than one toggle.
+//
+// Under all of that, on a single commit's diff only, comes the pair that steps
+// to the previous or next commit: the same two actions CommitHeader's Prev/Next
+// buttons and the 'p'/'n' shortkeys perform, and the same reason the rest of the
+// menu exists, since that header scrolls off the top of a long commit. They are
+// one two-column row rather than two stacked items (context-menu.tsx's
+// `ContextMenuRow`), with an arrow at each end of it, and the end of the commit
+// list disables its half instead of dropping it, so the row keeps both
+// directions in the same place either way. The titles are abbreviated because
+// the row holds two of them at the width one full-width item's title has.
 function diffMenuItems({
   file,
   collapsed,
   viewed,
   hunk,
+  commitNav,
   onToggleCollapse,
   onToggleViewed,
   onToggleHunkViewed,
@@ -1948,12 +1989,15 @@ function diffMenuItems({
       rather than to a hunk, and on a single-hunk file — which grows no per-hunk
       checkbox either, the file's own mark covering exactly the same lines. */
   hunk: { hash: string; viewed: boolean } | null;
+  /** Which commits the diff being read can step to, or null in the ALL view,
+      which has no commit selected and so nothing to step from. */
+  commitNav: CommitNav | null;
   onToggleCollapse: (path: string) => void;
   onToggleViewed: (file: DiffFile, viewed: boolean) => void;
   onToggleHunkViewed: (file: DiffFile, hash: string, viewed: boolean) => void;
   onOpenInEditor: () => void;
-}): ContextMenuItem[] {
-  const items: ContextMenuItem[] = [];
+}): ContextMenuEntry[] {
+  const items: ContextMenuEntry[] = [];
   items.push({
     title: viewed ? 'Unmark file as viewed' : 'Mark file as viewed',
     icon: viewed ? <MarkFileNotViewedIcon /> : <MarkFileViewedIcon />,
@@ -1982,6 +2026,30 @@ function diffMenuItems({
       accel: 'o',
       onClick: onOpenInEditor,
     });
+  if (commitNav) {
+    const { prev, next, onNav } = commitNav;
+    items.push({
+      row: [
+        {
+          title: 'Prev. commit',
+          icon: <ArrowLeftIcon />,
+          accel: 'p',
+          disabled: !prev,
+          onClick: () => prev && onNav(prev.sha),
+        },
+        {
+          // Its icon goes after the title, so the row's two arrows are at its
+          // two ends rather than both in the middle-left of it.
+          title: 'Next commit',
+          icon: <ArrowRightIcon />,
+          iconEnd: true,
+          accel: 'n',
+          disabled: !next,
+          onClick: () => next && onNav(next.sha),
+        },
+      ],
+    });
+  }
   return items;
 }
 
@@ -2000,6 +2068,7 @@ const FileDiff = React.memo(function FileDiff({
   collapsed,
   viewed,
   viewedHunks,
+  commitNav,
   onToggleCollapse,
   onToggleViewed,
   onToggleHunkViewed,
@@ -2022,6 +2091,7 @@ const FileDiff = React.memo(function FileDiff({
   collapsed: boolean;
   viewed: boolean;
   viewedHunks: Set<string> | undefined; // hashes (hunkHashes) of this file's hunks marked viewed
+  commitNav: CommitNav | null; // the diff's neighbouring commits, for the right-click menu; null in the ALL view
   onToggleCollapse: (path: string) => void;
   onToggleViewed: (file: DiffFile, viewed: boolean) => void;
   onToggleHunkViewed: (file: DiffFile, hash: string, viewed: boolean) => void;
@@ -2881,6 +2951,7 @@ const FileDiff = React.memo(function FileDiff({
             collapsed,
             viewed,
             hunk: menu.hash ? { hash: menu.hash, viewed: !!viewedHunks?.has(menu.hash) } : null,
+            commitNav,
             onToggleCollapse,
             onToggleViewed,
             onToggleHunkViewed,

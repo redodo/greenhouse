@@ -6568,7 +6568,7 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   color: var(--text);
   font-size: 12px;
 }
-.ctx-menu-pop .mm-item:hover {
+.ctx-menu-pop .mm-item:hover:not(:disabled) {
   background: var(--panel2);
 }
 /* The action's glyph (context-menu.tsx's `icon`). The box is a fixed 15px
@@ -6597,6 +6597,42 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
 }
 .ctx-menu-pop .mm-title {
   font-weight: 500;
+}
+/* A row of items side by side rather than stacked (context-menu.tsx's
+   ContextMenuRow): the diff menu's Prev./Next commit pair. The horizontal rule
+   above it separates a step through the commit list from the items that act on
+   the file; the vertical rule between the halves is .ctx-menu-div, an element of
+   its own rather than a border on a button, whose 6px corner radius would bend
+   the ends of such a border into curves.
+
+   Each half takes an equal share of the width and keeps the padding and icon gap
+   of a full-width item, so the first one's title starts at the same x as every
+   title above it and the column of titles reads as one. The second half packs to
+   the other end (.mm-item.icon-end, whose icon is after its title), which puts
+   the two arrows at the two ends of the row pointing outwards. Nothing here
+   restyles a disabled half: the global button:disabled already dims it, and the
+   hover rule above leaves its background alone. */
+.ctx-menu-row {
+  display: flex;
+  margin-top: 4px;
+  padding-top: 4px;
+  border-top: 1px solid var(--border);
+}
+.ctx-menu-row .mm-item {
+  flex: 1 1 0;
+  min-width: 0;
+  white-space: nowrap;
+}
+.ctx-menu-row .mm-item.icon-end {
+  justify-content: flex-end;
+}
+.ctx-menu-div {
+  flex: 0 0 1px;
+  /* Wider apart from the two titles than they are from the menu's own edges, so
+     the rule reads as the boundary between the halves rather than as part of
+     either one. */
+  margin: 1px 5px;
+  background: var(--border);
 }
 /* The letter that picks an item from the keyboard while the menu is open
    (context-menu.tsx's `accel`). Underlined rather than colored, so it reads the
