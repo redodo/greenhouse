@@ -19,6 +19,7 @@ import { createEventWriter } from '../src/event-stream.ts';
 import { serveApiWhileEnabled } from '../src/api-server.ts';
 import { startMemoryLog } from '../src/mem-log.ts';
 import { errorMessage } from '../src/errors.ts';
+import { checkPrerequisites } from '../src/prerequisites.ts';
 
 // First line out names the process, its pid and the diagnostics it was armed with
 // (the app passes --report-on-fatalerror, the two directory flags and — only when
@@ -222,6 +223,10 @@ const handlers = {
   usageStatus: () => orch.getUsage(),
   refreshUsage: () => orch.refreshUsage(),
   claudeUpdateStatus: () => orch.getClaudeUpdate(),
+  // Not an Orchestrator method like everything else here: probing the host's
+  // git/podman/claude/gh/rg reads nothing this install owns, so it needs no
+  // handle on one (src/prerequisites.ts).
+  prerequisites: () => checkPrerequisites(),
   updateClaudeCode: () => orch.updateClaudeCode(),
 };
 

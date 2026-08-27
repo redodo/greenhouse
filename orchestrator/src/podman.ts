@@ -23,7 +23,10 @@ function resolvePodman(): string {
   }
   return 'podman'; // last resort: let the shell find it
 }
-const PODMAN = resolvePodman();
+// The absolute path every spawn below uses. Exported because prerequisites.ts
+// probes the same binary the orchestrator will really run, rather than whatever
+// `podman` happens to mean on PATH at that moment.
+export const PODMAN = resolvePodman();
 
 // How much of a child's stdout/stderr run() will hold in memory (the TAIL —
 // where a failure's explanation is), and how long a run of output with no
