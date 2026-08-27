@@ -3872,26 +3872,13 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
 }
 .commit-row {
   display: flex;
-  align-items: center;
-  background: var(--panel);
-}
-/* The row's own click target (open this commit's diff) — everything but the
-   comment affordance beside it. */
-.cr-open {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  align-items: center;
+  /* Not centered: an expanded message body makes the row tall, and the short
+     sha and the comment affordance belong beside the subject, not beside the
+     middle of the message. */
+  align-items: flex-start;
   gap: 10px;
-  text-align: left;
-  background: none;
-  border: none;
-  border-radius: 0;
   padding: 10px 12px;
-  cursor: pointer;
-}
-.cr-open:hover:not(:disabled) {
-  background: var(--panel2);
+  background: var(--panel);
 }
 .cr-main {
   flex: 1;
@@ -3900,17 +3887,81 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   flex-direction: column;
   gap: 2px;
 }
-.cr-subject {
+/* The subject and, when the commit has one, the button that opens the rest of
+   its message beside it. */
+.cr-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+/* The subject is the row's own click target (open this commit's diff), the way
+   GitHub makes it the link — the whole row can't be one button, because the
+   body toggle beside it would then be a button inside a button. */
+.cr-open {
+  min-width: 0;
+  padding: 0;
+  text-align: left;
+  background: none;
+  border: none;
+  border-radius: 0;
   font-weight: 600;
   color: var(--text);
+  cursor: pointer;
+}
+.cr-open:hover:not(:disabled) {
+  text-decoration: underline;
 }
 .cr-meta {
   font-size: 12px;
   color: var(--muted);
 }
+/* The short sha opens the same commit as the subject does. */
 .cr-sha {
+  flex: 0 0 auto;
+  padding: 0;
+  background: none;
+  border: none;
+  border-radius: 0;
   color: var(--status-info);
   font-size: 12px;
+  cursor: pointer;
+}
+.cr-sha:hover {
+  text-decoration: underline;
+}
+/* Expand this commit's message body (everything after the subject), the way
+   GitHub's "…" button on a commit row does. Only rendered when there is a body
+   to show, so its presence tells you the commit has one. */
+.cr-body-toggle {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  height: 18px;
+  padding: 0 6px;
+  font-size: 12px;
+  line-height: 1;
+  background: var(--panel2);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  color: var(--muted);
+  cursor: pointer;
+}
+.cr-body-toggle:hover,
+.cr-body-toggle.on {
+  border-color: var(--muted);
+  color: var(--text);
+}
+.cr-body {
+  /* Between the subject and the author line, inside .cr-main, so it reads as
+     the rest of the same message. */
+  margin: 4px 0 6px;
+  padding: 0;
+  font: 12px/1.5 var(--font-mono);
+  font-variant-ligatures: var(--mono-ligatures);
+  color: var(--muted);
+  white-space: pre-wrap;
+  word-break: break-word;
 }
 /* Leave a comment on something coarser than a line: a whole commit (here) or a
    whole file (.file-comment, in the file header). Quiet until hovered, like the
@@ -3925,9 +3976,6 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   border-radius: 4px;
   color: var(--muted);
   cursor: pointer;
-}
-.cr-comment {
-  margin-right: 8px;
 }
 .cr-comment:hover,
 .file-comment:hover {

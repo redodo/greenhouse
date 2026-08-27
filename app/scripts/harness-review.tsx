@@ -5,7 +5,7 @@
 // orchestrator, a host repo or a task under review.
 //
 // **Which review** is a query parameter, not a file: `?fixture=review-state`,
-// `?fixture=commit-viewed`,
+// `?fixture=commit-viewed`, `?fixture=commit-body`,
 // `?fixture=search`, `?fixture=search-codebase`, `?fixture=suggestion`,
 // `?fixture=snippet`, `?fixture=coarse-comments`, `?fixture=comment-visibility`,
 // `?fixture=submit-review`, `?fixture=integrate`,
@@ -1614,7 +1614,62 @@ function CommitPane(): React.ReactElement {
 
 // ---------------------------------------------------------------------------
 
+// ---------------------------------------------------------------------------
+// commit-body — the Commits tab showing a commit's message body. The row lists
+// the subject only; a commit whose message has more than that gets a "…" button
+// beside its sha, and clicking it opens the rest under the row.
+// ---------------------------------------------------------------------------
+
+const COMMIT_BODY_COMMITS = [
+  makeCommit({
+    sha: '4f2a91c0',
+    shortSha: '4f2a91c',
+    subject: 'orchestrator: park a submitted task idle',
+    author: 'Ada Lovelace',
+    date: '2026-08-24',
+    body:
+      'A task waiting on a human held a concurrency slot for as long as it waited,\n' +
+      'so two submitted tasks were enough to stall the scheduler. The container is\n' +
+      'paused instead, which frees the slot and keeps the prompt cache warm.\n\n' +
+      'Co-Authored-By: Claude Opus 5 <noreply@anthropic.com>',
+  }),
+  makeCommit({
+    sha: '7bd10e42',
+    shortSha: '7bd10e4',
+    subject: 'orchestrator: recompute mergeability after every submission',
+    author: 'Ada Lovelace',
+    date: '2026-08-25',
+    body: '',
+  }),
+  makeCommit({
+    sha: HEAD,
+    shortSha: 'a1b2c3d',
+    subject: 'app: show a commit’s message body in the commit list',
+    author: 'Ada Lovelace',
+    date: '2026-08-26',
+    body:
+      'The Commits tab listed subjects only, so a commit that explained itself in\n' +
+      'its body explained itself nowhere the reviewer could read it.',
+  }),
+];
+
+function commitBodyApi(review: () => Review): StubApi {
+  return { getReview: async () => ({ ...review(), commits: COMMIT_BODY_COMMITS }) };
+}
+
 const FIXTURES: Record<string, Fixture> = {
+  'commit-body': {
+    task: { id: TASK_ID, title: 'allow commit body to be shown on commits listing' },
+    subject: COMMIT_BODY_COMMITS[2].subject,
+    files: [],
+    caption: 'Commits',
+    api: commitBodyApi,
+    pane: () => (
+      <div className="detail">
+        <ReviewView source={REVIEW_SOURCE} tab="commits" view="ALL" setView={() => {}} onOpenCommit={() => {}} />
+      </div>
+    ),
+  },
   'commit-viewed': {
     task: { id: TASK_ID, title: 'exotic mark as viewed bug' },
     subject: COMMIT_VIEWED_COMMITS[0].subject,

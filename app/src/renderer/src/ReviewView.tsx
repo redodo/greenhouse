@@ -667,6 +667,10 @@ export default function ReviewView({
   // Which commit's composer is open in the Commits tab (a commit-level comment
   // has no file, so it can't ride along in `composing`, which is per-file).
   const [composingCommit, setComposingCommit] = useState<string | null>(null);
+  // Which commits in the Commits tab have their message body expanded, by sha.
+  // A commit's subject is always shown; the body is shown only on request, the
+  // way GitHub's "…" button on a commit row works.
+  const [expandedBodies, setExpandedBodies] = useState<ReadonlySet<string>>(() => new Set());
   const barRef = useBarHeightRef();
   const [busy, setBusy] = useState('');
   // Which CI check's live-output side sheet (Checks tab) is open, by id
@@ -1247,18 +1251,46 @@ export default function ReviewView({
             return (
               <div key={c.sha} className="commit-entry">
                 <div className="commit-row">
-                  <button
-                    className="cr-open"
-                    onClick={() => onOpenCommit(c.sha)}
-                    title="View this commit's changes"
-                  >
-                    <div className="cr-main">
-                      <span className="cr-subject">{c.subject}</span>
-                      <span className="cr-meta">
-                        {c.author} committed on {c.date}
-                      </span>
+                  <div className="cr-main">
+                    {/* The subject is the click target rather than the whole row,
+                        so the body toggle can sit beside it: a button inside a
+                        button is not valid HTML. */}
+                    <div className="cr-head">
+                      <button
+                        className="cr-open"
+                        onClick={() => onOpenCommit(c.sha)}
+                        title="View this commit's changes"
+                      >
+                        {c.subject}
+                      </button>
+                      {c.body && (
+                        <button
+                          className={`cr-body-toggle${expandedBodies.has(c.sha) ? ' on' : ''}`}
+                          title={expandedBodies.has(c.sha) ? 'Hide commit message' : 'Show commit message'}
+                          aria-expanded={expandedBodies.has(c.sha)}
+                          onClick={() =>
+                            setExpandedBodies((prev) => {
+                              const next = new Set(prev);
+                              if (!next.delete(c.sha)) next.add(c.sha);
+                              return next;
+                            })
+                          }
+                        >
+                          …
+                        </button>
+                      )}
                     </div>
-                    <code className="cr-sha">{c.shortSha}</code>
+                    {c.body && expandedBodies.has(c.sha) && <pre className="cr-body">{c.body}</pre>}
+                    <span className="cr-meta">
+                      {c.author} committed on {c.date}
+                    </span>
+                  </div>
+                  <button
+                    className="cr-sha"
+                    onClick={() => onOpenCommit(c.sha)}
+                    title={c.sha}
+                  >
+                    <code>{c.shortSha}</code>
                   </button>
                   {!readOnly && (
                     <button
