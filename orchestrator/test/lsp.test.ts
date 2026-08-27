@@ -196,6 +196,26 @@ test('a server that dies mid-request is respawned and the lookup retried', async
   await manager.close(source);
 });
 
+test('a server that dies on the very first definition request is not read as "no definition"', async () => {
+  // The definition path used to swallow that failure and answer status:'ok'
+  // with no locations; the sheet then said "No definition found" for a lookup
+  // that never ran, while the same death on the references path was retried
+  // with a fresh server. Both now go through query()'s retry.
+  const hostDir = makeTree(JS_TREE);
+  const { manager, source, events } = makeManager(
+    { dieOnFirstLaunchAfterRequests: 1, refs: [['src/util.js', 0], ['src/main.js', 1]] },
+    { hostDir },
+  );
+  const res: any = await manager.query(source, { ...QUERY, kind: 'definition' });
+  assert.equal(res.status, 'ok', res.reason);
+  assert.deepEqual(
+    res.locations.map((l: LspLocation) => `${l.path}:${l.line}`),
+    ['src/util.js:1'],
+  );
+  assert.ok(events.some((e) => e.phase === 'retry'), 'the failure was retried, not silently dropped');
+  await manager.close(source);
+});
+
 test('status phases are reported in the order they happen', async () => {
   const hostDir = makeTree(JS_TREE);
   const { manager, source, events } = makeManager({ refs: [['src/util.js', 0]] }, { hostDir });

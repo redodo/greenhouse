@@ -1371,7 +1371,15 @@ export class LspManager {
         locs = await session.client.request('textDocument/definition', {
           textDocument: { uri }, position,
         });
-      } catch {
+      } catch (e) {
+        // A failure after an answer keeps the answer (an echo is still more
+        // useful than nothing). A failure with nothing gathered yet (the
+        // server died or timed out on the very first request) is the lookup
+        // failing, and must say so: swallowing it here answered "No definition
+        // found" for a lookup that never ran, while the same failure on the
+        // references path was retried with a fresh server. Throw so query()
+        // gives this one that retry too.
+        if (locs === undefined) throw e;
         return locs;
       }
       if (hasLocations(locs) ? this._pickForward(locs, from) : !thorough) return locs;
