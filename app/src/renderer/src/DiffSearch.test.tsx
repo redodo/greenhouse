@@ -35,10 +35,62 @@ function makeFile(): DiffFile {
   };
 }
 
-function installApi() {
+// A diff of `n` files, each with one line holding the needle, enough of them
+// that most start life as lazy placeholders (see eagerPaths in ReviewView).
+function makeManyFiles(n: number): DiffFile[] {
+  return Array.from({ length: n }, (_, f) => ({
+    path: `src/file${f}.ts`,
+    oldPath: null,
+    status: 'modified' as const,
+    hunks: [
+      {
+        oldStart: 1,
+        oldCount: 40,
+        newStart: 1,
+        newCount: 40,
+        header: 'fn demo',
+        lines: Array.from({ length: 40 }, (_, i) => ({
+          type: 'context' as const,
+          oldNo: i + 1,
+          newNo: i + 1,
+          text: i === 5 ? `const needle${f} = ${i};` : `const filler${i} = ${i};`,
+        })),
+      },
+    ],
+  }));
+}
+
+// A file whose only hunk starts at line 10, so there are nine hidden lines above
+// it for the expand arrow to reveal, each of them holding a needle.
+function makeGapFile(): DiffFile {
+  return {
+    path: 'src/foo.ts',
+    oldPath: null,
+    status: 'modified',
+    hunks: [
+      {
+        oldStart: 10,
+        oldCount: 2,
+        newStart: 10,
+        newCount: 2,
+        header: 'fn demo',
+        lines: [
+          { type: 'context', oldNo: 10, newNo: 10, text: 'const needle = 1;' },
+          { type: 'add', oldNo: null, newNo: 11, text: 'return 2;' },
+        ],
+      },
+    ],
+  };
+}
+
+function installApi(files: DiffFile[] = [makeFile()], contextLines?: (from: number, count: number) => string[]) {
   const api = {
-    getReview: vi.fn().mockResolvedValue(makeReviewOf([makeFile()])),
-    getDiffContext: vi.fn().mockResolvedValue({ lines: [] }),
+    getReview: vi.fn().mockResolvedValue(makeReviewOf(files)),
+    getDiffContext: vi
+      .fn()
+      .mockImplementation((_s: unknown, _r: unknown, _p: string, from: number, count: number) =>
+        Promise.resolve({ lines: contextLines ? contextLines(from, count) : [] }),
+      ),
     getConfig: vi.fn().mockResolvedValue({ settings: {} }),
     onEvent: vi.fn().mockReturnValue(() => {}),
   };
@@ -88,10 +140,10 @@ describe('in-diff search (Ctrl-F)', () => {
     highlights = installDomStubs();
   });
 
-  async function renderFilesTab() {
+  async function renderFilesTab(firstPath = 'src/foo.ts') {
     render(<ReviewView source={{ kind: 'task', taskId: "t1" }} tab="files" view="ALL" setView={() => {}} onOpenCommit={() => {}} />);
     // wait for the diff to load & render (the file header shows the path)
-    await screen.findByText('src/foo.ts');
+    await screen.findByText(firstPath);
   }
 
   it('opens on Ctrl-F, counts matches, highlights, and steps with the counter', async () => {
@@ -139,6 +191,47 @@ describe('in-diff search (Ctrl-F)', () => {
     await user.clear(input);
     await user.type(input, 'CONST widget');
     await waitFor(() => expect(screen.getByText('1/1')).toBeTruthy());
+  });
+
+  // A diff mounts a few screens' worth of files and leaves the rest as
+  // placeholders until they near the viewport, so searching only what is mounted
+  // answered for the top of the diff and silently ignored the rest: this diff
+  // used to report 5 of its 12 needles. Typing promotes every file first.
+  it('searches files that are still lazy placeholders', async () => {
+    installApi(makeManyFiles(12));
+    const user = userEvent.setup();
+    await renderFilesTab('src/file0.ts');
+    expect(document.querySelectorAll('.file-placeholder').length).toBeGreaterThan(0);
+
+    await user.keyboard('{Control>}f{/Control}');
+    const input = await screen.findByPlaceholderText('Search in diff…');
+    await user.click(input);
+    await user.type(input, 'needle');
+
+    await waitFor(() => expect(screen.getByText('1/12')).toBeTruthy());
+    expect(document.querySelectorAll('.file-placeholder').length).toBe(0);
+  });
+
+  // Expanding context adds lines under an open search. The old code only
+  // re-scanned when `revKey` moved (a reload, a layout switch), so the counter
+  // and the highlights kept describing the diff as it was before the expansion.
+  it('re-scans when context is expanded underneath it', async () => {
+    installApi([makeGapFile()], (from, count) =>
+      Array.from({ length: count }, (_, i) => `const needle = ${from + i};`),
+    );
+    const user = userEvent.setup();
+    await renderFilesTab();
+
+    await user.keyboard('{Control>}f{/Control}');
+    const input = await screen.findByPlaceholderText('Search in diff…');
+    await user.click(input);
+    await user.type(input, 'needle');
+    await waitFor(() => expect(screen.getByText('1/1')).toBeTruthy());
+
+    await user.click(document.querySelector('.expand-btn') as HTMLButtonElement);
+    // Nine hidden lines above the hunk, each with a needle, plus the hunk's own.
+    await waitFor(() => expect(screen.getByText('1/10')).toBeTruthy());
+    expect((highlights.get('diff-search') as any).ranges.length).toBe(10);
   });
 
   it('reports no results and closes on Escape', async () => {

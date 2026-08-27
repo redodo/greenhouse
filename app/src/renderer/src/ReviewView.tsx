@@ -889,6 +889,14 @@ export default function ReviewView({
     flushSync(() => revealFns.current.get(path)?.());
     document.getElementById(fileDomId(path))?.scrollIntoView({ block: 'start' });
   };
+  // Mount every file at once, which is what the in-diff search needs: a file still
+  // held as a placeholder has no text nodes to match. No flushSync here (this is
+  // called from an effect as well as from a change handler, and revealing a whole
+  // diff synchronously would stall the keystroke that asked for it): the search's
+  // MutationObserver picks the new files up as they commit.
+  const revealAll = useCallback(() => {
+    for (const reveal of revealFns.current.values()) reveal();
+  }, []);
   // Rendering the diff (highlight every line of every file) is expensive. Apply
   // the fetched data inside a transition so that render is interruptible and
   // doesn't lock up input — a new task selection can preempt it.
@@ -1750,6 +1758,7 @@ export default function ReviewView({
               diffRef={diffElRef}
               inputRef={searchInputRef}
               revKey={`${review.headCommit}:${view}:${files.length}:${diffLayout}`}
+              onReveal={revealAll}
               onClose={() => setSearchOpen(false)}
             />
           )}
@@ -2998,35 +3007,53 @@ const FileDiff = React.memo(function FileDiff({
 });
 
 // ---- In-diff search (Ctrl-F) ----------------------------------------------
-// A browser-Find-style search scoped to the diff. It matches only text that's
-// actually mounted (the promoted, non-placeholder files plus any expanded
-// context), which is exactly the "search the visible text" scope asked for: a
-// file of a huge diff that nobody has scrolled to isn't in the DOM yet, so it's
-// simply not searched. A mounted file being *skipped* off screen
-// (`content-visibility: auto`, see estimateFileHeight) is not the same thing and
-// costs nothing here: its text nodes are all still there to match, and Chromium
-// upgrades the layout of a skipped subtree when script asks for geometry inside
-// it, so `scrollRangeIntoView`'s rect measure is itself what un-skips the file it
-// is about to scroll to. Verified against a 13-file diff: 87 hits found in a file
+// A browser-Find-style search over the whole diff. Matching works off the
+// rendered DOM (the CSS Custom Highlight API paints Ranges over existing text
+// nodes, so highlighting never disturbs React's tree or the syntax-highlight
+// markup). That makes *what is mounted* the search's real scope, and a diff
+// mounts lazily, a few screens at a time (`eagerPaths` / FileDiff's
+// IntersectionObserver). So two things keep the scope honest:
+//
+//   Typing promotes every placeholder file (`onReveal`) before the scan, because
+//   a file nobody has scrolled to yet holds no text nodes to match. Without it a
+//   12-file diff answered "needle" with 5 of its 12 occurrences.
+//
+//   A MutationObserver re-scans whenever the diff's DOM changes under an open
+//   search: a promoted file finishing its mount, expanded context, a hunk
+//   folded away by its Viewed box, a re-highlight replacing a line's markup
+//   (which detaches the Ranges collected over it). `revKey` alone only caught a
+//   whole-diff replacement, so expanding 10 lines of context under an open
+//   search left the counter reading 1/1 with 11 matches on screen.
+//
+// A mounted file being *skipped* off screen (`content-visibility: auto`, see
+// estimateFileHeight) is a different thing and costs nothing here: its text
+// nodes are all still there to match, and Chromium upgrades the layout of a
+// skipped subtree when script asks for geometry inside it, so
+// `scrollRangeIntoView`'s rect measure is itself what un-skips the file it is
+// about to scroll to. Verified against a 13-file diff: 87 hits found in a file
 // 76,000px down the scroller, jumped to and highlighted.
-// Hits are painted with the CSS Custom Highlight API (Ranges over
-// existing text nodes, no DOM mutation) so highlighting never disturbs React's
-// tree or the syntax-highlight markup, and the active hit is centered in the
-// scroll viewport.
 // Match collection + highlight painting are the shared `code-find` primitives
 // (same mechanism the Codebase file find uses); this component owns the diff's
-// search bar, `.cell` scope and `.detail`-scroller centering.
+// search bar, its cell scope and `.detail`-scroller centering.
 const SEARCH_HL = 'diff-search';
+// Only the diff's own code cells. Scoping to `.file-body` is what keeps a side
+// sheet out: SheetStack renders *inside* the diff root (a sibling of the file
+// bodies), and a peek or whole-file sheet open over the diff would otherwise
+// have its code counted as diff hits, hits this bar then "scrolls to" by
+// moving the diff scroller behind the sheet.
+const SEARCH_CELLS = '.file-body .cell';
 
 function DiffSearch({
   diffRef,
   inputRef,
   revKey,
+  onReveal,
   onClose,
 }: {
   diffRef: React.MutableRefObject<HTMLDivElement | null>;
   inputRef: React.MutableRefObject<HTMLInputElement | null>;
   revKey: string; // changes when the diff DOM is replaced (reload/layout/view switch) → re-scan
+  onReveal: () => void; // mount every file still standing as a placeholder, so the whole diff is searchable
   onClose: () => void;
 }): React.ReactElement {
   const [query, setQuery] = useState('');
@@ -3035,6 +3062,8 @@ function DiffSearch({
   const matches = useRef<Range[]>([]);
   const indexRef = useRef(0);
   indexRef.current = index;
+  const queryRef = useRef('');
+  queryRef.current = query;
 
   // Center the active hit in the scroll viewport (the .detail pane).
   const scrollToCurrent = (i: number) => {
@@ -3043,19 +3072,32 @@ function DiffSearch({
   };
 
   // Re-scan the DOM. `reset` (a fresh query) jumps to the first hit; otherwise
-  // (a DOM revision bump) the position is kept where it still fits.
+  // the position is kept where it still fits. `scroll` is off for the
+  // MutationObserver's re-scans: content mounting or expanding underneath an
+  // open search must not drag the page around while the human is reading it.
   const refresh = useCallback(
-    (q: string, reset: boolean) => {
+    (q: string, reset: boolean, scroll = true) => {
       const root = diffRef.current;
-      const found = root ? collectMatches(root, q) : [];
+      const found = root ? collectMatches(root, q, SEARCH_CELLS) : [];
       matches.current = found;
       setCount(found.length);
       const i = found.length === 0 ? 0 : reset ? 0 : Math.min(indexRef.current, found.length - 1);
       setIndex(i);
       applyHighlights(SEARCH_HL, found, i);
-      if (found.length) scrollToCurrent(i);
+      if (found.length && scroll) scrollToCurrent(i);
     },
     [diffRef],
+  );
+
+  // Typing is what pays for mounting the rest of the diff; opening the bar
+  // shouldn't, since Ctrl-F is also how you refocus a search you already have.
+  // Promotion is one-way and idempotent, so asking again per keystroke is free.
+  const search = useCallback(
+    (q: string) => {
+      if (q) onReveal();
+      refresh(q, true);
+    },
+    [onReveal, refresh],
   );
 
   // Re-scan when the underlying diff DOM changes underneath an open search.
@@ -3063,6 +3105,33 @@ function DiffSearch({
     refresh(query, false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [revKey]);
+
+  // …and when it changes without `revKey` moving: files finishing their mount,
+  // context expanding, a hunk folding. Batched to one scan per frame, since a
+  // single React commit fires the observer many times. This bar renders inside
+  // the diff root too, so its own counter changing is ignored rather than
+  // provoking a second scan per keystroke.
+  useEffect(() => {
+    const root = diffRef.current;
+    if (!root || typeof MutationObserver !== 'function') return;
+    let raf = 0;
+    const ours = (n: Node): boolean => {
+      const el = n.nodeType === Node.ELEMENT_NODE ? (n as Element) : n.parentElement;
+      return !!el?.closest('.diff-search');
+    };
+    const mo = new MutationObserver((records) => {
+      if (raf || !queryRef.current || records.every((r) => ours(r.target))) return;
+      raf = requestAnimationFrame(() => {
+        raf = 0;
+        refresh(queryRef.current, false, false);
+      });
+    });
+    mo.observe(root, { childList: true, subtree: true, characterData: true });
+    return () => {
+      if (raf) cancelAnimationFrame(raf);
+      mo.disconnect();
+    };
+  }, [diffRef, refresh]);
 
   useEffect(() => () => clearHighlights(SEARCH_HL), []);
 
@@ -3119,7 +3188,7 @@ function DiffSearch({
         onChange={(e) => {
           const v = e.target.value;
           setQuery(v);
-          refresh(v, true);
+          search(v);
         }}
         onKeyDown={(e) => {
           if (e.key === 'Enter') {

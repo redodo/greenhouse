@@ -9,7 +9,8 @@
 // `?fixture=search`, `?fixture=search-codebase`, `?fixture=suggestion`,
 // `?fixture=snippet`, `?fixture=coarse-comments`, `?fixture=comment-visibility`,
 // `?fixture=submit-review`, `?fixture=find-comment`, `?fixture=integrate`,
-// `?fixture=hunk-expansion`, `?fixture=sticky-hunks`, `?fixture=python-docstring`,
+// `?fixture=hunk-expansion`, `?fixture=diff-search-scope`, `?fixture=sticky-hunks`,
+// `?fixture=python-docstring`,
 // `?fixture=markdown-prose`, `?fixture=latex`, `?fixture=latex-codebase`,
 // `?fixture=word-diff`, `?fixture=word-diff-block`.
 // This used
@@ -1932,6 +1933,65 @@ function commitBodyApi(review: () => Review): StubApi {
   return { getReview: async () => ({ ...review(), commits: COMMIT_BODY_COMMITS }) };
 }
 
+// ---------------------------------------------------------------------------
+// diff-search-scope: Ctrl-F over a diff big enough that the review renders most
+// of it lazily. Fourteen files, each holding one `emitTask(` call, and each hunk
+// starting well past line 1 so the top gap has an "Expand up" control with more
+// of the same hidden behind it. The point of the capture is the counter: the
+// query's every occurrence, including the ones in files still held as
+// placeholders and the ones revealed by expanding context.
+// ---------------------------------------------------------------------------
+
+// Filler that reads like the orchestrator it is pretending to be, so the capture
+// shows a diff rather than `line 1 / line 2`.
+const LEDGER_LINES = [
+  '  const task = this.requireTask(taskId);',
+  '  if (task.paused) return;',
+  '  const slot = this.semaphore.take(task.project_id);',
+  '  if (!slot) {',
+  '    this.queue.push(taskId);',
+  '    return;',
+  '  }',
+  '  const container = await this.ensureContainer(task);',
+  '  const prompt = buildPrompt(task, reason);',
+  '  await container.write(prompt);',
+  '',
+];
+
+const SEARCH_SCOPE_FILES: DiffFile[] = Array.from({ length: 14 }, (_, f) =>
+  makeFile({
+    path: `orchestrator/src/step${String(f + 1).padStart(2, '0')}.ts`,
+    hunks: [
+      {
+        oldStart: 40,
+        oldCount: 33,
+        newStart: 40,
+        newCount: 34,
+        header: `function step${f + 1}()`,
+        // Long enough (34 lines ≈ 610px, see estimateFileHeight) that the files
+        // below the first few are still placeholders when the page settles.
+        lines: Array.from({ length: 34 }, (_, i): DiffLine => {
+          const no = 40 + i;
+          if (i === 20)
+            return { type: 'add', oldNo: null, newNo: no, text: '    this.emitTask(taskId);' };
+          if (i === 19)
+            return { type: 'del', oldNo: no, newNo: null, text: '    this.touch(taskId);' };
+          return { type: 'context', oldNo: no, newNo: no, text: LEDGER_LINES[i % LEDGER_LINES.length] };
+        }),
+      },
+    ],
+  }),
+);
+
+function searchScopeApi(): StubApi {
+  return {
+    getDiffContext: async (_source, _ref, _file, fromLine, count) =>
+      stubContext(fromLine, count, (no) => (no % 4 === 0 ? '  this.emitTask(taskId);' : `  // unchanged line ${no}`)),
+    lspQuery: async () => ({ status: 'no-server', ext: '.ts' }),
+    listSideQuestions: async () => [],
+  };
+}
+
 const FIXTURES: Record<string, Fixture> = {
   'commit-body': {
     task: { id: TASK_ID, title: 'allow commit body to be shown on commits listing' },
@@ -1974,6 +2034,13 @@ const FIXTURES: Record<string, Fixture> = {
     subject: 'app: remember per-file review state',
     files: REVIEW_STATE_FILES,
     api: reviewStateApi,
+  },
+  'diff-search-scope': {
+    task: { id: TASK_ID, title: 'find bugs in code search' },
+    subject: 'orchestrator: emit a task row after every state change',
+    files: SEARCH_SCOPE_FILES,
+    caption: 'Files changed',
+    api: searchScopeApi,
   },
   'hunk-expansion': {
     task: { id: TASK_ID, title: 'mark hunks as viewed' },

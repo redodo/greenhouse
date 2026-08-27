@@ -191,7 +191,11 @@ export default function CodebaseFileView({
   const refresh = useCallback(
     (q: string, reset: boolean) => {
       const root = rootRef.current;
-      const found = root ? collectMatches(root, q, '.code') : [];
+      // Scoped to the file's own body: a peek or file sheet opened from this
+      // view renders *inside* `rootRef`, and a bare `.code` would count its
+      // code as hits of "find in file", hits this bar then tries to scroll to
+      // by moving the page behind the sheet.
+      const found = root ? collectMatches(root, q, '.codebase-file-body .code') : [];
       matches.current = found;
       setCount(found.length);
       const i = found.length === 0 ? 0 : reset ? 0 : Math.min(indexRef.current, found.length - 1);

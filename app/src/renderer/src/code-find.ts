@@ -11,10 +11,15 @@ export const codeFindSupported = (): boolean =>
 
 // Every case-insensitive occurrence of `query` inside `root`'s code cells, in
 // document order, as live Ranges. `cellSelector` picks the code containers to
-// scan (the diff's `.cell`, a CodeView's `.code`) — one per rendered line, so a
-// match can never straddle two lines. Text under a <button> or a `.sign` glyph is
-// skipped so gutter +/− signs and the add-comment button never match. Only
-// mounted DOM is scanned — off-screen/virtualized rows aren't.
+// scan, one per rendered line, so a match can never straddle two lines. Text
+// under a <button> or a `.sign` glyph is skipped so gutter +/− signs and the
+// add-comment button never match. Only mounted DOM is scanned, so a caller whose
+// surface mounts lazily has to mount it first (ReviewView's `onReveal`).
+//
+// Pass a selector narrow enough to exclude *other* code on the same page: side
+// sheets render inside the surface that opened them, so both callers scope to
+// their own body (`.file-body .cell`, `.codebase-file-body .code`) rather than
+// matching every cell under `root`.
 //
 // A line's text is *not* one text node: hljs (plus our own PascalCase
 // `hljs-type-ref` pass) splits it into a span per token. So each cell is
