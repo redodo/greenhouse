@@ -405,6 +405,9 @@ export default function DraftDetail({
             onBlur={() => save({ title })}
           />
         </label>
+      </div>
+
+      <div className="grid grid-branches">
         <label className="field">
           <span>Base branch</span>
           <BranchAutocomplete
@@ -414,20 +417,19 @@ export default function DraftDetail({
             hostGitDir={project?.host_gitdir ?? ''}
           />
         </label>
+        <label className="field">
+          <span>
+            Tip <span className="field-hint">optional, an existing branch on top of base to rework</span>
+          </span>
+          <BranchAutocomplete
+            value={tip}
+            onChange={setTip}
+            onCommit={() => save({ tip })}
+            hostGitDir={project?.host_gitdir ?? ''}
+            placeholder="Fork off the base branch"
+          />
+        </label>
       </div>
-
-      <label className="field compose-tip">
-        <span>
-          Build on <span className="field-hint">optional — an existing branch or commit to rework; defaults to the base branch</span>
-        </span>
-        <BranchAutocomplete
-          value={tip}
-          onChange={setTip}
-          onCommit={() => save({ tip })}
-          hostGitDir={project?.host_gitdir ?? ''}
-          placeholder="Fork off the base branch"
-        />
-      </label>
 
       <label className="field-label">Description</label>
       <CommentBox

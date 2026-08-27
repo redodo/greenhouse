@@ -9040,19 +9040,20 @@ section {
   gap: 20px;
   margin-bottom: 10px;
 }
-/* Title + base-branch row: base branch is a short ref, not prose — give it a
-   quarter of the row instead of the fixed 160px used elsewhere (e.g. Model/
-   Effort). */
+/* Title row: the title is prose and gets the full width of the form. */
 .compose-window .grid-title,
 .draft-detail .grid-title {
-  grid-template-columns: 3fr 1fr;
+  grid-template-columns: 1fr;
 }
-/* Optional "Build on" (tip) field: an existing branch/commit the agent reworks,
-   distinct from the base branch it merges into (github-integration-spike.md §4).
-   Full-width under the Title/Base row, with an inline hint that it's optional. */
-.compose-window .compose-tip,
-.draft-detail .compose-tip {
-  margin-bottom: 10px;
+/* Base branch and the optional Tip (an existing branch on top of base that the
+   agent reworks, distinct from the base branch it merges into; see
+   github-integration-spike.md §4) share the row under it, half each. Only Tip
+   has a hint in its label, so the two labels are of different heights, and
+   aligning both fields to the end of the row keeps their inputs on one line. */
+.compose-window .grid-branches,
+.draft-detail .grid-branches {
+  grid-template-columns: 1fr 1fr;
+  align-items: end;
 }
 .field-hint {
   font-size: 11px;
