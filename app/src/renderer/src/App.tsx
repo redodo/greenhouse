@@ -471,12 +471,27 @@ function useAnimatedEntries(
   const [rendered, setRendered] = useState<(ListEntry & { exiting: boolean; noAnim: boolean })[]>(() =>
     entries.map((e) => ({ ...e, exiting: false, noAnim: false })),
   );
+  // Mirrors `rendered`, and is what every update below derives the next list
+  // from. React may run a `setState(prev => …)` updater more than once for one
+  // update — StrictMode does it on every update in development, and a render
+  // that gets interrupted and replayed does it in production — so an updater
+  // that also schedules an exit timer schedules two, and the map below only
+  // remembers the second. The forgotten one still fires: fold a section and
+  // unfold it again within LIST_EXIT_MS (a double-click on its header) and it
+  // deletes the rows that just came back, leaving an expanded header with no
+  // rows under it. Keeping the state derivation out of the updater is what
+  // makes each update's timers cancellable, because it happens exactly once.
+  const renderedRef = useRef(rendered);
+  const put = useCallback((next: (ListEntry & { exiting: boolean; noAnim: boolean })[]) => {
+    renderedRef.current = next;
+    setRendered(next);
+  }, []);
   const exitTimers = useRef(new Map<string, ReturnType<typeof setTimeout>>());
   const lastSignature = useRef<string | null>(null);
   const lastResetKey = useRef(resetKey);
 
   useEffect(() => {
-    const signature = entries.map((e) => e.key).join('');
+    const signature = entries.map((e) => e.key).join('');
     const switched = resetKey !== lastResetKey.current;
     lastResetKey.current = resetKey;
     if (switched) {
@@ -489,13 +504,14 @@ function useAnimatedEntries(
       for (const timer of exitTimers.current.values()) clearTimeout(timer);
       exitTimers.current.clear();
       lastSignature.current = signature;
-      setRendered(entries.map((e) => ({ ...e, exiting: false, noAnim: true })));
+      put(entries.map((e) => ({ ...e, exiting: false, noAnim: true })));
       return;
     }
+    const prev = renderedRef.current;
     if (signature === lastSignature.current) {
       // Same key set/order as last time — just refresh in-place data (e.g. a
       // task's title/state ticked) without touching exit bookkeeping.
-      setRendered((prev) =>
+      put(
         prev.map((r) => {
           if (r.exiting) return r;
           const next = entries.find((e) => e.key === r.key);
@@ -505,42 +521,40 @@ function useAnimatedEntries(
       return;
     }
     lastSignature.current = signature;
-    setRendered((prev) => {
-      const nextByKey = new Map(entries.map((e) => [e.key, e]));
-      const prevByKey = new Map(prev.map((e) => [e.key, e]));
-      const prevIndex = new Map(prev.map((e, i) => [e.key, i]));
-      for (const e of entries) {
-        const timer = exitTimers.current.get(e.key);
-        if (timer) {
-          clearTimeout(timer);
-          exitTimers.current.delete(e.key);
-        }
+    const nextByKey = new Map(entries.map((e) => [e.key, e]));
+    const prevByKey = new Map(prev.map((e) => [e.key, e]));
+    const prevIndex = new Map(prev.map((e, i) => [e.key, i]));
+    for (const e of entries) {
+      const timer = exitTimers.current.get(e.key);
+      if (timer) {
+        clearTimeout(timer);
+        exitTimers.current.delete(e.key);
       }
-      const result: (ListEntry & { exiting: boolean; noAnim: boolean })[] = entries.map((e) => {
-        const prevEntry = prevByKey.get(e.key);
-        return { ...e, exiting: false, noAnim: prevEntry ? prevEntry.noAnim : false };
-      });
-      const departing = prev.filter((e) => !nextByKey.has(e.key));
-      for (const dep of departing) {
-        const prevIdx = prevIndex.get(dep.key)!;
-        let insertAt = 0;
-        for (let i = prevIdx - 1; i >= 0; i--) {
-          const idx = result.findIndex((r) => r.key === prev[i].key);
-          if (idx !== -1) {
-            insertAt = idx + 1;
-            break;
-          }
-        }
-        result.splice(insertAt, 0, { ...dep, exiting: true });
-        const timer = setTimeout(() => {
-          exitTimers.current.delete(dep.key);
-          setRendered((cur) => cur.filter((r) => r.key !== dep.key));
-        }, LIST_EXIT_MS);
-        exitTimers.current.set(dep.key, timer);
-      }
-      return result;
+    }
+    const result: (ListEntry & { exiting: boolean; noAnim: boolean })[] = entries.map((e) => {
+      const prevEntry = prevByKey.get(e.key);
+      return { ...e, exiting: false, noAnim: prevEntry ? prevEntry.noAnim : false };
     });
-  }, [entries, resetKey]);
+    const departing = prev.filter((e) => !nextByKey.has(e.key));
+    for (const dep of departing) {
+      const prevIdx = prevIndex.get(dep.key)!;
+      let insertAt = 0;
+      for (let i = prevIdx - 1; i >= 0; i--) {
+        const idx = result.findIndex((r) => r.key === prev[i].key);
+        if (idx !== -1) {
+          insertAt = idx + 1;
+          break;
+        }
+      }
+      result.splice(insertAt, 0, { ...dep, exiting: true });
+      const timer = setTimeout(() => {
+        exitTimers.current.delete(dep.key);
+        put(renderedRef.current.filter((r) => r.key !== dep.key));
+      }, LIST_EXIT_MS);
+      exitTimers.current.set(dep.key, timer);
+    }
+    put(result);
+  }, [entries, resetKey, put]);
 
   useEffect(
     () => () => {

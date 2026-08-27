@@ -187,4 +187,33 @@ describe('grouped-density sidebar animations', () => {
     const headersAnimated = animated.filter((el) => el.classList.contains('task-group-header'));
     expect(headersAnimated).toHaveLength(0);
   });
+
+  it('re-shows a section folded and unfolded again inside the exit animation', async () => {
+    const p1 = makeProject('p1', 'Project One', 0);
+    const tasks = [makeTask({ id: 't-attn', project_id: 'p1', waiting_for: 'human' })];
+    const config = makeConfig({ lastProjectId: 'p1' });
+    installApi({ tasks, projects: [p1], config });
+
+    // StrictMode, which is how the app itself renders (main.tsx), because the
+    // bug this pins is a state updater run twice for one update.
+    render(
+      <React.StrictMode>
+        <App />
+      </React.StrictMode>,
+    );
+    await screen.findByText('Needs you');
+    const header = () => screen.getByText('Needs you').closest('li') as HTMLLIElement;
+
+    // Two clicks in quick succession, as a double-click delivers them: the
+    // second lands while the row is still playing its exit animation.
+    fireEvent.click(header());
+    fireEvent.click(header());
+
+    // Past LIST_EXIT_MS, so any exit timer left over from the fold has fired.
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 400));
+    });
+    expect(header().className).not.toMatch(/collapsed/);
+    expect(screen.getByText('t-attn')).toBeTruthy();
+  });
 });
