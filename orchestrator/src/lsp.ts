@@ -1765,11 +1765,17 @@ export class LspManager {
         try { (await p).client.dispose(); } catch { /* launch failed → nothing to dispose */ }
       }
     }
-    if (this.containerOps.has(source.key)) {
-      const inflight = this.containerOps.get(source.key);
-      this.containerOps.delete(source.key);
-      this.containers.delete(source.key);
-      await Promise.resolve(inflight).catch(() => {}); // let any in-progress `podman run` finish first
+    const inflight = this.containerOps.get(source.key);
+    this.containerOps.delete(source.key);
+    this.containers.delete(source.key);
+    if (!this.config.lspHost) {
+      if (inflight) await Promise.resolve(inflight).catch(() => {}); // let any in-progress `podman run` finish first
+      // Removed by name, not gated on this manager having launched anything:
+      // the names are deterministic (LspNames) precisely so a teardown can
+      // reclaim what an *earlier* session created: a task destroyed after an
+      // idle teardown or an app restart used to skip this branch (no in-memory
+      // containerOps entry) and leak its container and cache volume for good.
+      // Both removals are cheap no-ops when nothing exists under the name.
       await run(['rm', '-f', source.containerName]).catch(() => {});
       if (!keepCache) await run(['volume', 'rm', source.cacheVol]).catch(() => {});
     }

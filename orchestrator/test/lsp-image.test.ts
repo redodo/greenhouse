@@ -246,3 +246,37 @@ test('concurrent lookups share one container launch', async () => {
   assert.equal(ctl.runs().length, 1, 'one `podman run`, not a name collision');
   await manager.close(source);
 });
+
+test('close() reclaims the container and cache volume it never launched itself', async () => {
+  // Teardown goes by the deterministic names (LspNames) so a task destroyed in
+  // a LATER app session (after an idle teardown, or after a restart or crash)
+  // can still reclaim what an earlier session created. It used to be gated on
+  // this manager having a launch in memory, which left exactly those cases
+  // leaking greenhouse-lsp-<id> and greenhouse-lsp-cache-<id> for good.
+  ctl.reset();
+  const hostDir = makeTree();
+  const { manager, source } = makeManager(hostDir, async () => 'greenhouse-agent:real-project-abc123');
+
+  await manager.close(source); // nothing launched in this manager's lifetime
+  assert.deepEqual(ctl.calls, [
+    ['rm', '-f', 'greenhouse-lsp-t1'],
+    ['volume', 'rm', 'greenhouse-lsp-cache-t1'],
+  ]);
+});
+
+test('an idle-style close keeps the cache volume; the final close still removes it', async () => {
+  // The idle sweep and app shutdown pass keepCache so the next peek only pays a
+  // container start, not a reindex; the close that ends the source's life
+  // (task destroy) must still remove the volume afterwards.
+  ctl.reset();
+  const hostDir = makeTree();
+  const { manager, source } = makeManager(hostDir, async () => 'greenhouse-agent:real-project-abc123');
+
+  await manager.query(source, QUERY);
+  await manager.close(source, { keepCache: true });
+  const volumeCalls = () => ctl.calls.filter((a) => a[0] === 'volume');
+  assert.deepEqual(volumeCalls(), [], 'keepCache spared the volume');
+
+  await manager.close(source);
+  assert.deepEqual(volumeCalls(), [['volume', 'rm', 'greenhouse-lsp-cache-t1']]);
+});
