@@ -44,12 +44,16 @@ function makeApi() {
   const repo = path.join(home, 'repo');
   fs.mkdirSync(repo, { recursive: true });
   execFileSync('git', ['-C', repo, 'init', '-q']);
+  // A base branch to file requests against: createTask/startDraft check that the
+  // one a request names really exists in the host repo, so an init with no
+  // commits and no refs is not enough for even the read verbs' fixtures.
+  const hostRepo = seedBase(home);
   const project = orch.createProject({ name: 'toolbox', hostGitDir: path.join(repo, '.git') });
   // A short socket path: a unix socket path is capped around 100 bytes, and
   // os.tmpdir() plus a mkdtemp suffix plus a name can outgrow that on some hosts.
   const socketPath = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'gh-api-')), 's');
   const api = startApiServer({ orch, socketPath });
-  return { orch, api, socketPath, projectId: project.id, home };
+  return { orch, api, socketPath, projectId: project.id, home, hostRepo };
 }
 
 // The one identity in these tests, forced through the environment as well as
@@ -73,8 +77,7 @@ function gitOut(dir: string, args: string[]) {
 
 /**
  * The project's repo as a human's really is: an identity, a commit, and a `main`
- * branch to integrate into. makeApi only inits it, which is all the read verbs
- * ever need.
+ * branch to integrate into. makeApi seeds every fixture with one.
  */
 function seedBase(home: string) {
   const repo = path.join(home, 'repo');
@@ -429,13 +432,12 @@ test('submit_request starts a draft, and only a draft', async (t) => {
 });
 
 test('merge_request advances the base branch, and says where the work landed', async (t) => {
-  const { api, socketPath, orch, projectId, home } = makeApi();
+  const { api, socketPath, orch, projectId, hostRepo } = makeApi();
   t.after(() => {
     api.close();
     orch.stop();
   });
   orch.tick = () => {}; // no scheduler, no container
-  const hostRepo = seedBase(home);
   const { id, head } = seedSubmitted(orch, { projectId, hostRepo, title: 'Fix the printer' });
 
   const before = (await call<RequestView>(socketPath, 'get_request', { id })).data;
@@ -463,13 +465,12 @@ test('merge_request advances the base branch, and says where the work landed', a
 });
 
 test('adopt_request imports the work as a branch, without touching the base', async (t) => {
-  const { api, socketPath, orch, projectId, home } = makeApi();
+  const { api, socketPath, orch, projectId, hostRepo } = makeApi();
   t.after(() => {
     api.close();
     orch.stop();
   });
   orch.tick = () => {};
-  const hostRepo = seedBase(home);
   const baseTip = gitOut(hostRepo, ['rev-parse', 'main']);
   const first = seedSubmitted(orch, { projectId, hostRepo, title: 'Fix the printer' });
 
@@ -495,14 +496,13 @@ test('adopt_request imports the work as a branch, without touching the base', as
 });
 
 test('rebase_request hands the rebase to the agent rather than doing it here', async (t) => {
-  const { api, socketPath, orch, projectId, home } = makeApi();
+  const { api, socketPath, orch, projectId, hostRepo } = makeApi();
   t.after(() => {
     api.close();
     orch.stop();
   });
   let ticked = 0;
   orch.tick = () => ticked++;
-  const hostRepo = seedBase(home);
   const baseTip = gitOut(hostRepo, ['rev-parse', 'main']);
   const { id, head } = seedSubmitted(orch, { projectId, hostRepo, title: 'Fix the printer' });
 
@@ -529,13 +529,12 @@ test('rebase_request hands the rebase to the agent rather than doing it here', a
 });
 
 test('the integration verbs refuse a request they must not act on', async (t) => {
-  const { api, socketPath, orch, projectId, home } = makeApi();
+  const { api, socketPath, orch, projectId, hostRepo } = makeApi();
   t.after(() => {
     api.close();
     orch.stop();
   });
   orch.tick = () => {};
-  const hostRepo = seedBase(home);
   const VERBS = ['rebase_request', 'merge_request', 'adopt_request'];
   const errors = async (args: Record<string, unknown>) =>
     Promise.all(VERBS.map(async (verb: string) => (await call(socketPath, verb, args)).error!));

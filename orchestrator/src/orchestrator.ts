@@ -81,6 +81,7 @@ import {
   resolveHostRepoDir,
   resolveRef,
   resolveBaseSha,
+  currentBranch,
   resolveBaseTip,
   listBranches as gitListBranches,
   readProjectContainerfile,
@@ -1139,15 +1140,24 @@ export class Orchestrator extends EventEmitter {
     // returns this process's cwd (never falsy), so that check would never fire.
     if (!String(hostGitDir || '').trim()) throw new Error('repository path required');
     const dir = path.resolve(hostGitDir);
-    resolveHostRepoDir(dir); // throws if it's not a git repo — surfaced to the New Project form
+    const repoDir = resolveHostRepoDir(dir); // throws if it's not a git repo — surfaced to the New Project form
+    // Both compose forms default their base branch to `last_used_branch`, and
+    // fall back to a hardcoded `origin/master` when the project has none yet —
+    // a branch plenty of repos don't have, which createTask now refuses. Seed
+    // it with the branch this repo actually has checked out so the first
+    // request against a new project defaults to something real.
+    const branch = currentBranch(repoDir);
     const id = randomUUID().slice(0, 8);
     const t = now();
     // New projects join the end of the nav rail — one past the current max
     // sort_order (COALESCE handles the very first project, where MAX is NULL).
     const { next } = this.db.prepare<{ next: number }>(`SELECT COALESCE(MAX(sort_order) + 1, 0) AS next FROM project`).get()!;
     this.db
-      .prepare(`INSERT INTO project (id,name,host_gitdir,sort_order,created_at,updated_at) VALUES (?,?,?,?,?,?)`)
-      .run(id, n, dir, next, t, t);
+      .prepare(
+        `INSERT INTO project (id,name,host_gitdir,sort_order,last_used_branch,created_at,updated_at)
+         VALUES (?,?,?,?,?,?,?)`,
+      )
+      .run(id, n, dir, next, branch, t, t);
     const project = this.requireProject(id);
     this.emit('project:created', project);
     return project;
@@ -1530,14 +1540,34 @@ export class Orchestrator extends EventEmitter {
     return true;
   }
 
+  // A request's base branch, and its optional tip, must name something that
+  // exists in the host repo. Nothing checked them before this: the first thing
+  // to look them up was entrypoint.sh's `checkout -b task/<id> <fork point>`,
+  // which runs after the image build and the container start, so a typo (or a
+  // branch deleted since the form remembered it) was reported minutes later as a
+  // container that died during setup. resolveBaseSha looks in the same three
+  // namespaces the entrypoint's fork-point resolution reaches — a local branch,
+  // a remote-tracking one such as `origin/preview`, a raw commit — so a name
+  // that passes here is one the clone can fork from. Throws with the name that
+  // failed; both compose forms render the message.
+  requireRefsExist(hostRepoDir: string, baseBranch: string, tip: string | null) {
+    const base = String(baseBranch ?? '').trim();
+    if (!base) throw new Error('base branch required');
+    if (!resolveBaseSha(hostRepoDir, base))
+      throw new Error(`no such base branch in the repository: ${base}`);
+    if (tip && !resolveBaseSha(hostRepoDir, tip))
+      throw new Error(`no such tip in the repository: ${tip}`);
+  }
+
   createTask({ title, requestText, baseBranch, tip, projectId, contextDirs, model, effort, accountId }: NewTask) {
     const project = this.getProject(projectId);
     if (!project) throw new Error('no such project');
     // Re-validate the project's repo still resolves — it was only checked once,
     // at project-creation time, and may have since moved/been deleted/unmounted
     // (mirrors the old new-request form's re-check right before every task).
+    let hostRepoDir: string;
     try {
-      resolveHostRepoDir(project.host_gitdir);
+      hostRepoDir = resolveHostRepoDir(project.host_gitdir);
     } catch (e) {
       throw new Error(`project repository no longer resolves: ${errorMessage(e)}`);
     }
@@ -1565,6 +1595,7 @@ export class Orchestrator extends EventEmitter {
     // Optional fork point (github-integration-spike.md §4). Empty/absent → null,
     // so entrypoint.sh forks the task branch off base_branch as before.
     const tipRef = tip && String(tip).trim() ? String(tip).trim() : null;
+    this.requireRefsExist(hostRepoDir, baseBranch, tipRef);
     this.db
       .prepare(
         `INSERT INTO task (id,title,request_text,base_branch,tip,host_gitdir,project_id,session_id,
@@ -1608,7 +1639,12 @@ export class Orchestrator extends EventEmitter {
     const id = uuid.slice(0, 8);
     const ws = path.join(this.config.tasksRoot, id);
     const t = now();
-    const baseBranch = project.last_used_branch || 'origin/master';
+    // Same fallback chain the compose form has: what this project last used,
+    // else the branch its repo has checked out (createProject records that for
+    // a project created since, but not for one older than it), else the old
+    // hardcoded guess.
+    const baseBranch =
+      project.last_used_branch || currentBranch(resolveHostRepoDir(project.host_gitdir)) || 'origin/master';
     // Seed the draft with the project's default extra context dirs — new
     // requests inherit them (the compose form can still drop any per-request).
     let inheritedCtx = [];
@@ -1716,6 +1752,12 @@ export class Orchestrator extends EventEmitter {
     const task = this.requireTask(taskId);
     const requestText = task.request_text;
     if (!requestText.trim()) throw new Error('request text required');
+    // Same check createTask does, at the moment a draft becomes a real request:
+    // the base/tip may have been typed days ago, or defaulted from a branch the
+    // repo no longer has.
+    this.requireRefsExist(
+      resolveHostRepoDir(task.host_gitdir), task.base_branch, task.tip,
+    );
     const settings = readSettings(this.config.settingsFile);
     const effectiveModel = task.model || settings.model || readClaudeDefaultModel();
     const effectiveEffort = task.effort || settings.effort || 'high';
@@ -1749,6 +1791,23 @@ export class Orchestrator extends EventEmitter {
       return { valid: true, dir };
     } catch (e) {
       return { valid: false, error: errorMessage(e) };
+    }
+  }
+
+  // Does a name the compose form holds resolve in the project's repo? The same
+  // question requireRefsExist asks when the request is filed, as a yes/no for
+  // the form's own check when a branch field loses focus, so a typo is reported
+  // at the field instead of on the way to a container. Never throws: a
+  // repository path that doesn't resolve (or an empty name) is not what this
+  // answers about, and reports valid.
+  checkRef(hostGitDir: string, ref: string) {
+    const name = String(ref || '').trim();
+    if (!name) return { valid: true };
+    try {
+      const dir = resolveHostRepoDir(path.resolve(hostGitDir || ''));
+      return { valid: !!resolveBaseSha(dir, name) };
+    } catch {
+      return { valid: true };
     }
   }
 

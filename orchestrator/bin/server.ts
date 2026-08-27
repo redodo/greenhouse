@@ -145,6 +145,7 @@ const handlers = {
   appendToDraft: ({ taskId, projectId, text }: { taskId: string; projectId: string; text: string }) => orch.appendToDraft({ taskId, projectId, text }),
   checkHostRepo: ({ hostGitDir }: { hostGitDir: string }) => orch.checkHostRepo(hostGitDir),
   listBranches: ({ hostGitDir }: { hostGitDir: string }) => orch.listBranches(hostGitDir),
+  checkRef: ({ hostGitDir, ref }: { hostGitDir: string; ref: string }) => orch.checkRef(hostGitDir, ref),
   listCodebaseFiles: ({ projectId, revision }: { projectId: string; revision: string }) => orch.listCodebaseFiles(projectId, revision),
   codebaseLoc: ({ projectId, revision }: { projectId: string; revision: string }) => orch.codebaseLoc(projectId, revision),
   saveCodebaseMetric: ({ projectId, metric }: { projectId: string; metric: string }) => orch.saveCodebaseMetric(projectId, metric),

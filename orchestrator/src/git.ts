@@ -196,6 +196,16 @@ export function fetchRemotesFor(
   return remotes;
 }
 
+// The branch a repository has checked out, by name (`main`) — the sensible
+// first base branch for a project nobody has filed a request against yet.
+// Returns null for a detached HEAD, and for a name that resolves to no commit,
+// which is what an unborn HEAD in a freshly-`git init`ed repo looks like.
+export function currentBranch(repoDir: string) {
+  const r = git(repoDir, ['symbolic-ref', '--quiet', '--short', 'HEAD']);
+  if (r.code !== 0 || !r.out) return null;
+  return resolveBaseSha(repoDir, r.out) ? r.out : null;
+}
+
 // --- branches (new-request form autocomplete) -------------------------------
 // Local + remote-tracking branch names, deduped and sorted, excluding symbolic
 // refs like "origin/HEAD".

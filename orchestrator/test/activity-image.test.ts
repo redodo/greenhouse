@@ -227,7 +227,13 @@ test('the snapshot Adopt/Merge keeps has the steps, but not their pictures', (t)
   orch.watcher.unwatch = () => {};
   const repo = path.join(home, 'repo');
   fs.mkdirSync(repo, { recursive: true });
-  execFileSync('git', ['-C', repo, 'init', '-q']);
+  execFileSync('git', ['-C', repo, 'init', '-q', '-b', 'main']);
+  // A commit on `main`: a request names a base branch, and createTask checks that
+  // branch really exists in the host repo.
+  execFileSync('git', [
+    '-C', repo, '-c', 'user.name=Ada Lovelace', '-c', 'user.email=ada@host.local',
+    'commit', '-q', '--allow-empty', '-m', 'initial',
+  ]);
   const project = orch.createProject({ name: 'toolbox', hostGitDir: path.join(repo, '.git') });
   const id = orch.createTask({
     projectId: project.id,

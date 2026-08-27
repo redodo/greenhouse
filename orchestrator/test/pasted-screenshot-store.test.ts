@@ -156,7 +156,13 @@ function makeOrch(tag: string, names: string[]) {
   orch.watcher.watch = () => {};
   const repo = path.join(home, 'repo');
   fs.mkdirSync(repo, { recursive: true });
-  execFileSync('git', ['-C', repo, 'init', '-q']);
+  execFileSync('git', ['-C', repo, 'init', '-q', '-b', 'main']);
+  // A commit on `main`: a request names a base branch, and createTask checks that
+  // branch really exists in the host repo.
+  execFileSync('git', [
+    '-C', repo, '-c', 'user.name=Ada Lovelace', '-c', 'user.email=ada@host.local',
+    'commit', '-q', '--allow-empty', '-m', 'initial',
+  ]);
   const project = orch.createProject({ name: 'p', hostGitDir: path.join(repo, '.git') });
   fs.mkdirSync(attachments, { recursive: true });
   for (const n of names) fs.writeFileSync(path.join(attachments, n), 'x');
