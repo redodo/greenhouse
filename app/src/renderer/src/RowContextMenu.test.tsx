@@ -394,8 +394,9 @@ describe('request row context menu', () => {
   // request of the project that was right-clicked at once. Each names how many
   // requests it means and which state they're in, and is only there when that
   // count is nonzero, so an idle project offers neither — which is what the
-  // popout test below reads back as the whole menu.
-  it('pauses every working request of the project from the top of its menu', async () => {
+  // popout test below reads back as the whole menu. They sit directly under Add
+  // new request, which is always the first item.
+  it('pauses every working request of the project from its menu', async () => {
     const { pauseTask } = installApi([
       makeTask({ id: 't1', project_id: 'p1', title: 'Fix the thing', lifecycle: 'WORKING', run_state: 'running' }),
       makeTask({ id: 't2', project_id: 'p1', title: 'Fix the other thing', lifecycle: 'WORKING', run_state: 'running' }),
@@ -406,11 +407,12 @@ describe('request row context menu', () => {
     render(<App />);
     await rightClickProject('Project One');
     const items = screen.getAllByRole('menuitem');
-    expect(items[0].textContent).toBe('Pause 2 running requests');
-    expect(items[0].querySelector('.mm-accel')?.textContent).toBe('P');
+    expect(items[0].textContent).toBe('Add new request');
+    expect(items[1].textContent).toBe('Pause 2 running requests');
+    expect(items[1].querySelector('.mm-accel')?.textContent).toBe('P');
     expect(screen.queryByRole('menuitem', { name: /^Resume/ })).toBeNull();
     act(() => {
-      items[0].click();
+      items[1].click();
     });
     expect(pauseTask.mock.calls.map((c) => c[0])).toEqual(['t1', 't2']);
   });
@@ -429,9 +431,10 @@ describe('request row context menu', () => {
     ]);
     render(<App />);
     await rightClickProject('Project One');
-    // Both, since the project is doing both — Pause first, and one of each
-    // reads as one *request* rather than one requests.
-    expect(screen.getAllByRole('menuitem').map((i) => i.textContent).slice(0, 2)).toEqual([
+    // Both, since the project is doing both — Pause first, under Add new
+    // request, and one of each reads as one *request* rather than one requests.
+    expect(screen.getAllByRole('menuitem').map((i) => i.textContent).slice(0, 3)).toEqual([
+      'Add new request',
       'Pause 1 running request',
       'Resume 1 paused request',
     ]);

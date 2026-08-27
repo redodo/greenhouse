@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Headless capture of the nav rail's project context menu (App.tsx's
 # `projectMenuItems`): the items with their accelerator letters underlined, then
-# each of them that acts on its own being used. (Pause/Resume, which lead the
-# menu when the project has agents to freeze or thaw, get their own capture in
+# each of them that acts on its own being used. (Pause/Resume, which sit under
+# Add new request when the project has agents to freeze or thaw, get their own capture in
 # scripts/screenshot-project-pause.sh.) Same Xvfb + Electron + CDP way as
 # scripts/screenshot-ctx-accel.sh, over harness-project-menu.tsx — the REAL App
 # on a stubbed IPC layer whose projects really do get renamed and deleted — so

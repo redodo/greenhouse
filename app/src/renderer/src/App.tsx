@@ -326,24 +326,26 @@ function freezeLabel(n: number, state: 'running' | 'paused'): string {
   return `${n} ${state} request${n === 1 ? '' : 's'}`;
 }
 
-// And what right-clicking a project in the nav rail offers. The two that reach
-// every agent it has at once lead, for the reason the row menu's own pair does:
-// they're what's worth reaching for *while* something is happening. Pause
+// And what right-clicking a project in the nav rail offers. Filing a new request
+// against it leads, and it's the only item here that's always present: it's what
+// this menu gets opened for most, and an item whose position depends on how many
+// agents happen to be running is an item the hand can't learn. Then the two that
+// reach every agent the project has at once, for the reason the row menu's own
+// pair exists: they're what's worth having while something is happening. Pause
 // freezes each request the project has a turn running on, Resume thaws each one
-// already frozen — each naming how many that is and which state it means (see
+// already frozen, each naming how many that is and which state it means (see
 // freezeLabel), and each there only when that count is nonzero, so a project
 // sitting idle offers neither and a project doing both at once offers both.
 // Their two sets are exactly the requests whose own row menu offers that item,
-// so a count is something the human can go and check row by row. Then filing a
-// new request against this project, the one item that adds something rather
-// than acting on what's already there. Then, in the same order as before for
-// the same reasons: the popout, since Ctrl/⌘- and middle-click already do it;
-// then the repo itself, handed to the OS file manager, which is the same "open
-// this somewhere else" move one step further out than the popout; then the
-// project's own settings, the gear beside its title in the sidebar; then the one
-// that throws the project away, asking first and reading in the error color.
-// Each acts on the project that was right-clicked, which needn't be the selected
-// one — so none of them switches to it either.
+// so a count is something the human can go and check row by row. Then, in the
+// same order as before for the same reasons: the popout, since Ctrl/⌘- and
+// middle-click already do it; then the repo itself, handed to the OS file
+// manager, which is the same "open this somewhere else" move one step further
+// out than the popout; then the project's own settings, the gear beside its
+// title in the sidebar; then the one that throws the project away, asking first
+// and reading in the error color. Each acts on the project that was
+// right-clicked, which needn't be the selected one, so none of them switches to
+// it either.
 function projectMenuItems(
   p: Project,
   freeze: FreezeTargets,
@@ -352,7 +354,19 @@ function projectMenuItems(
   configure: (projectId: string) => void,
   ask: (projectId: string) => void,
 ): ContextMenuItem[] {
-  const items: ContextMenuItem[] = [];
+  const items: ContextMenuItem[] = [
+    {
+      // Straight into its own compose window rather than through the sidebar's
+      // New request button, which files against the *selected* project: what
+      // this menu is for is acting on the project under the pointer, and a
+      // popped-out form is the only way to compose for one without switching to
+      // it first.
+      title: 'Add new request',
+      icon: <PlusIcon size={15} />,
+      accel: 'n',
+      onClick: () => window.api.openNewRequest(p.id),
+    },
+  ];
   if (freeze.pause.length)
     items.push({
       title: `Pause ${freezeLabel(freeze.pause.length, 'running')}`,
@@ -368,17 +382,6 @@ function projectMenuItems(
       onClick: () => freeze.resume.forEach((id) => window.api.resumeTask(id)),
     });
   items.push(
-    {
-      // Straight into its own compose window rather than through the sidebar's
-      // New request button, which files against the *selected* project: what
-      // this menu is for is acting on the project under the pointer, and a
-      // popped-out form is the only way to compose for one without switching to
-      // it first.
-      title: 'Add new request',
-      icon: <PlusIcon size={15} />,
-      accel: 'n',
-      onClick: () => window.api.openNewRequest(p.id),
-    },
     {
       title: 'Open in new window',
       icon: <NewWindowIcon />,
