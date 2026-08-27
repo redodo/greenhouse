@@ -5,6 +5,7 @@ import { PR_STATE_COLORS } from './lifecycle';
 import { ChevronIcon } from './icons';
 import { isTypingTarget } from './typing-target';
 import { useScrollShadow } from './scroll-shadow';
+import { useCollapsedSections } from './collapsed-sections';
 
 // The GitHub PRs page's sidebar list: the
 // same rows the request list has — state sections, title, timestamp — over `gh pr
@@ -61,7 +62,9 @@ export default function PrList({
   const [error, setError] = useState<string | null>(null);
   const [hasMore, setHasMore] = useState(false);
   const [loading, setLoading] = useState(false);
-  const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
+  // Folded-away sections, remembered per project and separately from the
+  // request list's own (collapsed-sections.ts).
+  const [collapsed, toggleCollapsed] = useCollapsedSections(`prs:${project.id}`);
   const listRef = useRef<HTMLUListElement>(null);
   useScrollShadow(listRef);
   const restored = useRef<string | null>(null);
@@ -165,13 +168,6 @@ export default function PrList({
     document.getElementById(prDomId(selected))?.scrollIntoView({ block: 'nearest' });
   }, [selected]);
 
-  const toggle = (key: string): void =>
-    setCollapsed((prev) => {
-      const next = new Set(prev);
-      next.has(key) ? next.delete(key) : next.add(key);
-      return next;
-    });
-
   return (
     <>
       <div className="pr-list-head">
@@ -196,7 +192,7 @@ export default function PrList({
             <li
               className={`task-group-header ${collapsed.has(g.key) ? 'collapsed' : ''}`}
               title={collapsed.has(g.key) ? 'Click to expand' : 'Click to collapse'}
-              onClick={() => toggle(g.key)}
+              onClick={() => toggleCollapsed(g.key)}
             >
               <span className="tgh-inner">
                 <ChevronIcon className={`tgh-chevron ${collapsed.has(g.key) ? '' : 'open'}`} />

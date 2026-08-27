@@ -112,7 +112,7 @@ describe('grouped-density sidebar animations', () => {
 
   it('does not replay the collapsed-section arrival pop on an unrelated tab switch', async () => {
     const p1 = makeProject('p1', 'Project One', 0);
-    localStorage.setItem('collapsedSections', JSON.stringify(['done']));
+    localStorage.setItem('collapsedSections:requests:p1', JSON.stringify(['done']));
     const tasks = [
       makeTask({ id: 't-attn', project_id: 'p1', waiting_for: 'human' }),
       makeTask({ id: 't-done', project_id: 'p1', lifecycle: 'MERGED' }),

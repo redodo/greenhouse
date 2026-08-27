@@ -1,0 +1,34 @@
+<!doctype html>
+<!--
+  Harness for the per-project, per-page memory of folded-away list sections: the
+  REAL App (App.tsx's grouped request list and PrList.tsx's PR list) over a
+  stubbed IPC layer with two projects, so switching between them and between the
+  Requests and GitHub PRs pages can be driven headlessly — see
+  harness-collapsed-sections.tsx.
+  ./harness-collapsed-sections.bundle.js is built on the fly by
+  scripts/screenshot-collapsed-sections.sh (esbuild, gitignored); not checked in.
+-->
+<html data-theme="purple" data-mode="dark">
+  <head>
+    <meta charset="utf-8" />
+    <link rel="stylesheet" href="../src/renderer/src/styles.css" />
+    <style>
+      html,
+      body,
+      #root {
+        height: 100%;
+      }
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--text);
+        font-family:
+          'IBM Plex Sans', system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script src="./harness-collapsed-sections.bundle.js"></script>
+  </body>
+</html>

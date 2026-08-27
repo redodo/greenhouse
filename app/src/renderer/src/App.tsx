@@ -52,6 +52,7 @@ import { ContextMenu, type ContextMenuItem } from './context-menu';
 import ConfirmDialog from './confirm-dialog';
 import ProjectDeleteConfirm from './project-delete';
 import { useActionError } from './action-error';
+import { useCollapsedSections } from './collapsed-sections';
 
 // Everything the window doesn't show *as it opens* is its own chunk, so what the
 // inbox waits for on launch is the shell (rail + sidebar) and not the app: the
@@ -888,17 +889,13 @@ export default function App({ projectId }: { projectId?: string }): React.ReactE
     const v = Number(localStorage.getItem('sidebarW'));
     return v >= 220 && v <= 600 ? v : 300;
   });
-  // Which grouped sections are folded up to just their header (with a
-  // count pill). Purely a view preference, so it lives in localStorage next to
-  // sidebarW rather than in the DB, and applies across projects.
-  const [collapsedGroups, setCollapsedGroups] = useState<Set<string>>(() => {
-    try {
-      const arr = JSON.parse(localStorage.getItem('collapsedSections') ?? '[]');
-      return new Set(Array.isArray(arr) ? arr.filter((k) => typeof k === 'string') : []);
-    } catch {
-      return new Set();
-    }
-  });
+  // Which grouped sections are folded up to just their header (with a count
+  // pill), per project — see collapsed-sections.ts for where that is stored and
+  // why the GitHub PRs page's own sections are scoped separately.
+  const [collapsedGroups, toggleCollapsedGroup] = useCollapsedSections(
+    `requests:${selectedProject ?? ''}`,
+    true,
+  );
   // Per-group animation nonce for the collapsed-header "pop" — see the
   // arrival-detection effect further down (needs groupedList) for how it's
   // bumped, and the list render for how it keys the header's inner span. Left
@@ -927,20 +924,14 @@ export default function App({ projectId }: { projectId?: string }): React.ReactE
   }, []);
   const toggleGroup = useCallback(
     (key: string) => {
-      setCollapsedGroups((prev) => {
-        const next = new Set(prev);
-        if (next.has(key)) next.delete(key);
-        else next.add(key);
-        localStorage.setItem('collapsedSections', JSON.stringify([...next]));
-        return next;
-      });
+      toggleCollapsedGroup(key);
       // Drop any pending pop nonce: it keys the header's inner span (see the
       // list render below), so a stale one would replay the pop keyframe the
       // next time this section's header happens to remount.
       clearPopReset(key);
       setPopNonces((p) => (p[key] ? { ...p, [key]: 0 } : p));
     },
-    [clearPopReset],
+    [clearPopReset, toggleCollapsedGroup],
   );
   // Which project page the tab strip under the project title has selected —
   // per project, restored from project.last_selected_page below (like `selected`
