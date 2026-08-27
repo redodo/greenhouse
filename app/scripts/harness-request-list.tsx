@@ -126,6 +126,10 @@ installStubApi({
   getActivity: async () => ({ items: [], persisted: false }),
   tokenStatus: async () => ({ present: true, validPrefix: true, label: null, accounts: [] }),
   listCodebaseFiles: async () => [],
+  // The row menu's Rename, live like the flags below it: the fixture really
+  // takes the new title, so a capture of the edit committing is a recording of
+  // the row changing rather than two posed states.
+  renameTask: async (taskId: string, title: string) => patchRow(taskId, { title }),
   markTaskRead: async (taskId: string) => patchRow(taskId, { unread: 0 }),
   markTaskUnread: async (taskId: string) => patchRow(taskId, { unread: 1 }),
   // The real ones freeze/thaw the container; here the flag the row and its menu

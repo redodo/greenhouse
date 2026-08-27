@@ -1141,6 +1141,20 @@ export function UnabandonIcon(): React.ReactElement {
   );
 }
 
+// Rename, on a request row: a pencil over the line it is writing on. The line
+// is what separates this from a generic "edit" mark — what the item edits is a
+// label, and the pencil alone at 15px is a diagonal stroke that could stand for
+// any change at all.
+export function RenameIcon(): React.ReactElement {
+  return (
+    <MenuIcon>
+      <path d="M15.1 4.4a1.9 1.9 0 0 1 2.7 0l1.3 1.3a1.9 1.9 0 0 1 0 2.7l-8.1 8.1-4.4 1.1 1.1-4.4Z" />
+      <path d="m14 5.5 3.1 3.1" />
+      <path d="M3.8 20.6h16.4" />
+    </MenuIcon>
+  );
+}
+
 // Delete, on a request, a draft or a whole project: a bin, tapered towards its
 // base so the silhouette still says "bin" once the lid's handle is down to a
 // couple of pixels.

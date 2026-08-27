@@ -3132,6 +3132,39 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
 .task-item .ti-title.unread {
   font-weight: 700;
 }
+/* The row menu's Rename, editing the title in place (App.tsx's RowRenameInput).
+   It stands inside `.ti-title` above, so the flex:1 width between the dot and
+   the timestamp is already its; what is left is to take away everything a
+   browser gives an <input> of its own — its font, its 1px inset border, its
+   2px horizontal padding and its opaque field background — so the text sits on
+   the same pixels the label did, at the same weight, in a row of the same
+   height. `font: inherit` picks up the row's line-height too, which is what
+   keeps the field from being a pixel taller than the span it replaced. The
+   underline is the only mark that it is a field: an inset shadow rather than a
+   real border, since a border would move the text it sits under. */
+.task-item .ti-title-edit {
+  display: block;
+  width: 100%;
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  /* the shared `input` rule below rounds every field by 8px, which an inset
+     shadow follows: without this the underline swoops up at both ends */
+  border-radius: 0;
+  background: transparent;
+  font: inherit;
+  color: inherit;
+  caret-color: var(--accent);
+  box-shadow: inset 0 -1px 0 var(--accent);
+}
+/* The app's shared focus edge (an accent border thickened by a spread shadow,
+   see `input:focus` near the end of this file) is for a field with a box; this
+   one has none, so it keeps the underline above — which outranks that rule on
+   specificity — and needs nothing here beyond dropping the UA ring. */
+.task-item .ti-title-edit:focus {
+  outline: none;
+}
 /* empty-title draft placeholder ("new request") — italic + muted so it reads
    as a prompt, not a real title */
 .task-item .ti-title .ti-placeholder {

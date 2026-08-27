@@ -45,6 +45,7 @@ function installApi(tasks: Task[]) {
   const pauseTask = vi.fn().mockResolvedValue(undefined);
   const resumeTask = vi.fn().mockResolvedValue(undefined);
   const openTaskWindow = vi.fn();
+  const renameTask = vi.fn().mockResolvedValue(undefined);
   const openProjectWindow = vi.fn();
   const openNewRequest = vi.fn();
   const openProjectFolder = vi.fn().mockResolvedValue(true);
@@ -64,6 +65,7 @@ function installApi(tasks: Task[]) {
     pauseTask,
     resumeTask,
     openTaskWindow,
+    renameTask,
     openProjectWindow,
     openNewRequest,
     openProjectFolder,
@@ -86,6 +88,7 @@ function installApi(tasks: Task[]) {
     pauseTask,
     resumeTask,
     openTaskWindow,
+    renameTask,
     openProjectWindow,
     openNewRequest,
     openProjectFolder,
@@ -287,12 +290,12 @@ describe('request row context menu', () => {
         return `${icons.length}:${icons[0]?.querySelectorAll('svg').length}:${icons[0]?.getAttribute('aria-hidden')}`;
       });
 
-    rightClick('Fix the thing'); // Pause, the popout, the unread flag, Abandon, Delete
-    expect(glyphs()).toEqual(Array(5).fill('1:1:true'));
+    rightClick('Fix the thing'); // Pause, popout, the unread flag, Rename, Abandon, Delete
+    expect(glyphs()).toEqual(Array(6).fill('1:1:true'));
     fireEvent.keyDown(window, { key: 'Escape' });
 
-    rightClick('A shelved thing'); // the popout, the unread flag, Unabandon, Delete
-    expect(glyphs()).toEqual(Array(4).fill('1:1:true'));
+    rightClick('A shelved thing'); // the popout, the unread flag, Rename, Unabandon, Delete
+    expect(glyphs()).toEqual(Array(5).fill('1:1:true'));
     fireEvent.keyDown(window, { key: 'Escape' });
 
     // Pause, new request, popout, folder, terminal, Configure, Delete
@@ -796,5 +799,120 @@ describe('request row context menu', () => {
     rightClick('Fix the thing');
     expect(screen.queryByRole('menuitem', { name: 'Abandon…' })).toBeNull();
     expect(screen.getByRole('menuitem', { name: 'Delete request…' })).toBeTruthy();
+  });
+
+  // Rename: the row's label becomes a text field in place (App.tsx's
+  // RowRenameInput), committing on Enter or on losing focus and abandoning on
+  // Escape.
+  const startRenaming = async (title: string): Promise<HTMLInputElement> => {
+    rightClick(title);
+    act(() => {
+      screen.getByRole('menuitem', { name: 'Rename…' }).click();
+    });
+    return await waitFor(() => {
+      const input = document.querySelector('.ti-title-edit');
+      if (!input) throw new Error('no rename field');
+      return input as HTMLInputElement;
+    });
+  };
+
+  it('renames a request in place, from its own row', async () => {
+    const { renameTask } = installApi([
+      makeTask({ id: 't1', project_id: 'p1', title: 'Fix the thing' }),
+    ]);
+    render(<App />);
+    await waitFor(() => expect(screen.getByText('Fix the thing')).toBeTruthy());
+    const input = await startRenaming('Fix the thing');
+    expect(input.value).toBe('Fix the thing'); // the field opens on the title it replaced
+    act(() => {
+      fireEvent.change(input, { target: { value: 'Fix the other thing' } });
+      fireEvent.keyDown(input, { key: 'Enter' });
+    });
+    expect(renameTask).toHaveBeenCalledWith('t1', 'Fix the other thing');
+    await waitFor(() => expect(document.querySelector('.ti-title-edit')).toBeNull());
+  });
+
+  it('sits between the unread flag and the two that give up on the request', async () => {
+    installApi([makeTask({ id: 't1', project_id: 'p1', title: 'Fix the thing' })]);
+    render(<App />);
+    await waitFor(() => expect(screen.getByText('Fix the thing')).toBeTruthy());
+    rightClick('Fix the thing');
+    expect(screen.getAllByRole('menuitem').map((i) => i.getAttribute('aria-label'))).toEqual([
+      'Open in new window',
+      'Mark as unread',
+      'Rename…',
+      'Abandon…',
+      'Delete request…',
+    ]);
+  });
+
+  it('commits the edit when the field loses focus', async () => {
+    const { renameTask } = installApi([
+      makeTask({ id: 't1', project_id: 'p1', title: 'Fix the thing' }),
+    ]);
+    render(<App />);
+    await waitFor(() => expect(screen.getByText('Fix the thing')).toBeTruthy());
+    const input = await startRenaming('Fix the thing');
+    act(() => {
+      fireEvent.change(input, { target: { value: '  Renamed by blur  ' } });
+      fireEvent.blur(input);
+    });
+    expect(renameTask).toHaveBeenCalledWith('t1', 'Renamed by blur'); // trimmed
+  });
+
+  it('abandons the edit on Escape, and writes nothing on the blur that follows', async () => {
+    const { renameTask } = installApi([
+      makeTask({ id: 't1', project_id: 'p1', title: 'Fix the thing' }),
+    ]);
+    render(<App />);
+    await waitFor(() => expect(screen.getByText('Fix the thing')).toBeTruthy());
+    const input = await startRenaming('Fix the thing');
+    act(() => {
+      fireEvent.change(input, { target: { value: 'Never mind' } });
+      fireEvent.keyDown(input, { key: 'Escape' });
+      fireEvent.blur(input);
+    });
+    expect(renameTask).not.toHaveBeenCalled();
+    await waitFor(() => expect(screen.getByText('Fix the thing')).toBeTruthy());
+  });
+
+  it('writes nothing when the title is left alone or emptied', async () => {
+    const { renameTask } = installApi([
+      makeTask({ id: 't1', project_id: 'p1', title: 'Fix the thing' }),
+    ]);
+    render(<App />);
+    await waitFor(() => expect(screen.getByText('Fix the thing')).toBeTruthy());
+    const untouched = await startRenaming('Fix the thing');
+    act(() => {
+      fireEvent.keyDown(untouched, { key: 'Enter' });
+    });
+    expect(renameTask).not.toHaveBeenCalled();
+
+    const input = await startRenaming('Fix the thing');
+    act(() => {
+      fireEvent.change(input, { target: { value: '   ' } });
+      fireEvent.keyDown(input, { key: 'Enter' });
+    });
+    expect(renameTask).not.toHaveBeenCalled(); // an empty title would leave the row nameless
+  });
+
+  it('keeps a click in the field from selecting the request underneath it', async () => {
+    installApi([makeTask({ id: 't1', project_id: 'p1', title: 'Fix the thing' })]);
+    render(<App />);
+    await waitFor(() => expect(screen.getByText('Fix the thing')).toBeTruthy());
+    const input = await startRenaming('Fix the thing');
+    act(() => {
+      fireEvent.click(input);
+    });
+    expect(document.querySelector('.task-item.active')).toBeNull();
+    expect(document.querySelector('.ti-title-edit')).toBeTruthy();
+  });
+
+  it('leaves a draft to the compose form that owns its title', async () => {
+    installApi([makeTask({ id: 't1', project_id: 'p1', title: 'A draft', lifecycle: 'DRAFT' })]);
+    render(<App />);
+    await waitFor(() => expect(screen.getByText('A draft')).toBeTruthy());
+    rightClick('A draft');
+    expect(screen.queryByRole('menuitem', { name: 'Rename…' })).toBeNull();
   });
 });

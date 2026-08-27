@@ -41,6 +41,7 @@ import {
   PlayIcon,
   PlusIcon,
   PullRequestIcon,
+  RenameIcon,
   TerminalIcon,
   TrashIcon,
   UnabandonIcon,
@@ -227,13 +228,19 @@ function RequestName({ task }: { task: Task }): React.ReactElement {
 // there is no agent left to freeze. Opening the row comes next, the way a
 // browser's own menu opens a link first — it's the same popout Ctrl/⌘- or
 // middle-click already does. Then the unread flag, the row's whole state, what
-// bolds the title and lights the project up in the rail — and the two that give
-// up on the request follow: Abandon (reversible) then Delete (not), each asking
+// bolds the title and lights the project up in the rail. Rename comes after
+// those and before the last two, as the one item that changes the request
+// itself rather than what the app does with it — and the two that give up on
+// the request end the menu: Abandon (reversible) then Delete (not), each asking
 // first, the same way the request pane's own do. Each carries the letter that
 // picks it while the menu is up (context-menu.tsx's `accel`), underlined in the
 // word it belongs to, and the glyph that stands for it down the menu's left
 // (context-menu.tsx's `icon`).
-function rowMenuItems(t: Task, ask: (kind: 'delete' | 'abandon', taskId: string) => void): ContextMenuItem[] {
+function rowMenuItems(
+  t: Task,
+  ask: (kind: 'delete' | 'abandon', taskId: string) => void,
+  rename: (taskId: string) => void,
+): ContextMenuItem[] {
   const hasAgent = !isResolved(t) && !isAbandoned(t);
   const resumable = hasAgent && !!t.paused;
   const items: ContextMenuItem[] = [];
@@ -265,6 +272,23 @@ function rowMenuItems(t: Task, ask: (kind: 'delete' | 'abandon', taskId: string)
           onClick: () => window.api.markTaskUnread(t.id),
         },
   );
+  // Rename edits the row's title in place, in the list (see RowRenameInput
+  // below), rather than opening the request to reach the pane's own title
+  // field. Not offered on a draft: a draft's title belongs to the compose form
+  // in the pane (DraftDetail), which keeps its own form state and would write
+  // the old title back over the rename on its next save.
+  //
+  // It takes 'n', because 'r' is Resume's whenever Resume is in the menu and
+  // Mark as read's the rest of the time, and neither of those wants to lose it
+  // over a third item that has an unclaimed letter of its own. Nothing else
+  // here uses 'n', so it is the same key in every version of this menu.
+  if (!isDraft(t))
+    items.push({
+      title: 'Rename…',
+      icon: <RenameIcon />,
+      accel: 'n',
+      onClick: () => rename(t.id),
+    });
   // Same rule as the header's AbandonMenu (RequestDetail.tsx): an integrated
   // request has nothing left to abandon, and a draft is discarded, not shelved.
   // Unabandon takes 'a' too — it's the same slot in the menu, never beside
@@ -672,6 +696,63 @@ function useFlipMove(
   });
 }
 
+// The row title, while the row menu's Rename is editing it: a text field
+// standing exactly where the label stood. It is rendered *as* `ListRow`'s
+// `title`, so it sits inside the same `.ti-title` box the label does and
+// inherits its font, weight and colour — that box is already `flex: 1` between
+// the status dot and the timestamp, which is the width the field takes
+// (`.ti-title-edit` in styles.css strips the browser's own padding, border and
+// background so the text lands on the same pixels).
+//
+// Enter and a blur both commit; Escape abandons. `done` makes those two exclusive:
+// committing on Enter moves focus off the field and so fires the blur as well,
+// and Escape unmounts through a blur that would otherwise commit the edit it
+// just abandoned.
+function RowRenameInput({
+  initial,
+  onDone,
+}: {
+  initial: string;
+  // The new title, or null for "left it as it was" — which an empty field
+  // counts as, since renameTask rejects an empty title and the row would be
+  // left nameless.
+  onDone: (title: string | null) => void;
+}): React.ReactElement {
+  const [value, setValue] = useState(initial);
+  const done = useRef(false);
+  const finish = (keep: boolean): void => {
+    if (done.current) return;
+    done.current = true;
+    const next = value.trim();
+    onDone(keep && next && next !== initial ? next : null);
+  };
+  return (
+    <input
+      className="ti-title-edit"
+      autoFocus
+      value={value}
+      onChange={(e) => setValue(e.target.value)}
+      // Typing replaces the old title, which is what a rename usually is; the
+      // caret is one arrow key away for an edit of it instead.
+      onFocus={(e) => e.currentTarget.select()}
+      onBlur={() => finish(true)}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter') finish(true);
+        else if (e.key === 'Escape') {
+          e.stopPropagation(); // Escape belongs to the field, not to anything above it
+          finish(false);
+        }
+      }}
+      // The field is inside the row's own click target: without these, clicking
+      // into it (or double-clicking to pick a word) would select the request,
+      // and a right-click would reopen the menu over the field being typed in.
+      onClick={(e) => e.stopPropagation()}
+      onDoubleClick={(e) => e.stopPropagation()}
+      onContextMenu={(e) => e.stopPropagation()}
+    />
+  );
+}
+
 // One row of the request list. Memoized: `task:updated` events (frequent
 // while an agent is running — a token-usage tick fires one per streamed
 // output chunk) replace the *whole* `tasks` record in App, but reuse the
@@ -690,6 +771,8 @@ const RequestRow = React.memo(function RequestRow({
   onOpenWindow,
   onContextMenu,
   menuOpen,
+  renaming,
+  onRenameDone,
 }: {
   task: Task;
   isSelected: boolean;
@@ -699,6 +782,10 @@ const RequestRow = React.memo(function RequestRow({
   onOpenWindow: (id: string) => void;
   onContextMenu: (id: string, e: React.MouseEvent) => void;
   menuOpen: boolean;
+  // The row menu's Rename picked this row: its label is a text field until
+  // onRenameDone is called with the new title, or with null for unchanged.
+  renaming: boolean;
+  onRenameDone: (id: string, title: string | null) => void;
 }): React.ReactElement {
   // The row itself is `ListRow` (list-row.tsx), shared with the GitHub PRs page —
   // what's here is only what makes a *request* row: its lifecycle dot, the
@@ -709,7 +796,15 @@ const RequestRow = React.memo(function RequestRow({
     <ListRow
       id={taskDomId(t.id)}
       flipKey={t.id}
-      title={isDraft(t) && !t.title.trim() ? <em className="ti-placeholder">untitled draft</em> : t.title}
+      title={
+        renaming ? (
+          <RowRenameInput initial={t.title} onDone={(title) => onRenameDone(t.id, title)} />
+        ) : isDraft(t) && !t.title.trim() ? (
+          <em className="ti-placeholder">untitled draft</em>
+        ) : (
+          t.title
+        )
+      }
       when={fmtWhen(t.updated_at)}
       spinner={t.run_state === 'running' && !t.paused}
       dotColor={LIFECYCLE_COLORS[t.lifecycle]}
@@ -742,6 +837,9 @@ export default function App({ projectId }: { projectId?: string }): React.ReactE
   useEffect(() => {
     if (freshDraftId !== null && selected !== freshDraftId) setFreshDraftId(null);
   }, [selected, freshDraftId]);
+  // Which request row is having its title edited in place, from the row menu's
+  // Rename (see RowRenameInput above). At most one at a time.
+  const [renamingId, setRenamingId] = useState<string | null>(null);
   // Which request row was right-clicked, and where the menu should open.
   const [rowMenu, setRowMenu] = useState<{ taskId: string; x: number; y: number } | null>(null);
   // The same, for a project in the nav rail.
@@ -1263,6 +1361,17 @@ export default function App({ projectId }: { projectId?: string }): React.ReactE
     setRowMenu({ taskId: id, x: e.clientX, y: e.clientY });
   }, []);
   const closeRowMenu = useCallback(() => setRowMenu(null), []);
+  const startRename = useCallback((id: string) => setRenamingId(id), []);
+  // The edit is over either way; null means it left the title as it was. A
+  // failed write is reported in the detail pane rather than swallowed: the row
+  // would otherwise snap back to the old title with no reason given.
+  const finishRename = useCallback(
+    (id: string, title: string | null) => {
+      setRenamingId((cur) => (cur === id ? null : cur));
+      if (title !== null) window.api.renameTask(id, title).catch((e) => failure.report('Rename', e));
+    },
+    [failure.report],
+  );
   const closeProjectMenu = useCallback(() => setProjectMenu(null), []);
   const askRowConfirm = useCallback((kind: 'delete' | 'abandon', taskId: string) => {
     setRowConfirmError(null);
@@ -1992,6 +2101,8 @@ export default function App({ projectId }: { projectId?: string }): React.ReactE
                     onOpenWindow={openRowWindow}
                     onContextMenu={openRowMenu}
                     menuOpen={rowMenu?.taskId === e.task.id}
+                    renaming={renamingId === e.task.id}
+                    onRenameDone={finishRename}
                   />
                 ),
               )}
@@ -2074,7 +2185,7 @@ export default function App({ projectId }: { projectId?: string }): React.ReactE
           x={rowMenu.x}
           y={rowMenu.y}
           onClose={closeRowMenu}
-          items={rowMenuItems(tasks[rowMenu.taskId], askRowConfirm)}
+          items={rowMenuItems(tasks[rowMenu.taskId], askRowConfirm, startRename)}
         />
       )}
 
