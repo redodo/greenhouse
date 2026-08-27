@@ -963,10 +963,13 @@ export function WipeIcon(): React.ReactElement {
 // above, these never carry the meaning on their own, since every item is
 // labelled. They are a second channel: what the eye lands on while reading down the
 // column, and what separates the two items whose titles start with the same
-// word. Two of the menu's six-or-so pictures already exist elsewhere in this
-// file and are reused rather than redrawn: FolderIcon for Open folder, GearIcon
-// for Configure…, which is the same gear that sits beside the project's title
-// in the sidebar and opens the same settings.
+// word. Three of the menu's pictures already exist elsewhere in this file and
+// are reused rather than redrawn: FolderIcon for Open folder, GearIcon for
+// Configure…, which is the same gear that sits beside the project's title in
+// the sidebar and opens the same settings, and PlusIcon for the project menu's
+// Add new request, drawn at 15 so it matches the column — the same plus the
+// sidebar's own New request button wears, which is what says the two file the
+// same thing.
 //
 // Drawn at 15px, the size the sidebar's own gear renders at, via one shared
 // wrapper the way ToolIcon serves the toolbar.

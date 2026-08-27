@@ -5,8 +5,9 @@
 // closes on Escape, and while it is open the row it was opened on stays marked
 // (`ctx-target`). Plus the nav rail's own menu
 // (`projectMenu`/`projectMenuItems`), which marks its project the same way and
-// offers Pause/Resume over every request of that project at once, the popout,
-// the project's settings and deleting the project.
+// offers Pause/Resume over every request of that project at once, a compose
+// window for a new request against it, the popout, the project's settings and
+// deleting the project.
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
@@ -45,6 +46,7 @@ function installApi(tasks: Task[]) {
   const resumeTask = vi.fn().mockResolvedValue(undefined);
   const openTaskWindow = vi.fn();
   const openProjectWindow = vi.fn();
+  const openNewRequest = vi.fn();
   const openProjectFolder = vi.fn().mockResolvedValue(true);
   const openProjectTerminal = vi.fn().mockResolvedValue(true);
   const api: Record<string, (...a: any[]) => any> = {
@@ -63,6 +65,7 @@ function installApi(tasks: Task[]) {
     resumeTask,
     openTaskWindow,
     openProjectWindow,
+    openNewRequest,
     openProjectFolder,
     openProjectTerminal,
     onEvent: vi.fn().mockImplementation(() => () => {}),
@@ -84,6 +87,7 @@ function installApi(tasks: Task[]) {
     resumeTask,
     openTaskWindow,
     openProjectWindow,
+    openNewRequest,
     openProjectFolder,
     openProjectTerminal,
   };
@@ -291,8 +295,9 @@ describe('request row context menu', () => {
     expect(glyphs()).toEqual(Array(4).fill('1:1:true'));
     fireEvent.keyDown(window, { key: 'Escape' });
 
-    await rightClickProject('Project One'); // Pause, popout, folder, terminal, Configure, Delete
-    expect(glyphs()).toEqual(Array(6).fill('1:1:true'));
+    // Pause, new request, popout, folder, terminal, Configure, Delete
+    await rightClickProject('Project One');
+    expect(glyphs()).toEqual(Array(7).fill('1:1:true'));
   });
 
   it('closes on Escape without touching the request', async () => {
@@ -448,7 +453,30 @@ describe('request row context menu', () => {
     ]);
     render(<App />);
     await rightClickProject('Project One');
-    expect(screen.getAllByRole('menuitem')[0].textContent).toBe('Open in new window');
+    expect(screen.getAllByRole('menuitem').map((i) => i.textContent).slice(0, 2)).toEqual([
+      'Add new request',
+      'Open in new window',
+    ]);
+  });
+
+  // Filing against the project under the pointer, which needn't be the selected
+  // one — the sidebar's own New request button can only ever file against the
+  // selected project, so this is the item that composes for another one without
+  // switching to it. 'n' reaches it, and what opens is a compose window rather
+  // than a draft in the pane.
+  it('opens a compose window for the project that was right-clicked', async () => {
+    const { openNewRequest } = installApi([
+      makeTask({ id: 't1', project_id: 'p1', title: 'Fix the thing', unread: 0 }),
+    ]);
+    render(<App />);
+    await rightClickProject('Project Two');
+    const item = screen.getByRole('menuitem', { name: 'Add new request' });
+    expect(item.querySelector('.mm-accel')?.textContent).toBe('n');
+    act(() => {
+      fireEvent.keyDown(window, { key: 'n' });
+    });
+    expect(openNewRequest).toHaveBeenCalledWith('p2');
+    expect(screen.queryByRole('menu')).toBeNull();
   });
 
   it('pops a rail project out into its own window', async () => {
@@ -459,6 +487,7 @@ describe('request row context menu', () => {
     await rightClickProject('Project One');
     const items = screen.getAllByRole('menuitem');
     expect(items.map((i) => i.textContent)).toEqual([
+      'Add new request',
       'Open in new window',
       'Open folder',
       'Open in terminal',
@@ -466,7 +495,7 @@ describe('request row context menu', () => {
       'Delete project…',
     ]);
     act(() => {
-      items[0].click();
+      items[1].click();
     });
     expect(openProjectWindow).toHaveBeenCalledWith('p1', 'Project One');
     expect(screen.queryByRole('menu')).toBeNull();

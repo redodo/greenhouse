@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Headless capture of the nav rail's project context menu (App.tsx's
 # `projectMenuItems`): the items with their accelerator letters underlined, then
-# each of the two that open a modal being used. (Pause/Resume, which lead the
+# each of them that acts on its own being used. (Pause/Resume, which lead the
 # menu when the project has agents to freeze or thaw, get their own capture in
 # scripts/screenshot-project-pause.sh.) Same Xvfb + Electron + CDP way as
 # scripts/screenshot-ctx-accel.sh, over harness-project-menu.tsx — the REAL App
@@ -9,7 +9,8 @@
 # the menu, the settings modal and the confirmation are the shipped surfaces.
 #
 # Writes <out>-menu.png (the open menu), <out>-folder-failed.png (Open folder
-# with nothing to open it) and <out>.gif: `f` hands the project's repo to the OS
+# with nothing to open it) and <out>.gif: `n` composes a new request against the
+# project in a window of its own, `f` hands the project's repo to the OS
 # file manager and says so when that fails, `t` hands the same directory to the
 # human's terminal emulator (and says so when that isn't installed), `c` opens
 # the settings of the project that was right-clicked rather than the open one,
@@ -84,8 +85,21 @@ await run(async (page) => {
 
   await openMenu('Greenhouse');
   console.log('menu:', await menuText());
-  await page.shot(`${process.env.OUT}-menu.png`, { clip: { x: 0, y: 0, width: 460, height: 300, scale: 2 } });
+  await page.shot(`${process.env.OUT}-menu.png`, { clip: { x: 0, y: 0, width: 460, height: 320, scale: 2 } });
   await page.wait(900);
+
+  // n — Add new request, on the project the menu was opened on. The compose
+  // form it opens is a window of its own (main's `openNewRequestWindow`), so
+  // what the app shows here is the menu closing; the harness records which
+  // project was asked for, which is the part worth reading back.
+  await say('n — Add new request');
+  await page.wait(600);
+  await page.press('n', 'KeyN', 78);
+  await page.waitFor(`!document.querySelector('.ctx-menu-pop')`, { what: 'the menu to close' });
+  console.log('compose window for:', await page.evalJs(`JSON.stringify(window.__newRequestCalls)`));
+  await say('…a compose window, in its own window');
+  await page.wait(1200);
+  await openMenu('Greenhouse');
 
   // f — Open folder. The file manager it opens is the OS's own window, so what
   // there is to see in the app is the menu closing…

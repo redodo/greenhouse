@@ -144,6 +144,14 @@ installStubApi({
     }
     return true;
   },
+  // Add new request opens a compose window (main's `openNewRequestWindow`),
+  // which is an OS window of its own and so outside anything a renderer harness
+  // can photograph. What it can show is that the item fires, and for which
+  // project — the right-clicked one, which needn't be the open one.
+  openNewRequest: (projectId: string) => {
+    const w = window as unknown as { __newRequestCalls?: string[] };
+    (w.__newRequestCalls ??= []).push(projectId);
+  },
   // The real pair freezes and thaws the container; here the flag the row's
   // spinner and the rail menu's two counts read is the whole of it. run_state
   // stays 'running' either way — a paused turn is a suspended one, not a
