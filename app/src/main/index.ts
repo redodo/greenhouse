@@ -426,7 +426,8 @@ async function saveImageAs(win: BrowserWindow, src: string): Promise<void> {
 //   had by keyboard until now, as Electron's editing roles, enabled off
 //   Chromium's own `editFlags` for the field (a read-only input offers no Paste).
 // - Elsewhere with text selected: **Copy** that selection.
-// - **Inspect Element** only when dev mode is on — see enableDevToolsGuard.
+// - **Inspect Element** only when dev mode is on — see enableDevToolsGuard —
+//   and beside it, in the main window, **Toggle welcome screen**.
 function enableContextMenu(win: BrowserWindow): void {
   const wc = win.webContents;
   wc.on('context-menu', (_event, params) => {
@@ -456,7 +457,19 @@ function enableContextMenu(win: BrowserWindow): void {
       group({ role: 'copy', enabled: flags.canCopy });
     }
     if (devModeEnabled) {
-      group({ label: 'Inspect Element', click: () => wc.inspectElement(params.x, params.y) });
+      const dev: Electron.MenuItemConstructorOptions[] = [];
+      // The welcome screen renders only while an install has no projects
+      // (App.tsx), so once there is one this is the only way to look at it.
+      // Main window only: it is the one that renders App, and the toggle is
+      // sent to the window that was right-clicked.
+      if (win === mainWin) {
+        dev.push({
+          label: 'Toggle welcome screen',
+          click: () => wc.send('orchestrator:event', { name: 'dev:welcome_screen', data: {} }),
+        });
+      }
+      dev.push({ label: 'Inspect Element', click: () => wc.inspectElement(params.x, params.y) });
+      group(...dev);
     }
     if (items.length) Menu.buildFromTemplate(items).popup();
   });

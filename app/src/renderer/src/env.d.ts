@@ -14,6 +14,17 @@ export type TokenStatus = {
   savedAt?: number;
 };
 
+// One host tool the welcome screen reports on — the app's mirror of
+// orchestrator/src/prerequisites.ts's `Prerequisite`.
+export type Prerequisite = {
+  id: string;
+  label: string;
+  required: boolean;
+  state: 'ok' | 'unconfigured' | 'missing';
+  detail: string;
+  hint: string;
+};
+
 // One subscription usage-limit bucket (5h session / weekly / per-model weekly) —
 // see orchestrator/src/claude-usage.ts. null when the underlying data isn't
 // available (no matching bucket in the response, or the endpoint hasn't
@@ -990,6 +1001,8 @@ declare global {
       abandonTask(taskId: string): Promise<Task>;
       unabandonTask(taskId: string): Promise<Task>;
       tokenStatus(): Promise<TokenStatus>;
+      /** Which of the host tools Greenhouse shells out to are installed and set up. */
+      prerequisites(): Promise<Prerequisite[]>;
       saveToken(token: string, label?: string): Promise<TokenStatus>;
       beginTokenSetup(label?: string): Promise<{ started: boolean; reason?: string }>;
       beginLogin(label?: string): Promise<{ started: boolean; reason?: string }>;

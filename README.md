@@ -57,6 +57,10 @@ Prerequisites (for running from source):
 | **ripgrep** (`rg`), optional | The codebase content search. Without it, that one search reports its own absence. |
 | **GitHub CLI** (`gh`), authenticated, optional | The GitHub PRs page only. `gh auth login` once; Greenhouse stores no token of its own. |
 
+The app checks the ones it shells out to for itself: with no projects yet it
+opens on a welcome screen listing git, Podman, the Claude Code CLI, `gh` and
+ripgrep, each with the version it found or what is missing.
+
 ![What you install, and what is automatically built for you](./design/install-surface.svg)
 
 ### 1. Configure rootless Podman (one-time, per machine)
@@ -107,6 +111,9 @@ own, so this is what fetches it. Nothing extra to run; if you install with
 node_modules/electron/install.js` puts it right.
 
 ### 3. First run
+
+The window opens on the welcome screen, which reports which of the prerequisites
+above this machine has, and offers the button for step 2.
 
 1. **Add your Claude subscription.** The nav rail's **⚙ Config** opens on
    **Claude login**. *Get token* runs `claude setup-token`, opens your browser and

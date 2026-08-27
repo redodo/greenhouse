@@ -482,6 +482,53 @@ export function IntegratedIcon(props: { className?: string }): React.ReactElemen
   );
 }
 
+// The two glyphs the welcome screen's prerequisite list needs beside
+// IntegratedIcon's check: a warning triangle for a tool that is installed but
+// not set up yet, and a struck-through circle for one that isn't installed at
+// all. Both take a className so the row can color them, and both differ in
+// shape as well as color — the list has to read the same for someone who can't
+// tell the two colors apart.
+export function AlertIcon(props: { className?: string }): React.ReactElement {
+  return (
+    <svg
+      className={props.className}
+      viewBox="0 0 24 24"
+      width="14"
+      height="14"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M12 3.6L21.5 20H2.5z" />
+      <path d="M12 9.5v4.5" />
+      <circle cx="12" cy="17" r="0.9" fill="currentColor" stroke="none" />
+    </svg>
+  );
+}
+
+export function MissingIcon(props: { className?: string }): React.ReactElement {
+  return (
+    <svg
+      className={props.className}
+      viewBox="0 0 24 24"
+      width="14"
+      height="14"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <circle cx="12" cy="12" r="9" />
+      <path d="M8 12h8" />
+    </svg>
+  );
+}
+
 // Compose box's "attach a file" glyph — a paperclip, for picking a file with the
 // file dialog instead of dropping or pasting one (comment-box.tsx).
 export function AttachIcon({ size = 15 }: { size?: number } = {}): React.ReactElement {

@@ -20,6 +20,11 @@
 @import url('../../../node_modules/@fontsource/ibm-plex-sans/600.css');
 @import url('../../../node_modules/@fontsource/ibm-plex-mono/400.css');
 @import url('../../../node_modules/@fontsource/ibm-plex-mono/500.css');
+/* A third face, in one weight and one style, for one line: the welcome screen's
+   "Welcome to Greenhouse" (WelcomeScreen.tsx). IBM Plex Serif's italic is the
+   Plex family's own answer to the sans and mono already loaded here, so the
+   greeting reads as a different voice rather than as a different typeface. */
+@import url('../../../node_modules/@fontsource/ibm-plex-serif/400-italic.css');
 
 :root {
   /* Dark purple theme with gruvbox-style foreground.
@@ -11225,4 +11230,144 @@ code {
 .pr-open-github {
   padding: 2px 8px;
   font-size: 11px;
+}
+
+/* ---- the welcome screen (WelcomeScreen.tsx) -------------------------------
+   What the main window shows instead of the sidebar + detail pane while there
+   are no projects. It fills the framed .workspace on its own, so it is the
+   scroller: the prerequisite list is short but a narrow window still has to be
+   able to reach the button under it. */
+.welcome {
+  flex: 1;
+  min-width: 0;
+  overflow: auto;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  padding: 40px 24px;
+}
+.welcome-inner {
+  width: 100%;
+  max-width: 520px;
+}
+.welcome-mark {
+  color: var(--accent);
+  margin-bottom: 14px;
+}
+/* The one line in the app set in a serif italic (see the @font-face import at
+   the top of this file) — this is the greeting, not a heading in a hierarchy. */
+.welcome-title {
+  font-family: 'IBM Plex Serif', Georgia, serif;
+  font-style: italic;
+  font-weight: 400;
+  font-size: 34px;
+  line-height: 1.15;
+  margin: 0 0 10px;
+  color: var(--text);
+}
+.welcome-sub {
+  margin: 0 0 26px;
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 1.5;
+  max-width: 44ch;
+}
+.prereq-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 8px;
+  color: var(--muted);
+  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+.prereq-recheck {
+  padding: 2px 8px;
+  font-size: 11px;
+  text-transform: none;
+  letter-spacing: 0;
+}
+.prereq-list {
+  list-style: none;
+  margin: 0 0 26px;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--panel);
+  overflow: hidden;
+}
+/* Two columns on the first line — the tool and what we found — with the hint
+   spanning the width under them, so a row that needs a sentence gets one
+   without pushing the version off the line. */
+.prereq-row {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: 4px 8px;
+  padding: 9px 12px;
+  font-size: 13px;
+  border-top: 1px solid var(--border);
+}
+.prereq-row:first-child {
+  border-top: none;
+}
+.prereq-pending {
+  display: block;
+  color: var(--muted);
+}
+/* A row that is also an action (Claude sign-in, which opens Configuration)
+   keeps the row's own grid — the button IS the row rather than something
+   sitting in it. */
+.prereq-action {
+  display: contents;
+  background: none;
+  border: none;
+  padding: 0;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+  text-align: left;
+}
+.prereq-icon.ok {
+  color: var(--status-success);
+}
+.prereq-icon.warn {
+  color: var(--status-warning);
+}
+.prereq-icon.bad {
+  color: var(--status-error);
+}
+/* A missing optional tool: neutral, because nothing is wrong — that feature is
+   simply unavailable. */
+.prereq-icon.off {
+  color: var(--muted-tint-dim);
+}
+.prereq-label {
+  color: var(--text);
+}
+.prereq-detail {
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-variant-ligatures: var(--mono-ligatures);
+  font-size: 12px;
+}
+.prereq-hint {
+  grid-column: 2 / -1;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.4;
+}
+.welcome-add {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--bg);
+  font-weight: 500;
+}
+.welcome-add:hover {
+  filter: brightness(1.08);
 }

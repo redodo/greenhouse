@@ -482,6 +482,7 @@ const api = {
   unabandonTask: (taskId: string) =>
     ipcRenderer.invoke('orchestrator:cmd', 'unabandonTask', { taskId }),
   tokenStatus: () => ipcRenderer.invoke('orchestrator:cmd', 'tokenStatus', {}),
+  prerequisites: () => ipcRenderer.invoke('orchestrator:cmd', 'prerequisites', {}),
   saveToken: (token: string, label?: string) =>
     ipcRenderer.invoke('orchestrator:cmd', 'saveToken', { token, label }),
   beginTokenSetup: (label?: string) =>

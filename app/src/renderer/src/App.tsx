@@ -14,6 +14,7 @@ import ClaudeCodeUpdate from './ClaudeCodeUpdate';
 import Shortkeys from './Shortkeys';
 import ServerCrashBanner from './ServerCrashBanner';
 import Chalkboard from './Chalkboard';
+import WelcomeScreen from './WelcomeScreen';
 import ErrorBoundary from './ErrorBoundary';
 import { LIFECYCLE_COLORS } from './lifecycle';
 import { withUsage } from './task-usage';
@@ -897,6 +898,14 @@ export default function App({ projectId }: { projectId?: string }): React.ReactE
   // Projects are the nav rail's sections (Discord-server style); the
   // requests sidebar shows whichever project is selected here.
   const [projects, setProjects] = useState<Record<string, Project>>({});
+  // Whether the initial listProjects has landed. An empty `projects` means "no
+  // projects" only after it has: before, it is just the state this component
+  // mounts with, and rendering the welcome screen off it would flash it in front
+  // of every install on every launch.
+  const [projectsLoaded, setProjectsLoaded] = useState(false);
+  // Dev mode's "Toggle welcome screen" (app/src/main/index.ts): show it over an
+  // install that has projects, so it can be looked at without deleting them.
+  const [devWelcome, setDevWelcome] = useState(false);
   const [selectedProject, setSelectedProject] = useState<string | null>(projectId ?? null);
   const [token, setToken] = useState<TokenStatus | null>(null);
   const [sidebarW, setSidebarW] = useState<number>(() => {
@@ -1150,6 +1159,7 @@ export default function App({ projectId }: { projectId?: string }): React.ReactE
         const pmap: Record<string, Project> = {};
         for (const p of projectList) pmap[p.id] = p;
         setProjects(pmap);
+        setProjectsLoaded(true);
 
         // Same config object the cosmetic settings below come off — one fetch,
         // since a second round trip for it would only ever answer the same thing.
@@ -1206,6 +1216,11 @@ export default function App({ projectId }: { projectId?: string }): React.ReactE
         narrateTask('question', data.taskId, 0);
       } else if (name === 'task:usage') mergeUsage(data as TaskUsage);
       else if (name === 'token:updated') setToken(data as TokenStatus);
+      // Sent by the main process's dev-mode context menu rather than by the
+      // orchestrator, the same way main sends `server:exited` down this
+      // channel. It shows the welcome screen on an install that has projects,
+      // which is the only state that screen cannot otherwise be reached from.
+      else if (name === 'dev:welcome_screen') setDevWelcome((v) => !v);
       else if (name === 'config:updated') {
         applyLoadingIndicator(data as Config);
         applyProjectIconAnim(data as Config);
@@ -1868,6 +1883,10 @@ export default function App({ projectId }: { projectId?: string }): React.ReactE
   }, [projectId, projects]);
 
   const tokenOk = token?.present && token.validPrefix;
+  // The welcome screen replaces the sidebar and the detail pane, so it is for
+  // the main window only: a project window is opened on a project, which means
+  // there is one.
+  const showWelcome = !projectId && (devWelcome || (projectsLoaded && projectList.length === 0));
   // Add project is the one rail item with no label under it (it is deliberately
   // smaller than a project, see .rail-add), so its tip is what names it.
   const addTip = useHoverTip('Add project');
@@ -1991,210 +2010,223 @@ export default function App({ projectId }: { projectId?: string }): React.ReactE
       )}
 
       <div className={`workspace${projectId ? ' no-rail' : ''}`}>
-        <aside className="sidebar" style={{ width: sidebarW, flexBasis: sidebarW }}>
-          <div className="side-head" ref={setSideHead}>
-            <span className="side-head-title" ref={setSideHeadTitle}>
-              <span className="brand">{selectedProject ? projects[selectedProject]?.name : 'Requests'}</span>
-              {selectedProject && projects[selectedProject] && (
-                <button
-                  className="side-head-gear"
-                  title="Project settings"
-                  aria-label="Project settings"
-                  onClick={() => setProjectSettingsFor(selectedProject)}
-                >
-                  <GearIcon />
-                </button>
-              )}
-            </span>
-            <NewRequestButton
-              row={sideHead}
-              title={sideHeadTitle}
-              disabled={!selectedProject}
-              onNew={requestNewTask}
-              onNewWindow={requestNewTaskWindow}
-            />
-          </div>
-
-          <div className="project-tabs">
-            {visiblePages.map((p) => (
-              <button
-                key={p.key}
-                className={`project-tab ${projectPage === p.key ? 'active' : ''}`}
-                title={p.label}
-                onClick={() => setSelectedPage(p.key)}
-              >
-                <p.icon />
-                <span className="project-tab-label">{p.label}</span>
-              </button>
-            ))}
-          </div>
-
-          {/* Its own boundary, not the detail pane's: the tree suspending must
-              not take the sidebar's own frame down with it (and without a
-              boundary here it would reach the window root and blank it). */}
-          {projectPage === 'codebase' && (
-            <Suspense fallback={null}>
-              <CodebaseSearch
-                key={selectedProject}
-                projectId={selectedProject}
-                revision={codebaseRevision}
-                onRevisionChange={changeCodebaseRevision}
-                metric={codebaseMetric}
-                onMetricChange={changeCodebaseMetric}
-                shading={codebaseShading}
-                onShadingChange={changeCodebaseShading}
-                onOpen={openCodebaseHit}
-              >
-                <CodebaseTree
-                  projectId={selectedProject}
-                  revision={codebaseRevision}
-                  selectedFile={codebaseFile}
-                  onSelectFile={selectCodebaseFile}
-                  expanded={codebaseExpanded}
-                  onToggle={toggleCodebaseDir}
-                  metric={codebaseMetric}
-                  shading={codebaseShading}
-                />
-              </CodebaseSearch>
-            </Suspense>
-          )}
-
-          {/* Its own boundary and Suspense, like the Codebase tree's: `gh` failing
-              (or the chunk still loading) must not take the sidebar's frame with it. */}
-          {projectPage === 'prs' && currentProject && (
-            <ErrorBoundary label="pull request list" resetKey={currentProject.id}>
-              <Suspense fallback={null}>
-                <PrList
-                  key={currentProject.id}
-                  project={currentProject}
-                  selected={selectedPr}
-                  onSelect={setSelectedPr}
-                />
-              </Suspense>
-            </ErrorBoundary>
-          )}
-
-          {projectPage === 'requests' && (
-            <ul className="task-list" ref={listRef}>
-              {list.length === 0 && (
-                <li className="empty">
-                  {projectList.length === 0 ? 'Create a project to get started.' : 'No tasks yet.'}
-                </li>
-              )}
-              {renderedEntries.map((e) =>
-                e.kind === 'header' ? (
-                  <li
-                    key={e.key}
-                    data-flip-key={e.key}
-                    className={`task-group-header ${e.collapsed ? 'collapsed' : ''} ${e.exiting ? 'exiting' : ''} ${e.noAnim ? 'no-anim' : ''}`}
-                    title={e.collapsed ? 'Click to expand' : 'Click to collapse'}
-                    onClick={() => toggleGroup(e.groupKey)}
-                  >
-                    {/* keyed by the pop nonce: an arrival remounts this span, which
-                        replays the tgh-pop keyframe; nonce 0 (no arrival yet) skips
-                        the class so the initial mount doesn't pop */}
-                    <span
-                      key={popNonces[e.groupKey] ?? 0}
-                      className={`tgh-inner ${(popNonces[e.groupKey] ?? 0) > 0 ? 'tgh-pop' : ''}`}
+        {showWelcome ? (
+          /* A fresh install: no projects, so no requests either — the sidebar
+             would head an empty list "Requests" and the pane beside it would
+             say to create a project. Say that once, properly, instead. */
+          <WelcomeScreen
+            tokenOk={!!tokenOk}
+            onAddProject={() => setShowNewProject(true)}
+            onOpenConfig={() => setShowConfig(true)}
+          />
+        ) : (
+          <>
+            <aside className="sidebar" style={{ width: sidebarW, flexBasis: sidebarW }}>
+              <div className="side-head" ref={setSideHead}>
+                <span className="side-head-title" ref={setSideHeadTitle}>
+                  <span className="brand">{selectedProject ? projects[selectedProject]?.name : 'Requests'}</span>
+                  {selectedProject && projects[selectedProject] && (
+                    <button
+                      className="side-head-gear"
+                      title="Project settings"
+                      aria-label="Project settings"
+                      onClick={() => setProjectSettingsFor(selectedProject)}
                     >
-                      <ChevronIcon className={`tgh-chevron ${e.collapsed ? '' : 'open'}`} />
-                      {e.label}
-                      {/* keyed by count so a change while collapsed remounts it
-                          and replays its scale-in (see .tgh-count in styles.css) */}
-                      {e.collapsed && (
-                        <span className="tgh-count" key={e.count}>
-                          {e.count}
-                        </span>
-                      )}
-                    </span>
-                  </li>
-                ) : (
-                  <RequestRow
-                    key={e.key}
-                    task={e.task}
-                    isSelected={selected === e.task.id}
-                    exiting={e.exiting}
-                    noAnim={e.noAnim}
-                    onSelect={selectRow}
-                    onOpenWindow={openRowWindow}
-                    onContextMenu={openRowMenu}
-                    menuOpen={rowMenu?.taskId === e.task.id}
-                    renaming={renamingId === e.task.id}
-                    onRenameDone={finishRename}
-                  />
-                ),
-              )}
-            </ul>
-          )}
-        </aside>
-
-        <div className="resizer" onMouseDown={startResize} title="Drag to resize" />
-
-        <main className={`detail ${switching ? 'switching' : ''}`}>
-          <ServerCrashBanner />
-          {failure.node}
-
-          {!tokenOk && (
-            <div className="banner" onClick={() => setShowConfig(true)}>
-              No valid Claude token — tasks can’t run. Click to set one.
-            </div>
-          )}
-
-          {/* Scoped to the detail pane so a request that can't render — a bad
-              diff, a bad migration — leaves the sidebar and the rail usable;
-              picking another request (or page) is a working way out, so that
-              selection is the reset key. */}
-          <ErrorBoundary
-            label={PROJECT_PAGES.find((p) => p.key === projectPage)?.boundary ?? 'request'}
-            resetKey={`${projectPage}:${projectPage === 'prs' ? selectedPr : selected}`}
-          >
-            <Suspense fallback={<PaneLoading />}>
-              {projectPage === 'prs' &&
-                (currentProject && selectedPr != null ? (
-                  <PrDetail key={`${currentProject.id}:${selectedPr}`} project={currentProject} number={selectedPr} />
-                ) : (
-                  <div className="placeholder">Select a pull request.</div>
-                ))}
-
-              {projectPage === 'codebase' && (
-                <CodebaseFileView
-                  projectId={selectedProject}
-                  filePath={codebaseFile}
-                  revision={codebaseRevision}
-                  initialScrollTop={selectedProject ? projects[selectedProject]?.codebase_scroll_top : null}
-                  targetLine={codebaseTarget?.line ?? null}
-                  targetNonce={codebaseTarget?.nonce ?? 0}
+                      <GearIcon />
+                    </button>
+                  )}
+                </span>
+                <NewRequestButton
+                  row={sideHead}
+                  title={sideHeadTitle}
+                  disabled={!selectedProject}
+                  onNew={requestNewTask}
+                  onNewWindow={requestNewTaskWindow}
                 />
+              </div>
+
+              <div className="project-tabs">
+                {visiblePages.map((p) => (
+                  <button
+                    key={p.key}
+                    className={`project-tab ${projectPage === p.key ? 'active' : ''}`}
+                    title={p.label}
+                    onClick={() => setSelectedPage(p.key)}
+                  >
+                    <p.icon />
+                    <span className="project-tab-label">{p.label}</span>
+                  </button>
+                ))}
+              </div>
+
+              {/* Its own boundary, not the detail pane's: the tree suspending must
+                  not take the sidebar's own frame down with it (and without a
+                  boundary here it would reach the window root and blank it). */}
+              {projectPage === 'codebase' && (
+                <Suspense fallback={null}>
+                  <CodebaseSearch
+                    key={selectedProject}
+                    projectId={selectedProject}
+                    revision={codebaseRevision}
+                    onRevisionChange={changeCodebaseRevision}
+                    metric={codebaseMetric}
+                    onMetricChange={changeCodebaseMetric}
+                    shading={codebaseShading}
+                    onShadingChange={changeCodebaseShading}
+                    onOpen={openCodebaseHit}
+                  >
+                    <CodebaseTree
+                      projectId={selectedProject}
+                      revision={codebaseRevision}
+                      selectedFile={codebaseFile}
+                      onSelectFile={selectCodebaseFile}
+                      expanded={codebaseExpanded}
+                      onToggle={toggleCodebaseDir}
+                      metric={codebaseMetric}
+                      shading={codebaseShading}
+                    />
+                  </CodebaseSearch>
+                </Suspense>
+              )}
+
+              {/* Its own boundary and Suspense, like the Codebase tree's: `gh` failing
+                  (or the chunk still loading) must not take the sidebar's frame with it. */}
+              {projectPage === 'prs' && currentProject && (
+                <ErrorBoundary label="pull request list" resetKey={currentProject.id}>
+                  <Suspense fallback={null}>
+                    <PrList
+                      key={currentProject.id}
+                      project={currentProject}
+                      selected={selectedPr}
+                      onSelect={setSelectedPr}
+                    />
+                  </Suspense>
+                </ErrorBoundary>
               )}
 
               {projectPage === 'requests' && (
-                <>
-                  {switching && <PaneLoading />}
+                <ul className="task-list" ref={listRef}>
+                  {list.length === 0 && (
+                    <li className="empty">
+                      {projectList.length === 0 ? 'Create a project to get started.' : 'No tasks yet.'}
+                    </li>
+                  )}
+                  {renderedEntries.map((e) =>
+                    e.kind === 'header' ? (
+                      <li
+                        key={e.key}
+                        data-flip-key={e.key}
+                        className={`task-group-header ${e.collapsed ? 'collapsed' : ''} ${e.exiting ? 'exiting' : ''} ${e.noAnim ? 'no-anim' : ''}`}
+                        title={e.collapsed ? 'Click to expand' : 'Click to collapse'}
+                        onClick={() => toggleGroup(e.groupKey)}
+                      >
+                        {/* keyed by the pop nonce: an arrival remounts this span, which
+                            replays the tgh-pop keyframe; nonce 0 (no arrival yet) skips
+                            the class so the initial mount doesn't pop */}
+                        <span
+                          key={popNonces[e.groupKey] ?? 0}
+                          className={`tgh-inner ${(popNonces[e.groupKey] ?? 0) > 0 ? 'tgh-pop' : ''}`}
+                        >
+                          <ChevronIcon className={`tgh-chevron ${e.collapsed ? '' : 'open'}`} />
+                          {e.label}
+                          {/* keyed by count so a change while collapsed remounts it
+                              and replays its scale-in (see .tgh-count in styles.css) */}
+                          {e.collapsed && (
+                            <span className="tgh-count" key={e.count}>
+                              {e.count}
+                            </span>
+                          )}
+                        </span>
+                      </li>
+                    ) : (
+                      <RequestRow
+                        key={e.key}
+                        task={e.task}
+                        isSelected={selected === e.task.id}
+                        exiting={e.exiting}
+                        noAnim={e.noAnim}
+                        onSelect={selectRow}
+                        onOpenWindow={openRowWindow}
+                        onContextMenu={openRowMenu}
+                        menuOpen={rowMenu?.taskId === e.task.id}
+                        renaming={renamingId === e.task.id}
+                        onRenameDone={finishRename}
+                      />
+                    ),
+                  )}
+                </ul>
+              )}
+            </aside>
 
-                  {current && isDraft(current) && (
-                    <DraftDetail
-                      key={current.id}
-                      task={current}
-                      autoFocusTitle={current.id === freshDraftId}
+            <div className="resizer" onMouseDown={startResize} title="Drag to resize" />
+
+            <main className={`detail ${switching ? 'switching' : ''}`}>
+              <ServerCrashBanner />
+              {failure.node}
+
+              {!tokenOk && (
+                <div className="banner" onClick={() => setShowConfig(true)}>
+                  No valid Claude token — tasks can’t run. Click to set one.
+                </div>
+              )}
+
+              {/* Scoped to the detail pane so a request that can't render — a bad
+                  diff, a bad migration — leaves the sidebar and the rail usable;
+                  picking another request (or page) is a working way out, so that
+                  selection is the reset key. */}
+              <ErrorBoundary
+                label={PROJECT_PAGES.find((p) => p.key === projectPage)?.boundary ?? 'request'}
+                resetKey={`${projectPage}:${projectPage === 'prs' ? selectedPr : selected}`}
+              >
+                <Suspense fallback={<PaneLoading />}>
+                  {projectPage === 'prs' &&
+                    (currentProject && selectedPr != null ? (
+                      <PrDetail key={`${currentProject.id}:${selectedPr}`} project={currentProject} number={selectedPr} />
+                    ) : (
+                      <div className="placeholder">Select a pull request.</div>
+                    ))}
+
+                  {projectPage === 'codebase' && (
+                    <CodebaseFileView
+                      projectId={selectedProject}
+                      filePath={codebaseFile}
+                      revision={codebaseRevision}
+                      initialScrollTop={selectedProject ? projects[selectedProject]?.codebase_scroll_top : null}
+                      targetLine={codebaseTarget?.line ?? null}
+                      targetNonce={codebaseTarget?.nonce ?? 0}
                     />
                   )}
-                  {current && !isDraft(current) && <RequestDetail key={current.id} task={current} />}
 
-                  {/* The pane with nothing in it is a project's chalkboard —
-                      it carries the "select a request" guidance itself, and
-                      keyed by project so switching loads that project's own
-                      slate rather than re-pointing this one at it. */}
-                  {!current &&
-                    (selectedProject ? (
-                      <Chalkboard key={selectedProject} projectId={selectedProject} />
-                    ) : (
-                      <div className="placeholder">Create a project to get started.</div>
-                    ))}
-                </>
-              )}
-            </Suspense>
-          </ErrorBoundary>
-        </main>
+                  {projectPage === 'requests' && (
+                    <>
+                      {switching && <PaneLoading />}
+
+                      {current && isDraft(current) && (
+                        <DraftDetail
+                          key={current.id}
+                          task={current}
+                          autoFocusTitle={current.id === freshDraftId}
+                        />
+                      )}
+                      {current && !isDraft(current) && <RequestDetail key={current.id} task={current} />}
+
+                      {/* The pane with nothing in it is a project's chalkboard —
+                          it carries the "select a request" guidance itself, and
+                          keyed by project so switching loads that project's own
+                          slate rather than re-pointing this one at it. */}
+                      {!current &&
+                        (selectedProject ? (
+                          <Chalkboard key={selectedProject} projectId={selectedProject} />
+                        ) : (
+                          <div className="placeholder">Create a project to get started.</div>
+                        ))}
+                    </>
+                  )}
+                </Suspense>
+              </ErrorBoundary>
+            </main>
+          </>
+        )}
       </div>
 
       {/* Right-clicking a request row — see rowMenuItems above. */}
