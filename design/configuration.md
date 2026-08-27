@@ -411,7 +411,10 @@ dir (`Orchestrator#projectMemoryDir`) over Claude Code's own default
 auto-memory path when on, and `CLAUDE_CODE_DISABLE_AUTO_MEMORY` when off — so a
 disabled project's tasks never persist (or even write) memories; the toggle and
 memory list/edit/delete live in `ProjectSettingsModal.tsx` /
-`ProjectMemoriesModal.tsx`.
+`ProjectMemoriesModal.tsx`. The turn prompt tells an opted-in project's agents
+that the store outlives the task and what is worth writing to it
+(`prompts/subprompts/memories.njk`); [`memory-nudge.md`](./memory-nudge.md)
+records the findings behind that paragraph.
 
 **Phase 2 — route the repo's own Claude Code config (no new namespace).** Read
 the repo's `.claude/` (skills, subagents, settings, output styles) — from the

@@ -29,6 +29,7 @@ const task: Parameters<typeof buildPrompt>[1] = {
 const everything = {
   uiMode: 'dark',
   canFindRequests: true,
+  memoriesEnabled: true,
   additionalPrompt: 'No em dashes.',
   answers: 'yes',
   comments: 'fix it',
@@ -56,11 +57,13 @@ test('the conditional subprompts load only when their fact holds', () => {
   assert.doesNotMatch(bare, /forked from/);
   assert.doesNotMatch(bare, /mounted under \/context\//);
   assert.doesNotMatch(bare, /find_requests/);
+  assert.doesNotMatch(bare, /persistent memory directory/);
   assert.doesNotMatch(bare, /Standing instructions/);
 
   assert.match(flat(buildPrompt('initial', { ...task, tip: 'abc1234' }, {})), /forked from `abc1234`/);
   assert.match(flat(buildPrompt('initial', { ...task, context_dirs: '["/ctx"]' }, {})), /mounted under \/context\//);
   assert.match(flat(buildPrompt('initial', task, { canFindRequests: true })), /find_requests/);
+  assert.match(flat(buildPrompt('initial', task, { memoriesEnabled: true })), /persistent memory directory/);
   assert.match(buildPrompt('initial', task, { additionalPrompt: ' x ' }), /Standing instructions[\s\S]*\nx\n/);
 });
 
@@ -73,8 +76,8 @@ test('the guardrails arrive whole, in the order the templates include them', () 
   const p = flat(buildPrompt('rebase', { ...task, tip: 'abc1234' }, everything));
   const order = ['/workspace/repo', 'forked from', '$HOME', 'one objective', 'find_requests',
     'Docker is available', 'artifact that lets them', 'add_comment', 'one continuous session',
-    'commit history clean', 'verify the work', 'git fetch host main', 'Standing instructions',
-    'has moved'];
+    'commit history clean', 'verify the work', 'persistent memory directory',
+    'git fetch host main', 'Standing instructions', 'has moved'];
   let at = -1;
   for (const marker of order) {
     const next = p.indexOf(marker);

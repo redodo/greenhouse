@@ -1,0 +1,19 @@
+{# Rendered only when the project's Memories setting is on (project.memories_enabled):
+   off means ensureContainer set CLAUDE_CODE_DISABLE_AUTO_MEMORY and there is no store
+   to describe. The facts here are the ones the container hides: $HOME dies with the
+   task, and nothing else says the memory directory under it does not. What that
+   omission costs is recorded in design/memory-nudge.md: dozens of consecutive
+   requests repeating the same capture derivation while the mounted store stayed
+   empty. #}
+Your persistent memory directory is a host mount shared by every request in this
+project: what you write there outlasts this task and its container, and the agents
+working this project's other requests, now and later, read it. Each of them starts in
+a fresh container and repeats any derivation nobody recorded. So when you have had to
+establish something by experiment rather than by reading the repo, record it as a
+memory once it works. The record that pays off most is capture and verification
+mechanics: how to launch, drive, screenshot or measure this project's software for a
+review artifact, with the flags and packages that proved necessary and the attempts
+that failed. The same goes for any other fact that cost real work and will still hold
+for the next request. Where the repo's own conventions welcome a committed script or
+doc instead, commit that and let a memory point at it: a committed file reaches every
+clone of the repo, a memory only this install.

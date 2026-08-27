@@ -2182,11 +2182,19 @@ export class Orchestrator extends EventEmitter {
     // the project (same reasoning as the standing instructions above) so turning
     // the setting off stops advertising a tool whose snapshot writeRequestIndex
     // is no longer writing.
-    const canFindRequests = !!this.getProject(task.project_id)?.request_query_enabled;
+    const project = this.getProject(task.project_id);
+    const canFindRequests = !!project?.request_query_enabled;
+    // The memories paragraph follows the same project setting the store's mount
+    // follows (ensureContainer), read live like the rest. The mount itself only
+    // moves on container (re)creation, so a mid-task enable describes a store
+    // the running container gets on its next recreation; a mid-task disable
+    // stops advertising the still-mounted store at the next turn. Both windows
+    // close on their own, so no per-turn container inspection for this.
+    const memoriesEnabled = !!project?.memories_enabled;
     // Same live read for the human's light/dark mode: which mode the review is
     // being read in is a property of the reader right now, not of the request,
     // so a flip steers the turns enqueued after it.
-    return buildPrompt(reason, task, { ...extra, additionalPrompt, canFindRequests, uiMode: mode });
+    return buildPrompt(reason, task, { ...extra, additionalPrompt, canFindRequests, memoriesEnabled, uiMode: mode });
   }
 
   // Persist Configuration-modal edits (base dir / model / effort defaults).

@@ -70,6 +70,7 @@ const REASONS = new Set(['initial', 'clarify_answers', 'review_batch', 'rebase']
 // Everything a turn's template needs that is not on the task row.
 export type PromptExtra = {
   canFindRequests?: boolean;
+  memoriesEnabled?: boolean;
   uiMode?: string;
   additionalPrompt?: string;
   answers?: unknown;
@@ -98,6 +99,7 @@ export function buildPrompt(
     requestText: task.request_text,
     hasContext,
     canFindRequests: !!extra.canFindRequests,
+    memoriesEnabled: !!extra.memoriesEnabled,
     // The human's light/dark mode (Configuration → Fonts and theme,
     // `settings.mode`), read live per turn like the standing instructions. It's a
     // *nudge* about the artifacts a turn produces — screenshots, diagrams,

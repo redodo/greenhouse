@@ -1,6 +1,7 @@
 {# The per-turn contract, one paragraph per subprompt, in the order the agent reads them:
    where you are, what all of this is for, then how to work and how to hand it over. Two
-   subprompts are included only when a fact about this task holds. #}
+   subprompts (find-requests, memories) are included only when their project setting is
+   on; two more inside workspace.njk depend on facts about this task. #}
 {% include "subprompts/workspace.njk" %}
 
 {% include "subprompts/objective.njk" %}
@@ -23,4 +24,8 @@
 
 {% include "subprompts/verification.njk" %}
 
+{% if memoriesEnabled %}
+{% include "subprompts/memories.njk" %}
+
+{% endif %}
 {% include "subprompts/rebasing.njk" %}

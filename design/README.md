@@ -44,6 +44,7 @@ Agents never touch `master` and never commit as the human.
 | [`typescript-migration.md`](./typescript-migration.md) | Why `orchestrator/` is TypeScript that nothing compiles: what node 22.18's type stripping buys and what it costs (measured), the two tsconfig options that keep the sources runnable, why every class field is `declare`d, and a per-flag ledger of what turning `strict` on would still take. |
 | [`asking-first.md`](./asking-first.md) | Where the line sits between a decision an agent takes and one it brings back: why a request phrased as a question wants an answer rather than a mechanism, why adding a project-config surface is architectural regardless of its diff size, and the `prompts.ts` rule both are now encoded in. |
 | [`prompt-revisit.md`](./prompt-revisit.md) | The turn prompt restated from first principles: one objective and its invisible costs opening the standing block, an explicit authority boundary, facts carrying the rules they used to be, a standing verification ask, the attachment mechanics stated once across the MCP tool list, and the word counts before and after. |
+| [`memory-nudge.md`](./memory-nudge.md) | Why the per-project memory store stayed empty while request after request re-derived the same capture setup; the two container-hidden facts behind that; and the conditional turn-prompt paragraph that now states them. |
 
 Read them in that order for the first pass; [`orchestrator.md`](./orchestrator.md) ties the others
 together.
