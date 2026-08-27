@@ -52,24 +52,31 @@ export function useCollapsedSections(
     const edited = edits[scope];
     return edited ? new Set(edited) : readSet(scope, legacy);
   }, [edits, scope, legacy]);
+  // `collapsed` rather than a `setEdits(prev => …)` updater deriving the set
+  // itself: React may run an updater more than once for one update (StrictMode
+  // does it on every update in development), and this one used to both read
+  // localStorage — as its fallback for a scope with no edit this session — and
+  // write it. The second run then read back what the first had written and
+  // toggled the key straight off again, which lost the first click on any
+  // section header after a launch or a project switch. Computing the next set
+  // here leaves the updater pure and the write happening once.
   const toggle = useCallback(
     (key: string) => {
-      setEdits((prev) => {
-        const next = new Set(prev[scope] ?? readSet(scope, legacy));
-        if (next.has(key)) next.delete(key);
-        else next.add(key);
-        try {
-          // An empty set is stored as `[]` rather than by removing the key: the
-          // key's absence is what selects the legacy fallback above, so removing
-          // it would re-fold the sections the human just unfolded.
-          localStorage.setItem(storageKey(scope), JSON.stringify([...next]));
-        } catch {
-          /* private mode / quota — the fold state just doesn't outlive the window */
-        }
-        return { ...prev, [scope]: [...next] };
-      });
+      const next = new Set(collapsed);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      const keys = [...next];
+      try {
+        // An empty set is stored as `[]` rather than by removing the key: the
+        // key's absence is what selects the legacy fallback above, so removing
+        // it would re-fold the sections the human just unfolded.
+        localStorage.setItem(storageKey(scope), JSON.stringify(keys));
+      } catch {
+        /* private mode / quota — the fold state just doesn't outlive the window */
+      }
+      setEdits((prev) => ({ ...prev, [scope]: keys }));
     },
-    [scope, legacy],
+    [collapsed, scope],
   );
   return [collapsed, toggle];
 }

@@ -159,4 +159,11 @@ for (const k of Object.keys(localStorage)) {
 document.documentElement.dataset.theme = 'purple';
 document.documentElement.dataset.mode = 'dark';
 
-createRoot(document.getElementById('root')!).render(<App />);
+// StrictMode, like src/renderer/main.tsx: it double-invokes state updaters in
+// a development build, which is the condition a capture of the fold/unfold
+// animation has to run under to be showing what the app really does.
+createRoot(document.getElementById('root')!).render(
+  <React.StrictMode>
+    <App />
+  </React.StrictMode>,
+);

@@ -68,6 +68,29 @@ describe('the request list', () => {
     await waitFor(() => expect(isCollapsed('Done')).toBe(true));
   });
 
+  it('folds a section on the first click of a session', async () => {
+    const p1 = makeProject({ id: 'p1', name: 'One', sort_order: 0 });
+    installApi([makeTask({ id: 't1', project_id: 'p1', lifecycle: 'MERGED' })], [p1]);
+
+    // StrictMode, as src/renderer/main.tsx mounts the app: it runs each state
+    // updater twice in development, which is what used to make this first
+    // click read back its own localStorage write and undo itself. jsdom does
+    // not reproduce that second run for a click, so what fails without the fix
+    // is scripts/screenshot-double-click-section.sh in a real renderer; this
+    // states the behaviour the fix is for.
+    render(
+      <React.StrictMode>
+        <App />
+      </React.StrictMode>,
+    );
+    await screen.findByText('Done');
+    expect(isCollapsed('Done')).toBe(false);
+
+    fireEvent.click(screen.getByText('Done'));
+    await waitFor(() => expect(isCollapsed('Done')).toBe(true));
+    expect(localStorage.getItem('collapsedSections:requests:p1')).toBe('["done"]');
+  });
+
   it('starts from the pre-per-project global set for a project with none of its own', async () => {
     localStorage.setItem('collapsedSections', JSON.stringify(['done']));
     installApi(
