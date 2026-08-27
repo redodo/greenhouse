@@ -6015,6 +6015,13 @@ export class Orchestrator extends EventEmitter {
         });
         this.recomputeMergeability(taskId);
         this.reanchorThreads(taskId); // head advanced → migrate open comment anchors
+        // The reviewed tree just moved, and a language server this task's peeks
+        // already launched still holds the didOpen'd file text of the previous
+        // head; its next answer would name lines of a checkout that no longer
+        // exists. Drop the session and its container (keeping the index cache
+        // volume, as the idle sweep does) so the next peek starts a server over
+        // the new tree. Fire-and-forget: teardown must not delay the submit.
+        if (head !== prevHead) this.lsp.close(this.taskLspNames(task), { keepCache: true }).catch(() => {});
         // Kick off the repo's CI checks against the new head (§12). Async and
         // best-effort: it thaws/re-freezes the container itself and must not
         // block the signal handler or fail the submit if checks error out.
