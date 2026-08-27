@@ -1,3 +1,26 @@
+/* The app's two typefaces, IBM Plex Sans and IBM Plex Mono, declared here as
+   @font-face rather than imported from main.tsx.
+
+   Every headless capture harness under scripts/ links this stylesheet directly
+   over file:// and names 'IBM Plex Sans' in its own body rule, but none of them
+   runs main.tsx, so while the imports were there the harness pages had zero
+   @font-face rules and Chromium fell through the whole font-family list to the
+   container's default sans. In the sandbox image that default is WenQuanYi Zen
+   Hei, a CJK font, which draws U+2026 HORIZONTAL ELLIPSIS as centered dots per
+   CJK convention: every "Configure…" screenshot came out with its ellipsis at
+   mid-height while the shipped app drew it on the baseline. Declaring the faces
+   in the stylesheet the harnesses already load makes a capture use the same
+   fonts the app does; the paths are relative because nothing resolves bare
+   package specifiers when the file is opened over file://.
+
+   Vite still rewrites these URLs and emits the woff2 files as assets for the
+   production build, exactly as the main.tsx imports used to. */
+@import url('../../../node_modules/@fontsource/ibm-plex-sans/400.css');
+@import url('../../../node_modules/@fontsource/ibm-plex-sans/500.css');
+@import url('../../../node_modules/@fontsource/ibm-plex-sans/600.css');
+@import url('../../../node_modules/@fontsource/ibm-plex-mono/400.css');
+@import url('../../../node_modules/@fontsource/ibm-plex-mono/500.css');
+
 :root {
   /* Dark purple theme with gruvbox-style foreground.
      Surfaces are spaced apart in luminance so panels separate clearly; border
@@ -4297,7 +4320,7 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
 .tl-track::before {
   content: '';
   position: absolute;
-  left: 25px; /* centred on the action nodes (12px indent + 14px node radius) */
+  left: 25px; /* centered on the action nodes (12px indent + 14px node radius) */
   top: 4px;
   bottom: 4px;
   width: 2px;
@@ -8000,7 +8023,7 @@ tr.hunk.gap-only td {
   position: absolute;
   /* Centred on the sign column rather than merely near it: `.sign` is one
      character wide and starts at the cell's left edge, so the glyph it covers is
-     centred at 0.5ch within a line box one line-height tall. Half the button's
+     centered at 0.5ch within a line box one line-height tall. Half the button's
      own size off each of those puts the hovered "+" in exactly the column and
      row the unhovered +/- signs sit in, instead of 3px right and 1px up. */
   left: calc(0.5ch - 8px);
