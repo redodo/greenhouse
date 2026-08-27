@@ -852,12 +852,16 @@ export default function ReviewView({
   // window size, since the task-list sidebar also eats into that width.
   const [railNarrow, setRailNarrow] = useState(false);
   const railNarrowRo = useRef<ResizeObserver | null>(null);
+  // The panel element itself, kept so `navCommit` below can find the `.detail`
+  // scroller it sits in.
+  const panelEl = useRef<HTMLDivElement | null>(null);
   // Callback ref, not a plain useRef + effect: the panel only mounts once
   // `review` has loaded (an earlier render returns a ref-less "Loading…"
   // placeholder), so an effect keyed on mount alone would observe nothing.
   const reviewPanelRef = useCallback((el: HTMLDivElement | null) => {
     railNarrowRo.current?.disconnect();
     railNarrowRo.current = null;
+    panelEl.current = el;
     if (!el) return;
     railNarrowRo.current = new ResizeObserver(([entry]) => setRailNarrow(entry.contentRect.width <= 820));
     railNarrowRo.current.observe(el);
@@ -957,6 +961,26 @@ export default function ReviewView({
     window.api.getDiff(source, view).then((d) => startRender(() => setViewFiles({ ref: view, files: d.files })));
   }, [view, sourceKey, review?.headCommit]);
 
+  // Step to another commit's diff. Every way of doing that goes through here —
+  // CommitHeader's Prev/Next buttons, the 'n'/'p' shortkeys, and the diff's
+  // right-click menu — because the scroll position must not survive the step:
+  // the next commit touches different files at different lines, so the offset
+  // the reader had reached in the old diff means nothing in the new one and
+  // lands them in the middle of a file they haven't seen, with the commit
+  // header (message, Prev/Next, position in the series) scrolled off the top.
+  // So put the `.detail` scroller back at the top, which is where reading the
+  // new commit starts. RequestDetail's per-request scroll memory follows along
+  // on its own: the assignment dispatches a 'scroll' event, which is what that
+  // memory records.
+  const navCommit = useCallback(
+    (sha: string) => {
+      setView(sha);
+      const scroller = panelEl.current?.closest('.detail') as HTMLElement | null;
+      if (scroller) scroller.scrollTop = 0;
+    },
+    [setView],
+  );
+
   // Keyboard shortcuts on Files changed with a specific commit selected: n/p
   // step to the next/previous commit, mirroring CommitHeader's Prev/Next
   // buttons (oldest → newest). Ignored while typing in a comment/note field.
@@ -971,12 +995,12 @@ export default function ReviewView({
       const commits = review.commits;
       const idx = commits.findIndex((c) => c.sha === view);
       if (idx < 0) return;
-      if (e.key === 'n' && idx < commits.length - 1) setView(commits[idx + 1].sha);
-      else if (e.key === 'p' && idx > 0) setView(commits[idx - 1].sha);
+      if (e.key === 'n' && idx < commits.length - 1) navCommit(commits[idx + 1].sha);
+      else if (e.key === 'p' && idx > 0) navCommit(commits[idx - 1].sha);
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [tab, view, review, setView]);
+  }, [tab, view, review, navCommit]);
 
   // The same two steps as an object, for the diff's right-click menu (the n/p
   // handler above reads the list directly, since it only ever needs one of them
@@ -990,9 +1014,9 @@ export default function ReviewView({
     return {
       prev: idx > 0 ? commits[idx - 1] : null,
       next: idx < commits.length - 1 ? commits[idx + 1] : null,
-      onNav: setView,
+      onNav: navCommit,
     };
-  }, [view, review?.commits, setView]);
+  }, [view, review?.commits, navCommit]);
 
   // 'd' toggles the diff layout between unified and split, mirroring the
   // review bar's LayoutSwitch. Applies regardless of ALL vs. a specific
@@ -1733,7 +1757,7 @@ export default function ReviewView({
             <CommitHeader
               commits={review.commits}
               sha={view}
-              onNav={setView}
+              onNav={navCommit}
               onAllChanges={() => setView('ALL')}
               threads={shownCommitThreads}
               taskId={taskId}

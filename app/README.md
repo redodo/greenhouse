@@ -556,8 +556,9 @@ replayed on the orchestrator's own 300ms snapshot throttle. It runs past the end
 the build too, because the box going away with it is as much the behaviour as the
 box: `-early.png` (filling), `-late.png` (the tail at `Successfully tagged`),
 `-agent.png` (the agent engaged, peek box in its place). Same `SPEED` dial.
-The thirteen that mount `ReviewView` — `screenshot-review-state.sh`,
+The fourteen that mount `ReviewView` — `screenshot-review-state.sh`,
 `screenshot-commit-viewed.sh`, `screenshot-commit-nav-menu.sh`,
+`screenshot-commit-nav-scroll.sh`,
 `screenshot-search-sheet.sh` (twice: `SURFACE=codebase` gives the Codebase tab),
 `screenshot-diff-search.sh`,
 `screenshot-snippet-request.sh`, `screenshot-suggestion.sh`,
@@ -566,7 +567,7 @@ The thirteen that mount `ReviewView` — `screenshot-review-state.sh`,
 `screenshot-diff-context-menu.sh` and
 `screenshot-python-docstring.sh` — share one
 harness, `scripts/harness-review.tsx`, whose fixture is a query parameter
-(`harness-review.html?fixture=review-state|commit-viewed|search|search-codebase|snippet|suggestion|coarse-comments|submit-review|hunk-expansion|sticky-hunks|python-docstring`).
+(`harness-review.html?fixture=review-state|commit-viewed|commit-nav-scroll|search|search-codebase|snippet|suggestion|coarse-comments|submit-review|hunk-expansion|sticky-hunks|python-docstring`).
 Each fixture is a diff, a task and the `window.api` answers that flow needs; a
 new review capture is an entry in its `FIXTURES` map, not another
 `.tsx`/`.html`/`.sh` trio.
@@ -693,6 +694,13 @@ right-click menu instead of the commit header: the Prev. / Next commit pair the
 menu adds while one commit's diff is on screen, with the half that has no commit
 to step to disabled. Writes `-first.png` / `-stepped.png` /
 `-last.png` and a `-crop.png` framing of each menu.
+
+`screenshot-commit-nav-scroll.sh` is about where a step *lands*: its fixture gives
+each of two commits a diff several viewports tall, so scrolling a long way down
+commit 1 and then pressing `n` shows the new commit's diff starting at its own top
+(commit header included) rather than at the offset the previous one was left at.
+Writes `-scrolled.png` / `-stepped.png` / `-back.png`, the last one arrived at
+through the header's own Prev button.
 
 ## Benchmarking launch (headless)
 

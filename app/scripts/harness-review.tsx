@@ -5,7 +5,7 @@
 // orchestrator, a host repo or a task under review.
 //
 // **Which review** is a query parameter, not a file: `?fixture=review-state`,
-// `?fixture=commit-viewed`, `?fixture=commit-body`,
+// `?fixture=commit-viewed`, `?fixture=commit-nav-scroll`, `?fixture=commit-body`,
 // `?fixture=search`, `?fixture=search-codebase`, `?fixture=suggestion`,
 // `?fixture=snippet`, `?fixture=coarse-comments`, `?fixture=comment-visibility`,
 // `?fixture=submit-review`, `?fixture=find-comment`, `?fixture=integrate`,
@@ -1641,6 +1641,69 @@ function CommitPane(): React.ReactElement {
 }
 
 // ---------------------------------------------------------------------------
+// commit-nav-scroll — stepping between commits whose diffs are each several
+// viewports tall, which is what makes the scroll position visible: the reader
+// gets some way down commit 1's diff, steps to commit 2, and starts that one at
+// its own top rather than at the offset the previous commit happened to be left
+// at (ReviewView.tsx's `navCommit`).
+// ---------------------------------------------------------------------------
+
+const NAV_OLDER = '4d5e6f70';
+const NAV_COMMITS = [
+  makeCommit({ sha: NAV_OLDER, shortSha: '4d5e6f7', subject: 'orchestrator: keep one buffer per task while tailing' }),
+  makeCommit({ sha: HEAD, shortSha: 'a1b2c3d', subject: 'orchestrator: apply a signal per line, not per read' }),
+];
+
+// A commit each, both long enough to scroll through: the first changes the
+// watcher and its test, the second only the watcher.
+const NAV_BY_SHA: Record<string, DiffFile[]> = {
+  [NAV_OLDER]: [
+    makeFile({
+      path: 'orchestrator/src/signals.ts',
+      hunks: [tallHunk(24, 40, '  watch()'), tallHunk(96, 40, '  drain()')],
+    }),
+    makeFile({ path: 'orchestrator/test/signals.test.js', status: 'added', hunks: [tallHunk(1, 30, '')] }),
+  ],
+  [HEAD]: [
+    makeFile({
+      path: 'orchestrator/src/signals.ts',
+      hunks: [tallHunk(44, 40, '  drain()'), tallHunk(120, 40, '  apply()')],
+    }),
+  ],
+};
+
+const NAV_FILES: DiffFile[] = [
+  makeFile({
+    path: 'orchestrator/src/signals.ts',
+    hunks: [...NAV_BY_SHA[NAV_OLDER][0].hunks, ...NAV_BY_SHA[HEAD][0].hunks],
+  }),
+  NAV_BY_SHA[NAV_OLDER][1],
+];
+
+function commitNavScrollApi(review: () => Review): StubApi {
+  return {
+    getReview: async () => ({ ...review(), commits: NAV_COMMITS, headCommit: HEAD }),
+    getDiff: async (_source, ref) => ({
+      ref,
+      files: JSON.parse(JSON.stringify(ref === 'ALL' ? NAV_FILES : (NAV_BY_SHA[ref] ?? []))),
+    }),
+    getDiffContext: async (_source, _ref, _file, fromLine, count) =>
+      stubContext(fromLine, count, (no) => `    // unchanged line ${no}, revealed on demand`),
+  };
+}
+
+// Which commit is on screen is the harness's state here, exactly as in
+// CommitPane above — RequestDetail owns it in the app.
+function CommitNavScrollPane(): React.ReactElement {
+  const [view, setView] = React.useState(NAV_OLDER);
+  return (
+    <div className="detail">
+      <ReviewView source={REVIEW_SOURCE} tab="files" view={view} setView={setView} onOpenCommit={() => {}} />
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
 // find-comment — finding a comment again after wandering off. The submit form's
 // pending count opens the list of them, and picking one puts the review back on
 // whichever surface renders it: the whole diff, one commit's diff, or the commit
@@ -1889,6 +1952,14 @@ const FIXTURES: Record<string, Fixture> = {
     caption: 'Files changed — one commit at a time',
     api: commitViewedApi,
     pane: () => <CommitPane />,
+  },
+  'commit-nav-scroll': {
+    task: { id: TASK_ID, title: 'reset scroll position on commit navigation' },
+    subject: NAV_COMMITS[0].subject,
+    files: NAV_FILES,
+    caption: 'Files changed — one commit at a time',
+    api: commitNavScrollApi,
+    pane: () => <CommitNavScrollPane />,
   },
   'find-comment': {
     task: { id: TASK_ID, title: 'findable comments in review' },
