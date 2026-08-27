@@ -344,19 +344,76 @@ function toContextLines(texts: string[], fromNewLine: number, offset: number): D
   });
 }
 
+// The threads anchored to a whole commit, plus the composer for a new one.
+// Rendered wherever a commit appears as a thing in itself: its row in the
+// Commits tab, and the header above a commit-scoped diff in Files changed.
+function CommitThreads({
+  sha,
+  shortSha,
+  threads,
+  taskId,
+  composing,
+  onAdd,
+  onCancel,
+  onReload,
+  readOnly,
+}: {
+  sha: string;
+  shortSha: string;
+  threads: Thread[] | undefined;
+  taskId: string;
+  composing: boolean;
+  onAdd: (sha: string, body: string) => void;
+  onCancel: () => void;
+  onReload: () => void;
+  readOnly: boolean;
+}): React.ReactElement | null {
+  if (!threads?.length && !composing) return null;
+  return (
+    <div className="commit-threads">
+      {threads?.map((t) => (
+        <ThreadCard key={t.id} thread={t} taskId={taskId} onReload={onReload} readOnly={readOnly} />
+      ))}
+      {composing && (
+        <CommentComposer
+          placeholder={`Comment on commit ${shortSha}…`}
+          buttonLabel="Add comment"
+          onAdd={(body) => onAdd(sha, body)}
+          onCancel={onCancel}
+        />
+      )}
+    </div>
+  );
+}
+
 // GitHub-style commit page header: full commit message, author/date/sha, and
 // Prev/Next navigation stepping through the branch's commits (oldest → newest).
+// It also carries the same whole-commit comment affordance the Commits tab's
+// rows do, so a note about the commit itself (its message, say) can be written
+// from the diff the human is reading rather than only from the other tab.
 function CommitHeader({
   commits,
   sha,
   onNav,
   onAllChanges,
+  threads,
+  taskId,
+  composing,
+  onCompose,
+  onAdd,
+  onReload,
   readOnly,
 }: {
   commits: Commit[];
   sha: string;
   onNav: (sha: string) => void;
   onAllChanges: () => void;
+  threads: Thread[] | undefined;
+  taskId: string;
+  composing: boolean;
+  onCompose: (sha: string | null) => void;
+  onAdd: (sha: string, body: string) => void;
+  onReload: () => void;
   readOnly?: boolean;
 }): React.ReactElement | null {
   const idx = commits.findIndex((c) => c.sha === sha);
@@ -394,7 +451,27 @@ function CommitHeader({
         <code className="chc-sha" title={c.sha}>
           commit {c.shortSha}
         </code>
+        {!readOnly && (
+          <button
+            className="cr-comment"
+            title="Comment on this whole commit"
+            onClick={() => onCompose(composing ? null : sha)}
+          >
+            <CommentIcon />
+          </button>
+        )}
       </div>
+      <CommitThreads
+        sha={sha}
+        shortSha={c.shortSha}
+        threads={threads}
+        taskId={taskId}
+        composing={composing}
+        onAdd={onAdd}
+        onCancel={() => onCompose(null)}
+        onReload={onReload}
+        readOnly={!!readOnly}
+      />
     </div>
   );
 }
@@ -964,8 +1041,9 @@ export default function ReviewView({
   // Threads sort into three buckets by how coarse their anchor is
   // (review-view.md §2): a line (the common case, keyed by file+side+line), a
   // whole file (keyed by path — rendered under the file header), or a whole
-  // commit (keyed by sha — rendered in the Commits tab, the only surface that
-  // shows a commit as a thing in itself).
+  // commit (keyed by sha — rendered wherever a commit appears as a thing in
+  // itself: its row in the Commits tab and the header above a commit-scoped
+  // diff in Files changed).
   const { threadsByLine, threadsByFile, threadsByCommit, rangeCovered } = useMemo(() => {
     const threadsByLine = new Map<string, Thread[]>();
     const threadsByFile = new Map<string, Thread[]>();
@@ -984,8 +1062,9 @@ export default function ReviewView({
       }
       if (view !== 'ALL' && t.anchor_commit !== view) continue;
       // The comment-visibility filter applies to the file/line buckets only:
-      // it's the diff that gets quiet, and its switch isn't reachable from the
-      // Commits tab that threadsByCommit feeds.
+      // it's the diff that gets quiet, and the Commits tab that threadsByCommit
+      // feeds has no such switch. The commit header in the diff does sit under
+      // one, so it filters this bucket itself (shownCommitThreads below).
       if (commentsShown === 'none') continue;
       if (commentsShown === 'unresolved' && t.status === 'resolved') continue;
       // A file-level thread has no line to migrate — only its path can move,
@@ -1029,6 +1108,25 @@ export default function ReviewView({
       load();
     },
     [composing, view, taskId, load],
+  );
+  // The scoped commit's own threads, for the header above its diff. Unlike the
+  // Commits tab, this surface sits under the review bar's comment switch, so
+  // the switch applies here the way it does to the file and line threads below.
+  const shownCommitThreads = useMemo(() => {
+    if (view === 'ALL' || commentsShown === 'none') return undefined;
+    const threads = threadsByCommit.get(view);
+    return commentsShown === 'unresolved' ? threads?.filter((t) => t.status !== 'resolved') : threads;
+  }, [view, commentsShown, threadsByCommit]);
+  // A comment on a whole commit: no file, no line, so no side to speak of
+  // either (review-view.md §2 — anchor_side is ignored for a commit anchor).
+  const addCommitComment = useCallback(
+    async (sha: string, body: string) => {
+      await window.api.addComment({ taskId, side: 'RIGHT', body, commit: sha });
+      playActionSound('newComment');
+      setComposingCommit(null);
+      load();
+    },
+    [taskId, load],
   );
   const toggleCollapse = useCallback(
     (path: string) =>
@@ -1413,26 +1511,17 @@ export default function ReviewView({
                     </button>
                   )}
                 </div>
-                {(threads?.length || composingCommit === c.sha) && (
-                  <div className="commit-threads">
-                    {threads?.map((t) => (
-                      <ThreadCard key={t.id} thread={t} taskId={taskId} onReload={load} readOnly={readOnly} />
-                    ))}
-                    {composingCommit === c.sha && (
-                      <CommentComposer
-                        placeholder={`Comment on commit ${c.shortSha}…`}
-                        buttonLabel="Add comment"
-                        onAdd={async (body) => {
-                          await window.api.addComment({ taskId, side: 'RIGHT', body, commit: c.sha });
-                          playActionSound('newComment');
-                          setComposingCommit(null);
-                          load();
-                        }}
-                        onCancel={() => setComposingCommit(null)}
-                      />
-                    )}
-                  </div>
-                )}
+                <CommitThreads
+                  sha={c.sha}
+                  shortSha={c.shortSha}
+                  threads={threads}
+                  taskId={taskId}
+                  composing={composingCommit === c.sha}
+                  onAdd={addCommitComment}
+                  onCancel={() => setComposingCommit(null)}
+                  onReload={load}
+                  readOnly={readOnly}
+                />
               </div>
             );
           })}
@@ -1628,6 +1717,12 @@ export default function ReviewView({
               sha={view}
               onNav={setView}
               onAllChanges={() => setView('ALL')}
+              threads={shownCommitThreads}
+              taskId={taskId}
+              composing={composingCommit === view}
+              onCompose={setComposingCommit}
+              onAdd={addCommitComment}
+              onReload={load}
               readOnly={readOnly}
             />
           )}

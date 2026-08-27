@@ -1038,9 +1038,10 @@ function DraftPane({ id }: { id: string }): React.ReactElement {
 
 // ---------------------------------------------------------------------------
 // coarse-comments — comments anchored coarser than a line (review-view.md §2):
-// a whole file, under the file header; a whole commit, in the Commits tab. Both
-// panes are the real ReviewView, side by side, because the two surfaces are the
-// two halves of the same convention.
+// a whole file, under the file header; a whole commit, on its row in the Commits
+// tab and in the commit header above that commit's own diff. Both panes are the
+// real ReviewView, side by side, because those surfaces are faces of the same
+// convention.
 // ---------------------------------------------------------------------------
 
 const COARSE_FILES: DiffFile[] = [
@@ -1155,6 +1156,12 @@ function coarseApi(): StubApi {
     },
     getDiffContext: async (_source, _ref, _file, fromLine, count) =>
       stubContext(fromLine, count, (no) => `  // context line ${no}`),
+    // One commit's own diff, for the pane scoped to it: the older commit is the
+    // schema change, the head commit the regenerated constants.
+    getDiff: async (_source, ref) => ({
+      ref,
+      files: JSON.parse(JSON.stringify(ref === HEAD ? [COARSE_FILES[0]] : [COARSE_FILES[1]])),
+    }),
     // The orchestrator's rule, in miniature: a line without a file, or no file
     // at all, coarsens the anchor rather than inventing a position.
     addComment: async ({ file, line, side, body, commit }) => {
@@ -1178,6 +1185,26 @@ function coarseApi(): StubApi {
     lspQuery: async () => ({ status: 'no-server', ext: '.js' }),
     listSideQuestions: async () => [],
   };
+}
+
+// The right-hand pane of the coarse-comments fixture takes the human's own
+// route to the third surface a whole-commit thread renders on: the Commits tab,
+// then one commit's diff, which is where clicking its sha goes. RequestDetail
+// owns that tab/commit state in the app; here it is the harness's, so the
+// capture can make the trip.
+function CoarseCommitPane(): React.ReactElement {
+  const [view, setView] = React.useState('ALL');
+  return (
+    <div className="detail harness-commits">
+      <ReviewView
+        source={REVIEW_SOURCE}
+        tab={view === 'ALL' ? 'commits' : 'files'}
+        view={view}
+        setView={setView}
+        onOpenCommit={setView}
+      />
+    </div>
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -1617,7 +1644,8 @@ function CommitPane(): React.ReactElement {
 // find-comment — finding a comment again after wandering off. The submit form's
 // pending count opens the list of them, and picking one puts the review back on
 // whichever surface renders it: the whole diff, one commit's diff, or the commit
-// list (the only place a comment on a whole commit appears at all).
+// list (where every comment on a whole commit appears, whichever surface it was
+// written from).
 // ---------------------------------------------------------------------------
 
 const FIND_OLDER = '7c31be40';
@@ -1990,16 +2018,15 @@ const FIXTURES: Record<string, Fixture> = {
     files: COARSE_FILES,
     caption: 'Files changed  ·  Commits',
     api: coarseApi,
-    // Both surfaces at once: a file-level thread lives under a file header in
-    // Files changed, a commit-level one under its row in Commits.
+    // Both surfaces at once: a file-level thread is defined under a file header
+    // in Files changed, a commit-level one on its row in Commits and in the
+    // commit header the right-hand pane opens from there.
     pane: () => (
       <div className="harness-split">
         <div className="detail">
           <ReviewView source={REVIEW_SOURCE} tab="files" view="ALL" setView={() => {}} onOpenCommit={() => {}} />
         </div>
-        <div className="detail harness-commits">
-          <ReviewView source={REVIEW_SOURCE} tab="commits" view="ALL" setView={() => {}} onOpenCommit={() => {}} />
-        </div>
+        <CoarseCommitPane />
       </div>
     ),
   },

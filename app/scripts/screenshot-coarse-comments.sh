@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Headless capture of comments anchored coarser than a line (design/review-view.md
 # §2): a whole-file thread under a file header in Files changed, a whole-commit
-# thread under its row in the Commits tab, and the affordance that leaves each.
+# thread under its row in the Commits tab and in the commit header above that
+# commit's own diff, and the affordance that defines each.
 # Same Xvfb + Electron + CDP mechanism as scripts/screenshot-snippet-request.sh:
 # esbuild-bundle the review harness (harness-review.tsx's `coarse-comments`
 # fixture — two REAL ReviewViews side by side, stubbed window.api), open it in
@@ -9,11 +10,12 @@
 # streams frames.
 #
 # The two agent notes on screen at the start are what `add_comment` leaves; the
-# two the capture then places are the human's, through the real composer.
+# three the capture then places are the human's, through the real composer.
 #
 # Output ending in .gif is the whole sequence (needs ffmpeg); otherwise a single
 # PNG. Always also writes <out>-agent-notes.png (both agent notes, nothing
-# placed yet), <out>-file-comment.png and <out>-commit-comment.png next to it.
+# placed yet), <out>-file-comment.png, <out>-commit-comment.png and
+# <out>-commit-header-comment.png next to it.
 #
 # Usage: scripts/screenshot-coarse-comments.sh [output.gif|output.png]  (needs `bun install`)
 #   HARNESS_THEME=nord HARNESS_MODE=light   capture in another theme/mode (the
@@ -102,6 +104,20 @@ await run(async (page) => {
   await still('commit-comment');
   await page.wait(900);
 
+  // 4. and one on a commit from the diff of that commit, where the human is
+  //    already reading it: opening a commit's sha scopes Files changed to it,
+  //    and its header carries the same bubble.
+  await caption('3 · Open a commit’s own diff — its header carries the bubble too');
+  await page.clickSel('.harness-commits .commit-entry:first-child .cr-sha');
+  await page.wait(1400);
+  await page.clickSel('.harness-commits .commit-head-card .cr-comment');
+  await page.wait(900);
+  await write('The rebuild is the whole commit — say so in the message body?', 'Add comment');
+  await caption('Same anchor, written without leaving the commit’s diff');
+  await page.wait(2000);
+  await still('commit-header-comment');
+  await page.wait(900);
+
   await cast.stop();
   const written = cast.resample(process.env.FRAMEDIR, 125); // 8fps, in real time
   console.log('captured', cast.frames.length, 'screencast frames →', written, 'in', process.env.FRAMEDIR);
@@ -110,8 +126,8 @@ EOF
 
 if [ "$MODE" = "gif" ]; then
   harness_gif "$FRAMEDIR" "$OUT" 8 1200
-  echo "wrote $OUT (+ ${OUTBASE}-agent-notes.png / -file-comment.png / -commit-comment.png)"
+  echo "wrote $OUT (+ ${OUTBASE}-agent-notes.png / -file-comment.png / -commit-comment.png / -commit-header-comment.png)"
 else
-  cp "${OUTBASE}-commit-comment.png" "$OUT"
-  echo "wrote $OUT (+ ${OUTBASE}-agent-notes.png / -file-comment.png)"
+  cp "${OUTBASE}-commit-header-comment.png" "$OUT"
+  echo "wrote $OUT (+ ${OUTBASE}-agent-notes.png / -file-comment.png / -commit-comment.png)"
 fi

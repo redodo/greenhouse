@@ -115,7 +115,7 @@ makes the same omission a visible blank):
 |--------|---------------|---------------|--------------------------------------------|
 | line   | path          | line          | inline under its line in the diff          |
 | file   | path          | **NULL**      | under the file header, collapsing with it  |
-| commit | **NULL**      | **NULL**      | under its row in the Commits tab           |
+| commit | **NULL**      | **NULL**      | under its row in Commits, and in its commit header in Files changed |
 
 `anchor_commit` is never NULL: every thread names a commit, which is what makes
 a commit-level anchor the coarsest one and not an unanchored comment. A
@@ -134,8 +134,11 @@ Migration (§5) follows the anchor's granularity:
   only when its file is deleted;
 - a **line** anchor is unchanged (and still loses its file to a rename).
 
-Both coarse levels are open to the human and to the agent: the file header and a
-commit row each carry a comment affordance, and `add_comment`
+Both coarse levels are open to the human and to the agent: the file header, a
+commit row, and the commit header above a commit-scoped diff in Files changed
+each carry a comment affordance. A commit's two surfaces are the same thread
+either way, which is what lets a note about the commit itself (its message, say)
+be written from the diff the human is already reading. `add_comment`
 ([`mcp-contract.md`](./mcp-contract.md) §4.8) is the agent's way in. An agent
 note is created `submitted = 1`, which keeps it out of `submitReview`'s batch
 (so the agent is never handed its own note back as a review comment) and out of
