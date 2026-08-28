@@ -4,6 +4,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import userEvent from '@testing-library/user-event';
 import PrList from './PrList';
 import PrDetail from './PrDetail';
+import Backdrop from './backdrop';
 import { makeFile, makeProject, makeReview } from './test-fixtures';
 import type { PullRequest } from './env';
 
@@ -108,6 +109,31 @@ it('says what gh said instead of spinning, and still lists what was cached', asy
   await waitFor(() => expect(screen.getByText(/gh auth login/)).toBeTruthy());
   // The error is shown *alongside* the cache, not instead of it.
   expect(screen.getByText('Seen before')).toBeTruthy();
+});
+
+it('j/k step the selection, except while an overlay holds the keyboard', async () => {
+  installApi({
+    listProjectPrs: vi
+      .fn()
+      .mockResolvedValue({ prs: [pr(), pr({ number: 8, title: 'Rename three' })], limit: 50, enabled: true, error: null }),
+  });
+  const onSelect = vi.fn();
+  render(<PrList project={makeProject()} selected={7} onSelect={onSelect} />);
+  await screen.findByText('Rename two');
+
+  // Stepping the PR would swap out the review pane behind an open sheet or
+  // lightbox, so the press belongs to the overlay.
+  const overlay = render(
+    <Backdrop className="modal-backdrop" onEscape={() => {}}>
+      <div className="modal">over the review</div>
+    </Backdrop>,
+  );
+  await userEvent.keyboard('j');
+  expect(onSelect).not.toHaveBeenCalled();
+
+  overlay.unmount();
+  await userEvent.keyboard('j');
+  expect(onSelect).toHaveBeenCalledWith(8);
 });
 
 it('ctrl-click and middle-click open a PR in its own window, plain click selects', async () => {

@@ -4,6 +4,7 @@ import ListRow from './list-row';
 import { PR_STATE_COLORS } from './lifecycle';
 import { ChevronIcon } from './icons';
 import { isTypingTarget } from './typing-target';
+import { overlayHoldsKeyboard } from './overlay-escape';
 import { useScrollShadow } from './scroll-shadow';
 import { useCollapsedSections } from './collapsed-sections';
 
@@ -152,7 +153,9 @@ export default function PrList({
     const onKey = (e: KeyboardEvent): void => {
       if (e.ctrlKey || e.metaKey || e.altKey) return;
       if (e.key !== 'j' && e.key !== 'k') return;
-      if (isTypingTarget(e)) return;
+      // A typing target or an overlay owns the press: switching the PR would
+      // swap out the review pane behind an open sheet or lightbox.
+      if (isTypingTarget(e) || overlayHoldsKeyboard()) return;
       if (!visible.length) return;
       e.preventDefault();
       const i = selected == null ? -1 : visible.findIndex((p) => p.number === selected);
