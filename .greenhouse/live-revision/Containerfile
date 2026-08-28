@@ -72,6 +72,13 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && printf 'unqualified-search-registries = ["docker.io"]\n' > /etc/containers/registries.conf \
     && printf '[containers]\ndefault_sysctls = []\n' > /etc/containers/containers.conf
 
+# ripgrep, because the Codebase tab's content search is `searchWorkingTree` in
+# orchestrator/src/git.ts spawning the system `rg`. Without the binary that
+# search returns "ripgrep (rg) is not installed on the host" instead of results,
+# so inside a Live Revision the tab looks broken rather than unconfigured.
+RUN apt-get update && apt-get install -y --no-install-recommends ripgrep \
+    && rm -rf /var/lib/apt/lists/*
+
 ENV BUN_INSTALL=/usr/local
 RUN curl -fsSL https://bun.sh/install | bash
 
