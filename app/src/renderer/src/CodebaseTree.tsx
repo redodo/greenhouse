@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronIcon, CodeIcon, FileIcon, FileImageIcon, FileTextIcon, FolderIcon, FolderOpenIcon } from './icons';
 import { langFor } from './highlight';
+import { overlayHoldsKeyboard } from './overlay-escape';
 import { useScrollShadow } from './scroll-shadow';
 import { useHoverTip } from './hover-tip';
 import type { FileStats } from './env';
@@ -378,6 +379,7 @@ export default function CodebaseTree({
       const isNav = !e.ctrlKey && !e.metaKey && !e.altKey && (e.key === 'j' || e.key === 'k');
       const isToggle = e.key === ' ' && !e.ctrlKey && !e.metaKey && !e.altKey;
       if (!isNav && !isToggle) return;
+      if (overlayHoldsKeyboard()) return; // aimed at a sheet/modal, not the tree
       const el = e.target as HTMLElement | null;
       if (el && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName))) return;
       if (!visibleRows.length) return;

@@ -2,6 +2,7 @@ import React from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import Backdrop from './backdrop';
 import CodebaseFileView from './CodebaseFileView';
 
 // Find-within-file reuses the shared `code-find` primitives (CSS Custom
@@ -79,6 +80,24 @@ describe('Codebase find-in-file (Ctrl-F)', () => {
 
     await user.keyboard('{Escape}');
     await waitFor(() => expect(screen.queryByPlaceholderText('Find in file…')).toBeNull());
+  });
+
+  it('does not open behind an overlay that holds the keyboard', async () => {
+    const user = userEvent.setup();
+    render(<CodebaseFileView projectId="p1" filePath="src/foo.ts" revision={null} />);
+    await screen.findByText('src/foo.ts');
+
+    const overlay = render(
+      <Backdrop className="modal-backdrop" onEscape={() => {}}>
+        <div className="modal">a sheet over the file</div>
+      </Backdrop>,
+    );
+    await user.keyboard('{Control>}f{/Control}');
+    expect(screen.queryByPlaceholderText('Find in file…')).toBeNull();
+
+    overlay.unmount();
+    await user.keyboard('{Control>}f{/Control}');
+    expect(await screen.findByPlaceholderText('Find in file…')).toBeTruthy();
   });
 });
 

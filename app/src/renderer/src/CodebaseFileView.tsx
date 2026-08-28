@@ -5,6 +5,7 @@ import CodeView from './CodeView';
 import { collectMatches, applyHighlights, clearHighlights, scrollRangeIntoView } from './code-find';
 import { codeGestures, useSelectionActions, warmResolvable, hideTokenHighlight } from './lsp-peek';
 import ImageFilePreview, { isImagePath } from './image-file';
+import { overlayHoldsKeyboard } from './overlay-escape';
 import SheetStack from './sheet-stack';
 import { renderSheetMarkdown } from './markdown';
 import type { LspSource, SheetEntry } from './sheets';
@@ -225,11 +226,14 @@ export default function CodebaseFileView({
   useEffect(() => () => clearHighlights(FIND_HL), []);
 
   // Ctrl/Cmd-F opens (or refocuses) find, suppressing the browser's native
-  // find. Only while a text file is actually shown.
+  // find. Only while a text file is actually shown, and not while an overlay
+  // holds the keyboard: the bar would open behind the sheet stack this very
+  // view can push, and focus its input there.
   useEffect(() => {
     if (!showable) return;
     const onKey = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && !e.altKey && (e.key === 'f' || e.key === 'F')) {
+        if (overlayHoldsKeyboard()) return;
         e.preventDefault();
         setFindOpen(true);
         requestAnimationFrame(() => {

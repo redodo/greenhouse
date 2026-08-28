@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { CodebaseSearchResponse } from './env';
 import { SearchIcon } from './icons';
 import SearchResults, { fileMatchKey, hitKey } from './search-results';
+import { overlayHoldsKeyboard } from './overlay-escape';
 import CodebaseRevisionPicker from './CodebaseRevisionPicker';
 import { LiveRevisionButton } from './LiveRevision';
 import { METRICS, metricById, type MetricId } from './codebase-metrics';
@@ -147,6 +148,7 @@ export default function CodebaseSearch({
     if (!active) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.ctrlKey || e.metaKey || e.altKey || (e.key !== 'j' && e.key !== 'k')) return;
+      if (overlayHoldsKeyboard()) return; // aimed at a sheet/modal, not the results
       const el = e.target as HTMLElement | null;
       if (el && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName))) return;
       if (!nav.length) return;
@@ -167,10 +169,12 @@ export default function CodebaseSearch({
 
   // Global "/" focuses the search box, same shortcut as GitHub/Slack search —
   // ignored while already typing in some other field so it doesn't steal `/`
-  // from normal text entry.
+  // from normal text entry, and while an overlay holds the keyboard, where
+  // focusing a box behind the scrim would only fight the overlay's focus guard.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== '/' || e.ctrlKey || e.metaKey || e.altKey) return;
+      if (overlayHoldsKeyboard()) return;
       const el = e.target as HTMLElement | null;
       if (el && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName))) return;
       e.preventDefault();
