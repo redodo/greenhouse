@@ -990,15 +990,33 @@ export default function ReviewView({
   // the reader had reached in the old diff means nothing in the new one and
   // lands them in the middle of a file they haven't seen, with the commit
   // header (message, Prev/Next, position in the series) scrolled off the top.
-  // So put the `.detail` scroller back at the top, which is where reading the
-  // new commit starts. RequestDetail's per-request scroll memory follows along
-  // on its own: the assignment dispatches a 'scroll' event, which is what that
-  // memory records.
+  //
+  // Where it goes instead is the top of the new commit's *message*, one row
+  // below the top of its header card: the ← All changes button on that first row
+  // ends up behind the sticky request header and review bar (.chc-top's
+  // scroll-margin-top in styles.css puts it there). Scrolling all the way back
+  // to 0 would re-expand the request header, so every step replayed its shrink
+  // animation on the way back down; landing past that distance instead leaves
+  // the header shrunk and holds it, the review bar and the commit message on
+  // exactly the same pixels from one commit to the next, so pressing n
+  // repeatedly changes the diff and nothing else.
+  //
+  // The row scrolled to is the one still on screen, belonging to the commit being
+  // stepped away from, which sits at the offset the new one will occupy too: what
+  // is above it is the ← All changes button, one line tall for every commit.
+  // RequestDetail's per-request scroll memory follows along on its own: the
+  // scroll dispatches a 'scroll' event, which is what that memory records.
   const navCommit = useCallback(
     (sha: string) => {
       setView(sha);
-      const scroller = panelEl.current?.closest('.detail') as HTMLElement | null;
-      if (scroller) scroller.scrollTop = 0;
+      const msg = panelEl.current?.querySelector('.chc-top');
+      if (msg) msg.scrollIntoView({ block: 'start' });
+      else {
+        // No header card to aim at (a sha the review no longer lists). The top
+        // is still better than a stale offset into a diff that has changed.
+        const scroller = panelEl.current?.closest('.detail') as HTMLElement | null;
+        if (scroller) scroller.scrollTop = 0;
+      }
     },
     [setView],
   );

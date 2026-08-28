@@ -30,6 +30,7 @@ import { createRoot } from 'react-dom/client';
 import ReviewView, { type ReviewTab } from '../src/renderer/src/ReviewView';
 import CodebaseFileView from '../src/renderer/src/CodebaseFileView';
 import DraftDetail from '../src/renderer/src/DraftDetail';
+import RequestDetail from '../src/renderer/src/RequestDetail';
 import {
   makeCommit,
   makeConfig,
@@ -1645,8 +1646,14 @@ function CommitPane(): React.ReactElement {
 // commit-nav-scroll — stepping between commits whose diffs are each several
 // viewports tall, which is what makes the scroll position visible: the reader
 // gets some way down commit 1's diff, steps to commit 2, and starts that one at
-// its own top rather than at the offset the previous commit happened to be left
-// at (ReviewView.tsx's `navCommit`).
+// the top of its commit message, with the ← All changes button above it out of
+// sight behind the sticky header and review bar (ReviewView.tsx's `navCommit`).
+//
+// This is the one fixture here that mounts the whole RequestDetail rather than a
+// ReviewView on its own, because the request header is half of what it is about:
+// that header shrinks as the pane scrolls, and where a step lands decides whether
+// it stays shrunk or springs back to full size and replays the shrink on the way
+// down again.
 // ---------------------------------------------------------------------------
 
 const NAV_OLDER = '4d5e6f70';
@@ -1681,6 +1688,9 @@ const NAV_FILES: DiffFile[] = [
   NAV_BY_SHA[NAV_OLDER][1],
 ];
 
+// The extra answers RequestDetail asks for on top of the review itself: the
+// same handful harness-files-tab-scope.tsx stubs, since it mounts the same pane.
+// Everything not named here resolves null through the shared stub's proxy.
 function commitNavScrollApi(review: () => Review): StubApi {
   return {
     getReview: async () => ({ ...review(), commits: NAV_COMMITS, headCommit: HEAD }),
@@ -1690,16 +1700,29 @@ function commitNavScrollApi(review: () => Review): StubApi {
     }),
     getDiffContext: async (_source, _ref, _file, fromLine, count) =>
       stubContext(fromLine, count, (no) => `    // unchanged line ${no}, revealed on demand`),
+    getTask: async () => task,
+    getProject: async () => makeProject({ id: PROJECT_ID, name: 'greenhouse' }),
+    getConversation: async () => ({ messages: [], previews: [], widgets: [], suggestions: [] }),
+    getActivity: async () => ({ items: [] }),
+    listSideQuestions: async () => [],
+    listBranches: async () => ['main'],
+    liveRevisionAvailability: async () => ({
+      key: `task:${TASK_ID}`,
+      available: false,
+      reason: 'this project commits no .greenhouse/live-revision/Containerfile',
+      phase: 'idle',
+    }),
   };
 }
 
-// Which commit is on screen is the harness's state here, exactly as in
-// CommitPane above — RequestDetail owns it in the app.
+// The real request pane, so the capture has the real sticky header over the
+// review: which commit is on screen is RequestDetail's own state, and the
+// capture reaches a commit's diff the way a human does, by the Commits tab and
+// then the commit.
 function CommitNavScrollPane(): React.ReactElement {
-  const [view, setView] = React.useState(NAV_OLDER);
   return (
     <div className="detail">
-      <ReviewView source={REVIEW_SOURCE} tab="files" view={view} setView={setView} onOpenCommit={() => {}} />
+      <RequestDetail task={task} />
     </div>
   );
 }
@@ -2014,10 +2037,10 @@ const FIXTURES: Record<string, Fixture> = {
     pane: () => <CommitPane />,
   },
   'commit-nav-scroll': {
-    task: { id: TASK_ID, title: 'reset scroll position on commit navigation' },
+    task: { id: TASK_ID, title: 'on prev/next commit, scroll so “All changes” is out of view' },
     subject: NAV_COMMITS[0].subject,
     files: NAV_FILES,
-    caption: 'Files changed — one commit at a time',
+    caption: 'Conversation',
     api: commitNavScrollApi,
     pane: () => <CommitNavScrollPane />,
   },

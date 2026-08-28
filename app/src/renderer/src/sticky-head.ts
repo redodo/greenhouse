@@ -20,6 +20,15 @@ import { useLayoutEffect, useRef, type RefObject } from 'react';
 // rows all stack below it (styles.css). A pane that renders a review without
 // this hook leaves --head-h at its 0px default, so all of those pin at the
 // scroller's top edge — underneath the header, which paints over them.
+//
+// --head-compact-h is published beside it and holds the height the header
+// settles at once it is fully shrunk, which stays put no matter where the
+// scroller currently is. A sticky layer reads --head-h, because it has to track
+// the header frame by frame; something that *computes a scroll offset to jump
+// to* has to read --head-compact-h instead, because --head-h describes the
+// header where the reader is now rather than where the jump is about to put
+// them. Stepping between commits (ReviewView.tsx's `navCommit`, via .chc-top's
+// scroll-margin-top) is the one caller so far.
 export type StickyHead = {
   paneRef: RefObject<HTMLDivElement>; // .detail-pane — --head-h/--scroller-h land here
   stickyRef: RefObject<HTMLDivElement>; // .detail-sticky, holding .detail-head + .detail-subhead
@@ -81,6 +90,15 @@ export function useStickyHead(
     // offsetHeight in the (shorter) compact layout can clamp the scroller's
     // scrollTop if we're already scrolled, so snapshot and restore it around
     // the toggle.
+    //
+    // --shrink goes to 1 for the length of that toggle as well, which is what
+    // makes the sticky box read there the compact height apply() will really
+    // settle on: .flip-measuring pins .detail-head's gap, padding and font-size
+    // at their compact values, but its margin-bottom is a calc() on --shrink
+    // alone, and at 0 that margin adds 16px the shrunk header does not have.
+    // The three .detail-head reads above are unaffected either way, since
+    // offsetHeight excludes margins and the subhead's offsets are taken from
+    // .detail-head itself, which is their offset parent.
     const measure = () => {
       sticky.classList.remove('flip');
       sticky.style.setProperty('--shrink', '0');
@@ -92,9 +110,14 @@ export function useStickyHead(
       h0 = sticky.getBoundingClientRect().height;
       const st = scroller.scrollTop;
       sticky.classList.add('flip-measuring');
+      sticky.style.setProperty('--shrink', '1');
       headH1 = head.offsetHeight;
       sL1 = subhead.offsetLeft;
       sT1 = subhead.offsetTop;
+      // -1px for the same reason --head-h carries one: whatever pins itself to
+      // this offset tucks a pixel underneath rather than risking a seam.
+      pane.style.setProperty('--head-compact-h', `${sticky.getBoundingClientRect().height - 1}px`);
+      sticky.style.setProperty('--shrink', '0');
       sticky.classList.remove('flip-measuring');
       if (scroller.scrollTop !== st) scroller.scrollTop = st;
     };

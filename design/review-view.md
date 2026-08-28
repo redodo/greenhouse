@@ -568,6 +568,17 @@ the one between them), and at either end of the commit list the half with nowher
 to step is **disabled rather than left out**, so both directions stay in the same
 place. The whole-branch diff (`ALL`) has no commit selected and so has no row.
 
+Wherever the step is made from, it lands in the same place: the top of the new
+commit's message, with the *← All changes* button on the row above it behind the
+sticky request header and review bar. The offset reached in the old commit's
+files means nothing in the new one's, so it cannot be kept, but scrolling to 0
+instead would put the request header back to full size, and every step would
+replay its shrink on the way back down. The message row's `scroll-margin-top`
+(`styles.css`) is what decides that landing, and it is written against
+`--head-compact-h` (the height the header settles at once shrunk) rather than
+`--head-h`, which describes the header where the reader is now rather than where
+the step is about to put them.
+
 ---
 
 ## 10. Syntax highlighting is a function of the whole file

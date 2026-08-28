@@ -1,8 +1,17 @@
-// Stepping from one commit's diff to the next puts the `.detail` scroller back
-// at the top (ReviewView.tsx's `navCommit`), because the offset reached in the
-// old commit's files means nothing in the new one's. All three ways of stepping
-// go through it: CommitHeader's Prev/Next buttons, the 'p'/'n' shortkeys, and
-// the Prev./Next pair in the diff's right-click menu.
+// Stepping from one commit's diff to the next scrolls to the top of the new
+// commit's message (ReviewView.tsx's `navCommit`), because the offset reached in
+// the old commit's files means nothing in the new one's. All three ways of
+// stepping go through it: CommitHeader's Prev/Next buttons, the 'p'/'n'
+// shortkeys, and the Prev./Next pair in the diff's right-click menu.
+//
+// What that message row is scrolled to is decided by its scroll-margin-top,
+// which is a calc() over the sticky header's and review bar's measured heights,
+// so where it actually lands is a question about real layout, which jsdom has
+// none of. That half is asserted in a browser by
+// scripts/screenshot-commit-nav-scroll.sh, which reads the rendered boxes back
+// and checks the ← All changes row really ends up behind them. What is asserted
+// here is the part that holds without layout: which element each way of stepping
+// aims at, and that nothing else moves the scroller at all.
 import React from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen } from '@testing-library/react';
@@ -50,8 +59,15 @@ function installApi() {
   return api;
 }
 
+// jsdom has no scrollIntoView; the stub records what it was called on, which is
+// what these assert on in place of a scroll offset it also has no layout for.
+const scrolledTo: Element[] = [];
+
 function installDomStubs() {
-  Element.prototype.scrollIntoView = vi.fn();
+  scrolledTo.length = 0;
+  Element.prototype.scrollIntoView = vi.fn(function (this: Element) {
+    scrolledTo.push(this);
+  });
   (globalThis as any).ResizeObserver = class {
     observe() {}
     unobserve() {}
@@ -67,7 +83,11 @@ function installDomStubs() {
 const TASK: ReviewSource = { kind: 'task', taskId: 't1' };
 
 /** The middle commit's Files changed tab, scrolled 1400px down its diff. */
-async function renderScrolled(): Promise<{ scroller: HTMLElement; setView: ReturnType<typeof vi.fn> }> {
+async function renderScrolled(): Promise<{
+  scroller: HTMLElement;
+  message: Element;
+  setView: ReturnType<typeof vi.fn>;
+}> {
   installApi();
   const setView = vi.fn();
   const { container } = render(
@@ -78,7 +98,10 @@ async function renderScrolled(): Promise<{ scroller: HTMLElement; setView: Retur
   await screen.findByText('src/foo.ts');
   const scroller = container.querySelector('.detail') as HTMLElement;
   scroller.scrollTop = 1400;
-  return { scroller, setView };
+  scrolledTo.length = 0; // ignore whatever the first render scrolled to
+  // The commit header card's message row, the one below its ← All changes button.
+  const message = container.querySelector('.chc-top') as Element;
+  return { scroller, message, setView };
 }
 
 describe('scroll position on commit navigation', () => {
@@ -87,40 +110,41 @@ describe('scroll position on commit navigation', () => {
     localStorage.clear();
   });
 
-  it('resets it when the header’s Next button steps to the newer commit', async () => {
-    const { scroller, setView } = await renderScrolled();
+  it('moves it to the message when the header’s Next button steps to the newer commit', async () => {
+    const { message, setView } = await renderScrolled();
 
     act(() => screen.getByTitle('Newer commit').click());
 
     expect(setView).toHaveBeenCalledWith('cccccc3');
-    expect(scroller.scrollTop).toBe(0);
+    expect(scrolledTo).toEqual([message]);
   });
 
-  it('resets it when the ‘p’ shortkey steps to the older commit', async () => {
-    const { scroller, setView } = await renderScrolled();
+  it('moves it to the message when the ‘p’ shortkey steps to the older commit', async () => {
+    const { message, setView } = await renderScrolled();
 
     fireEvent.keyDown(window, { key: 'p' });
 
     expect(setView).toHaveBeenCalledWith('aaaaaa1');
-    expect(scroller.scrollTop).toBe(0);
+    expect(scrolledTo).toEqual([message]);
   });
 
-  it('resets it when the right-click menu steps to another commit', async () => {
-    const { scroller, setView } = await renderScrolled();
+  it('moves it to the message when the right-click menu steps to another commit', async () => {
+    const { message, setView } = await renderScrolled();
 
     fireEvent.contextMenu(document.querySelector('.file-head')!, { clientX: 40, clientY: 60 });
     act(() => (screen.getByRole('menuitem', { name: 'Next commit' }) as HTMLButtonElement).click());
 
     expect(setView).toHaveBeenCalledWith('cccccc3');
-    expect(scroller.scrollTop).toBe(0);
+    expect(scrolledTo).toEqual([message]);
   });
 
-  it('leaves it alone while reading one commit, so nothing else jumps to the top', async () => {
+  it('leaves it alone while reading one commit, so nothing else jumps anywhere', async () => {
     const { scroller, setView } = await renderScrolled();
 
     fireEvent.keyDown(window, { key: 'x' });
 
     expect(setView).not.toHaveBeenCalled();
+    expect(scrolledTo).toEqual([]);
     expect(scroller.scrollTop).toBe(1400);
   });
 
@@ -134,6 +158,7 @@ describe('scroll position on commit navigation', () => {
 
     fireEvent.keyDown(window, { key: 'p' });
     expect(setView).not.toHaveBeenCalled();
+    expect(scrolledTo).toEqual([]);
     expect(scroller.scrollTop).toBe(1400);
 
     overlay.unmount();

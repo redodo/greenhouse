@@ -7640,6 +7640,16 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   display: flex;
   align-items: flex-start;
   gap: 12px;
+  /* Where stepping to another commit scrolls to (ReviewView's `navCommit`
+     scrollIntoViews this row): the commit message ends up flush under the
+     sticky request header + review bar (+ open search bar), which leaves the
+     ← All changes row above it hidden behind them. --head-compact-h rather than
+     --head-h, because this offset is jumped to rather than tracked, and it has
+     to describe the header as it will be *after* the jump, which is shrunk: the
+     resulting offset is past the distance the header shrinks over. */
+  scroll-margin-top: calc(
+    var(--head-compact-h, 0px) + var(--bar-h, 48px) + var(--search-h, 0px)
+  );
   padding: 10px 12px;
 }
 .chc-msg {
