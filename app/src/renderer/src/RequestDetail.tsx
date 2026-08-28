@@ -45,6 +45,7 @@ import { playActionSound } from './sounds';
 import { saveComposerDraft } from './composer-draft';
 import ConversationComposer from './ConversationComposer';
 import ConfirmDialog from './confirm-dialog';
+import { overlayHoldsKeyboard } from './overlay-escape';
 import { useActionError, type ActionError } from './action-error';
 import { defaultAccount, hasAccountChoice } from './accounts';
 
@@ -1154,7 +1155,9 @@ export default function RequestDetail({
   // previous/next tab (vim-style), skipping disabled ones. Stops at the
   // first/last tab rather than wrapping around.
   // Ignored while typing in a comment/note field or with a modifier held
-  // (also covers arrow keys moving the cursor/selection in that field).
+  // (also covers arrow keys moving the cursor/selection in that field), and
+  // while an overlay holds the keyboard, since stepping the tabs would change
+  // the page behind an open sheet stack, lightbox or confirm.
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const isArrow = e.key === 'ArrowLeft' || e.key === 'ArrowRight';
@@ -1162,6 +1165,7 @@ export default function RequestDetail({
       if (e.altKey || e.shiftKey) return;
       const mod = e.ctrlKey || e.metaKey;
       if (isArrow ? !mod : mod) return;
+      if (overlayHoldsKeyboard()) return;
       const target = e.target as HTMLElement | null;
       const tag = target?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA' || target?.isContentEditable) return;
