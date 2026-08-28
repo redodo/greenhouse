@@ -819,10 +819,16 @@ export class Orchestrator extends EventEmitter {
   declare loginProc: any;
   declare baseCommitIndexes: Map<string, any>;
   declare _appTaskRowsSql: string;
+  declare cloneReadyTimeoutMs: number;
 
   constructor(cfg: Partial<typeof defaultConfig> = {}) {
     super();
     this.config = { ...defaultConfig, ...cfg };
+    // How long ensureContainer waits for entrypoint.sh's first spawn to finish
+    // cloning before it fails the turn. The clone streams a whole repository
+    // off local disk, so minutes covers even very large repos on slow disks;
+    // an instance field (not a constant) so tests can shrink it.
+    this.cloneReadyTimeoutMs = 15 * 60_000;
     this.db = openDb(this.config.dbPath, {
       hostPortBlockSize: this.config.previewPortMax - this.config.previewPortMin + 1,
       attachmentsDir: this.config.attachmentsDir,
@@ -5677,6 +5683,34 @@ export class Orchestrator extends EventEmitter {
 
   // Answers the container's name, which is what every caller actually wants —
   // the row's own column is null until this has run once.
+  // A first spawn that died mid-setup — the container stopped or killed while
+  // entrypoint.sh was still cloning (a failed turn's freeze, an app quit, a
+  // host reboot) — leaves a partial clone on the /workspace bind mount: `.git`
+  // exists (git clone creates it up front), but nothing is checked out, HEAD is
+  // unborn, and the task branch was never created. entrypoint.sh's resume
+  // branch keeps whatever has a `.git`, so every restart of the container would
+  // resume that corpse and run the agent in an empty tree on no branch. Detect
+  // exactly that shape and remove it, so the next start takes the first-spawn
+  // path and clones afresh.
+  //
+  // Eligibility is deliberately double-locked: the task branch missing AND the
+  // signal file missing. entrypoint.sh creates `.agent/signals.jsonl` as its
+  // last setup step, so a clone with either marker finished setup once and may
+  // hold agent work — never remove those. Only called from ensureContainer's
+  // about-to-create / about-to-`start` paths, where no container process is
+  // using the mount.
+  resetAbortedClone(task: TaskRow) {
+    const repoDir = this.cloneRepoDir(task);
+    if (!fs.existsSync(path.join(repoDir, '.git'))) return;
+    if (git(repoDir, ['rev-parse', '--verify', '--quiet', `refs/heads/task/${task.id}`]).code === 0) return;
+    if (fs.existsSync(path.join(repoDir, '.agent', 'signals.jsonl'))) return;
+    fs.rmSync(repoDir, { recursive: true, force: true });
+    // The watcher's in-memory tail offset described the file just removed;
+    // dropping the registration makes ensureContainer's re-watch (right after
+    // the container is up) recompute it against the redone spawn's fresh file.
+    this.watcher.unwatch(task.id);
+  }
+
   async ensureContainer(task: TaskRow, { recreate = false }: { recreate?: boolean } = {}): Promise<string> {
     const name = task.container || `greenhouse-${task.id}`;
     if (recreate && task.container) {
@@ -5697,7 +5731,15 @@ export class Orchestrator extends EventEmitter {
       // so unpause takes precedence — a paused container reports Running=true, so
       // the plain start() check below would skip it and leave the cgroup frozen.
       if (await isPaused(name)) await unpause(name);
-      else if (!(await isRunning(name))) await run(['start', name]);
+      else if (!(await isRunning(name))) {
+        // The entrypoint re-runs on `start`, and its resume-vs-first-spawn
+        // decision is "is there a .git" — clear a clone that a killed first
+        // spawn left half-made first, so it clones afresh instead of resuming
+        // the corpse. (A paused container skips this on purpose: its clone may
+        // be mid-flight, and unpausing lets it finish.)
+        this.resetAbortedClone(task);
+        await run(['start', name]);
+      }
       // If the thaw didn't produce a running container, rebuild it from scratch.
       // A container frozen before an app restart or a host reboot can be
       // impossible to thaw: podman can leave a container that was `pause`d when
@@ -5787,6 +5829,11 @@ export class Orchestrator extends EventEmitter {
 
       this.updateTask(task.id, { phase: 'launching' });
       this.emitTask(task.id);
+      // Same reasoning as the `start` path above: this create is what runs the
+      // entrypoint next, so a half-made clone from a killed first spawn has to
+      // go now — which also makes the fetch below see it as the first spawn it
+      // is about to redo.
+      this.resetAbortedClone(task);
       // First spawn only: entrypoint.sh is about to clone the host repo and
       // fork the task branch off BASE_BRANCH (or TIP). It resolves both against
       // the copy of the host repo's refs the clone takes, so a base like
@@ -5956,10 +6003,18 @@ export class Orchestrator extends EventEmitter {
       path.join(task.workspace_dir, 'repo', '.agent', 'signals.jsonl'),
       applied,
     );
-    // wait for the entrypoint to finish cloning.
+    // Wait for the entrypoint to finish setting the clone up. `.git` existing
+    // is NOT that: `git clone` creates it within moments of starting and then
+    // streams objects and the checkout for as long as the repository is large,
+    // so probing it (what this loop used to do, with a ~10s cap) let a turn
+    // start against a half-cloned tree — no checkout, no task branch, no hooks
+    // — whenever the clone outlived the cap. What says setup finished is the
+    // last thing the first spawn does: create `.agent/signals.jsonl`. A resumed
+    // container's clone already has that file, so resumes pass instantly.
+    const readyDeadline = Date.now() + this.cloneReadyTimeoutMs;
     let cloned = false;
-    for (let i = 0; i < 100; i++) {
-      const { code } = await run(['exec', name, 'test', '-d', '/workspace/repo/.git']);
+    while (Date.now() < readyDeadline) {
+      const { code } = await run(['exec', name, 'test', '-f', '/workspace/repo/.agent/signals.jsonl']);
       if (code === 0) {
         cloned = true;
         break;
@@ -5975,9 +6030,12 @@ export class Orchestrator extends EventEmitter {
         const tail = [out, err].join('\n').split('\n').filter(Boolean).slice(-4).join(' — ');
         throw new Error(`container exited during setup: ${tail || 'no logs'}`);
       }
-      await sleep(100);
+      await sleep(250);
     }
-    if (!cloned) throw new Error('clone did not become ready (timeout)');
+    if (!cloned)
+      throw new Error(
+        `the clone did not become ready within ${Math.round(this.cloneReadyTimeoutMs / 60_000)} minutes — retrying starts it over`,
+      );
 
     // Wait for the in-container dockerd to accept connections before running
     // any turn (so the agent's docker/compose commands work).

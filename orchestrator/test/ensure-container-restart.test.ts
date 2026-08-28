@@ -48,7 +48,8 @@ mock.module(podmanUrl, {
         if (ctl.startWorks) ctl.running = true;
         return { code: ctl.startWorks ? 0 : 125, out: '', err: 'cannot start a paused container' };
       }
-      // `exec test -d .git`, `exec docker info` → succeed (clone present, dockerd up)
+      // `exec test -f …/signals.jsonl` (clone ready), `exec docker info`
+      // (dockerd up) → succeed
       if (args[0] === 'exec') return { code: 0, out: '', err: '' };
       if (args[0] === 'logs') return { code: 0, out: 'stale first-spawn clone log', err: '' };
       return { code: 0, out: '', err: '' };
