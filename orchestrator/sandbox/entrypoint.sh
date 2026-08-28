@@ -95,23 +95,32 @@ if [ ! -d "$REPO/.git" ]; then
     ORIGIN_GITDIR=/origin.git
   fi
 
-  # Surface the HOST repo's own real upstream (e.g. GitHub) as `origin` too, if
+  # Record the HOST repo's own real upstream (e.g. GitHub) as `origin` too, if
   # it has one — the agent can't reach it over the network itself (no
-  # credentials, egress-restricted), but seeing its URL and a snapshot of its
-  # refs is useful context (and future integration may want to fetch/push
-  # there for real). This only ever reads from the read-only host .git mount,
-  # never the network — a one-time snapshot of whatever the host had already
-  # fetched as of container creation, kept fresh later by refreshUpstream.
-  # It is also load-bearing for the fork point below: a base branch or tip the
-  # human picked off the host's upstream (`origin/preview`) exists ONLY in this
-  # namespace, so a missed snapshot doesn't just cost context — the checkout
-  # fails and the container dies during setup. Hence the warning, not silence.
+  # credentials, egress-restricted), but its URL is useful context (and future
+  # integration may want to fetch/push there for real). Kept fresh later by
+  # refreshUpstream.
   HOST_ORIGIN_URL="$(git --git-dir="$ORIGIN_GITDIR" config --get remote.origin.url 2>/dev/null || true)"
   if [ -n "$HOST_ORIGIN_URL" ]; then
     git remote add origin "$HOST_ORIGIN_URL"
-    git fetch --prune --no-tags host "+refs/remotes/origin/*:refs/remotes/origin/*" \
-      || echo "[entrypoint] warning: could not snapshot the host's origin/* refs; 'origin/<branch>' names won't resolve here"
   fi
+  # Snapshot the host's remote-tracking refs — ALL of them, whether or not an
+  # origin URL was found above. This only ever reads from the read-only host
+  # .git mount, never the network: a one-time copy of whatever the host had
+  # already fetched as of container creation. The checkout below depends on it:
+  # a base branch or tip the human picked off one of the host's remotes
+  # (`origin/preview`, `upstream/topic`) exists ONLY in this namespace, the
+  # orchestrator validates such a name against the host's whole refs/remotes/*
+  # (resolveBaseSha), and a namespace this fetch missed — which is what
+  # snapshotting only origin/* used to do to every other remote — is a fork
+  # point that fails to resolve and a container that dies during setup. Hence
+  # also the warning, not silence. The negative refspec keeps a host remote
+  # that happens to be named "host" from overwriting the `host/<branch>`
+  # mirrors of the host's local branches the clone just created; no --prune for
+  # the same reason (a first spawn has nothing stale to prune, and pruning
+  # against this refspec would delete those same host/* mirrors).
+  git fetch --no-tags host "+refs/remotes/*:refs/remotes/*" "^refs/remotes/host/*" \
+    || echo "[entrypoint] warning: could not snapshot the host's remote-tracking refs; '<remote>/<branch>' names won't resolve here"
 
   # Commit identity (host user; see GIT_AUTHOR_* above) + hooks (G4/G5, container-sandbox.md §6).
   git config user.name  "$GIT_AUTHOR_NAME"

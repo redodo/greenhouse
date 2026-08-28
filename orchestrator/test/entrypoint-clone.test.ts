@@ -171,3 +171,53 @@ test('names the fork point it could not resolve instead of dying on host/<name>'
   assert.notEqual(r.status, 0);
   assert.match(r.stderr, /fork point 'origin\/nope' resolves to neither/);
 });
+
+// The remote-tracking snapshot covers every remote, not just origin: the
+// compose form's autocomplete offers all of refs/remotes/* and the
+// orchestrator's create-time check accepts all of it (resolveBaseSha), so a
+// base the human has only ever fetched from a second remote (`upstream/topic`)
+// has to resolve here too — snapshotting only origin/* made exactly that base
+// a container that died during setup.
+test('forks off a base on a remote other than origin', () => {
+  const host = makeHostRepo('host-upstream');
+  const topic = git(host, [
+    ...['-c', 'user.email=h@host.local', '-c', 'user.name=H'],
+    ...['commit-tree', 'HEAD^{tree}', '-p', 'HEAD', '-m', 'topic'],
+  ]);
+  git(host, ['update-ref', 'refs/remotes/upstream/topic', topic]);
+  const r = runEntrypoint({ mount: host, baseBranch: 'upstream/topic', taskId: 'hhh88888' });
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(git(r.clone, ['symbolic-ref', '--short', 'HEAD']), 'task/hhh88888');
+  assert.equal(git(r.clone, ['rev-parse', 'HEAD']), topic);
+});
+
+// The snapshot must not hinge on the host having an origin URL configured —
+// the refs exist (and the form offers them) regardless of which remotes are
+// still configured.
+test('snapshots remote-tracking refs even when the host has no origin remote', () => {
+  const host = path.join(root, 'host-no-origin');
+  fs.mkdirSync(host);
+  git(host, ['init', '-q', '-b', 'master']);
+  git(host, ['-c', 'user.email=h@host.local', '-c', 'user.name=H', 'commit', '-q', '--allow-empty', '-m', 'base']);
+  git(host, ['update-ref', 'refs/remotes/upstream/topic', 'HEAD']);
+  const r = runEntrypoint({ mount: host, baseBranch: 'upstream/topic', taskId: 'iii99999' });
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(git(r.clone, ['symbolic-ref', '--short', 'HEAD']), 'task/iii99999');
+});
+
+// `host` is the clone's reserved name for the bind-mount remote, and the
+// snapshot's refspec targets the same refs/remotes/* namespace the clone's own
+// host/* mirrors live in — so a host repo that itself has a remote named
+// `host` must not have its (stale) refs/remotes/host/* copied over those
+// mirrors. The negative refspec in the snapshot fetch is what excludes them.
+test("a host remote named 'host' cannot overwrite the clone's host/* mirrors", () => {
+  const host = makeHostRepo('host-named-host');
+  const stale = git(host, [
+    ...['-c', 'user.email=h@host.local', '-c', 'user.name=H'],
+    ...['commit-tree', 'HEAD^{tree}', '-m', 'stale root'],
+  ]);
+  git(host, ['update-ref', 'refs/remotes/host/master', stale]);
+  const r = runEntrypoint({ mount: host, baseBranch: 'master', taskId: 'jjj00000' });
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(git(r.clone, ['rev-parse', 'host/master']), git(host, ['rev-parse', 'master']));
+});

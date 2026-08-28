@@ -426,13 +426,16 @@ if [ ! -d /workspace/repo/.git ]; then
   git clone --branch "$BASE_BRANCH" "file:///origin.git" /workspace/repo
   cd /workspace/repo
   git remote rename origin host                   # see naming note below
-  # Also surface the host's own real upstream (e.g. GitHub), if it has one, as
-  # a second remote literally named `origin` — read-only snapshot, no network.
-  # $ORIGIN_GITDIR, not a flat /origin.git: the mount is usually the host repo's
-  # WORKING DIRECTORY, so its config lives one level down in .git/ (see below).
+  # Also record the host's own real upstream (e.g. GitHub), if it has one, as
+  # a second remote literally named `origin`. $ORIGIN_GITDIR, not a flat
+  # /origin.git: the mount is usually the host repo's WORKING DIRECTORY, so its
+  # config lives one level down in .git/ (see below).
   url="$(git --git-dir="$ORIGIN_GITDIR" config --get remote.origin.url || true)"
-  [ -n "$url" ] && git remote add origin "$url" && \
-    git fetch --prune --no-tags host "+refs/remotes/origin/*:refs/remotes/origin/*"
+  [ -n "$url" ] && git remote add origin "$url"
+  # Snapshot ALL of the host's remote-tracking refs — read-only, no network.
+  # The negative refspec protects the clone's own host/* mirrors from a host
+  # remote that happens to be named `host`.
+  git fetch --no-tags host "+refs/remotes/*:refs/remotes/*" "^refs/remotes/host/*"
   git config core.hooksPath /opt/git-hooks        # G4/G5/G5b hooks
   # Fork off TIP when set (existing work to rework, github-integration-spike.md
   # §4), else BASE_BRANCH. BASE_BRANCH stays the merge target either way.
@@ -464,15 +467,24 @@ clobbering the fresher one.
 
 With that freed up, the clone also gets a genuine second remote named
 `origin` (only if the host repo itself has one configured) pointing at the
-host's real upstream URL, seeded with a one-time snapshot of the host's own
-`refs/remotes/origin/*` — sourced from the read-only `host` mount, never the
-network. The agent can inspect it (URL, refs) for future integration, but it
-has no credentials and no egress to actually fetch/push there itself; kept
-current later via `Orchestrator#refreshUpstream` (`orchestrator/src/orchestrator.ts`),
-which re-syncs that same namespace without touching `host/*`.
+host's real upstream URL. The agent can inspect it (URL, refs) for future
+integration, but it has no credentials and no egress to actually fetch/push
+there itself; its refs are kept current later via `Orchestrator#refreshUpstream`
+(`orchestrator/src/orchestrator.ts`), which re-syncs `refs/remotes/origin/*`
+without touching `host/*`.
 
-The snapshot is only as new as the host repo's own `refs/remotes/origin/*`,
-which advance when the human fetches and not otherwise, so a request based on
+Independent of that URL, the entrypoint takes a one-time snapshot of **all**
+of the host's remote-tracking refs (`refs/remotes/*` wholesale, not only
+`origin/*`) — sourced from the read-only `host` mount, never the network. The
+negative refspec `^refs/remotes/host/*` excludes a host remote that happens to
+share the clone's reserved remote name `host`, whose refs would otherwise
+overwrite the clone's own `host/<branch>` mirrors of the host's local
+branches, and there is no `--prune` for the same reason (a first spawn has
+nothing stale to prune, and pruning this refspec would delete those same
+mirrors).
+
+The snapshot is only as new as the host repo's own remote-tracking refs, which
+advance when the human fetches and not otherwise, so a request based on
 `origin/main` would start from whatever they last pulled. `ensureContainer`
 therefore runs `git fetch <remote>` in the **host** repo immediately before
 creating the container, for whichever remotes the request's base branch and
@@ -482,13 +494,14 @@ host-side where the credentials are, and it is best effort with a 30-second
 timeout: if the remote is unreachable the existing refs keep their values and
 the container is created from them rather than failing to launch.
 
-That snapshot is also **load-bearing for the checkout below**, not just context:
+The checkout below **depends on** that snapshot, so it is not just context:
 the new-request form offers remote-tracking names as base branches/tips
-(`listBranches` lists `refs/remotes` too), and a base like `origin/preview`
-exists in the clone *only* in this namespace. Miss the snapshot and the fork
-point falls back to a nonexistent `host/origin/preview`, and the container dies
-during setup — which is exactly what a flat `--git-dir=/origin.git` used to
-cause for every host repo mounted as a working directory.
+(`listBranches` lists `refs/remotes` too), and a base like `origin/preview` or
+`upstream/topic` exists in the clone *only* in this namespace. A namespace the
+snapshot misses is a fork point that fails to resolve and a container that
+dies during setup — which is what a flat `--git-dir=/origin.git` used to cause
+for every host repo mounted as a working directory, and what snapshotting only
+`origin/*` used to cause for a base on any other remote.
 
 **Submodules**, if the host repo has any, are handled the same way as the main
 clone: `git clone` alone never checks them out, and the agent has no egress to
