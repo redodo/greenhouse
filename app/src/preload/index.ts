@@ -128,6 +128,8 @@ const api = {
   suspendZoom: (on: boolean) => ipcRenderer.send('suspend-zoom', on),
   pickDirectory: () => ipcRenderer.invoke('pick-directory') as Promise<string | null>,
   listDirs: (partial: string) => ipcRenderer.invoke('list-dirs', partial) as Promise<string[]>,
+  checkDir: (dir: string) =>
+    ipcRenderer.invoke('check-dir', dir) as Promise<{ dir?: string; error?: string }>,
   // Persist something the human attached into the shared attachments store,
   // returning its `attachment://<bucket>/<uuid>.<ext>` URL — `img/` for a
   // picture, `file/` for anything else (see main's handler).
@@ -195,6 +197,7 @@ const api = {
   checkRef: (hostGitDir: string, ref: string) =>
     ipcRenderer.invoke('orchestrator:cmd', 'checkRef', { hostGitDir, ref }) as Promise<{
       valid: boolean;
+      error?: string;
     }>,
   listCodebaseFiles: (projectId: string, revision?: string | null) =>
     ipcRenderer.invoke('orchestrator:cmd', 'listCodebaseFiles', { projectId, revision }) as Promise<string[]>,

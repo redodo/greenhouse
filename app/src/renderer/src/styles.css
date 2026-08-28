@@ -9274,6 +9274,11 @@ section {
   color: var(--status-error);
   animation: m3-act-in 180ms var(--m3-emphasized-decelerate);
 }
+/* The context-directory Add check's message, pulled up under the row it is
+   about — the same offset the branch fields' own error row uses. */
+.ctx-add + .field-error {
+  margin: -6px 0 10px;
+}
 @media (prefers-reduced-motion: reduce) {
   .field-error {
     animation: none;

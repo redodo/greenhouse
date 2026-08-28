@@ -34,6 +34,8 @@ function installApi(config: Config, project: Project) {
     listBranches: vi.fn().mockResolvedValue(['origin/main', 'origin/master']),
     listDirs: vi.fn().mockResolvedValue([]),
     pickDirectory: vi.fn().mockResolvedValue(null),
+    // Echo the typed path back as valid; a test overrides this to refuse it.
+    checkDir: vi.fn().mockImplementation((dir: string) => Promise.resolve({ dir })),
   };
   // Only the handful of calls NewRequestWindow makes are stubbed.
   (window as unknown as { api: typeof api }).api = api;
@@ -131,5 +133,44 @@ describe('NewRequestWindow: context directories', () => {
 
     await waitFor(() => expect(api.pickDirectory).toHaveBeenCalled());
     expect(document.querySelectorAll('.ctx-row')).toHaveLength(0);
+  });
+
+  // A typed path becomes a podman mount when the container is created, and a
+  // mount whose source is missing fails the whole container — after the
+  // request exists, when nothing about it is editable any more. So Add is
+  // where a bad path is refused: the message lands under the field, nothing
+  // enters the list, and the input keeps the spelling so it can be fixed.
+  it('refuses a path the directory check rejects, keeping it in the input', async () => {
+    const { api } = installApi(makeConfig(), makeProject());
+    api.checkDir = vi.fn().mockResolvedValue({ dir: '/missing/dir', error: 'no such directory' });
+    render(<NewRequestWindow projectId="p1" />);
+    await screen.findByText('/repo/.git');
+
+    const input = screen.getByPlaceholderText('/path/to/reference/dir');
+    await userEvent.type(input, '/missing/dir');
+    await userEvent.click(screen.getByRole('button', { name: 'Add' }));
+
+    expect(await screen.findByText(/no such directory: \/missing\/dir/)).toBeInTheDocument();
+    expect(document.querySelectorAll('.ctx-row')).toHaveLength(0);
+    expect(input).toHaveValue('/missing/dir');
+  });
+
+  // The check answers the resolved absolute path (`~` expanded, trailing
+  // separators dropped) and the list stores that — the value the mount will
+  // actually use, and the one the orchestrator re-checks when the request is
+  // filed.
+  it('stores the resolved path the directory check answers', async () => {
+    const { api } = installApi(makeConfig(), makeProject());
+    api.checkDir = vi.fn().mockResolvedValue({ dir: '/home/you/reference' });
+    render(<NewRequestWindow projectId="p1" />);
+    await screen.findByText('/repo/.git');
+
+    const input = screen.getByPlaceholderText('/path/to/reference/dir');
+    await userEvent.type(input, '~/reference/');
+    await userEvent.click(screen.getByRole('button', { name: 'Add' }));
+
+    expect(await screen.findByText('/home/you/reference')).toBeInTheDocument();
+    expect(api.checkDir).toHaveBeenCalledWith('~/reference/');
+    expect(input).toHaveValue('');
   });
 });

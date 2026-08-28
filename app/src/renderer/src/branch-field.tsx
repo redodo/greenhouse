@@ -31,9 +31,12 @@ export async function branchFieldError(
   if (!hostGitDir.trim()) return null;
   // Advisory: the orchestrator checks again when the request is filed and is the
   // authority, so a lookup that fails to answer reports no error rather than
-  // blocking the form on it.
+  // blocking the form on it. When the answer names its own reason (a commit
+  // that exists but that no branch or tag contains), show that instead of the
+  // generic wording, which would be wrong for it.
   const answer = await window.api.checkRef(hostGitDir, v).catch(() => null);
-  return answer && !answer.valid ? 'no such branch in this repository' : null;
+  if (answer && !answer.valid) return answer.error || 'no such branch in this repository';
+  return null;
 }
 
 export default function BranchField({

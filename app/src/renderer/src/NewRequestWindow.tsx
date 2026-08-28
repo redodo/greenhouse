@@ -36,6 +36,7 @@ export default function NewRequestWindow({
   const [tip, setTip] = useState('');
   const [contextDirs, setContextDirs] = useState<string[]>([]);
   const [ctxDraft, setCtxDraft] = useState('');
+  const [ctxError, setCtxError] = useState<string | null>(null);
   const [model, setModel] = useState('');
   const [effort, setEffort] = useState('');
   const [accountId, setAccountId] = useState('');
@@ -106,14 +107,30 @@ export default function NewRequestWindow({
     return () => window.removeEventListener('keydown', onKey);
   }, [confirmClose, dirty]);
 
-  const addCtxPath = (path: string) => {
-    const d = path.trim();
-    if (d && !contextDirs.includes(d)) setContextDirs((c) => [...c, d]);
+  // The same check the orchestrator runs when the request is filed (it becomes
+  // a podman mount, so it must exist, be a directory, and hold no colon), done
+  // when Add commits the path so the answer lands next to the field — and so
+  // the list holds the resolved absolute path (`~` expanded), which is what
+  // will actually be mounted. Advisory like the branch fields' blur check: a
+  // lookup that fails to answer adds the path as typed rather than blocking
+  // the form on it.
+  const addCtxPath = async (path: string) => {
+    const typed = path.trim();
+    if (!typed) return false;
+    const checked = (await window.api.checkDir(typed).catch(() => null)) ?? { dir: typed };
+    if (checked.error) {
+      setCtxError(`${checked.error}: ${checked.dir ?? typed}`);
+      return false;
+    }
+    setCtxError(null);
+    const dir = checked.dir ?? typed;
+    if (!contextDirs.includes(dir)) setContextDirs((c) => [...c, dir]);
+    return true;
   };
 
-  const addCtx = () => {
-    addCtxPath(ctxDraft);
-    setCtxDraft('');
+  // Keep what was typed when it was refused, so it can be corrected in place.
+  const addCtx = async () => {
+    if (await addCtxPath(ctxDraft)) setCtxDraft('');
   };
 
   const canCreate = requestText.trim() && !!project;
@@ -240,7 +257,10 @@ export default function NewRequestWindow({
       <div className="ctx-add">
         <PathAutocomplete
           value={ctxDraft}
-          onChange={setCtxDraft}
+          onChange={(v) => {
+            setCtxDraft(v);
+            setCtxError(null); // the message is about what was typed before this
+          }}
           placeholder="/path/to/reference/dir"
           onEnter={addCtx}
           onPick={addCtxPath}
@@ -249,6 +269,7 @@ export default function NewRequestWindow({
           Add
         </button>
       </div>
+      {ctxError && <div className="field-error">✕ {ctxError}</div>}
 
       {config?.accounts && hasAccountChoice(config.accounts) && (
         <label className="field">

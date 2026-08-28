@@ -538,6 +538,28 @@ function listDirs(partial: string): string[] {
     .map((n) => path.join(dir, n));
 }
 
+// The compose forms' check for a typed context-directory path (run when Add
+// commits it): expand `~` the way listDirs does, resolve to an absolute path,
+// and verify what the orchestrator will require of it when the request is
+// filed — the path exists, is a directory, and contains no colon (it becomes a
+// podman `-v` mount, which splits on colons). Answers the resolved path so the
+// form can store what will actually be mounted rather than the spelling typed.
+function checkDir(p: string): { dir?: string; error?: string } {
+  const typed = String(p || '').trim();
+  if (!typed) return { error: 'directory path required' };
+  const expanded = typed.startsWith('~') ? typed.replace(/^~/, os.homedir()) : typed;
+  const dir = path.resolve(expanded);
+  if (dir.includes(':')) return { dir, error: 'the path contains ":", which cannot be mounted' };
+  let stat;
+  try {
+    stat = fs.statSync(dir);
+  } catch {
+    return { dir, error: 'no such directory' };
+  }
+  if (!stat.isDirectory()) return { dir, error: 'not a directory' };
+  return { dir };
+}
+
 let mainWin: BrowserWindow | null = null;
 
 interface MainWindowState {
@@ -949,6 +971,7 @@ app.whenReady().then(async () => {
     else pageOwnsZoom.delete(e.sender);
   });
   ipcMain.handle('list-dirs', (_e, partial: string) => listDirs(partial));
+  ipcMain.handle('check-dir', (_e, p: string) => checkDir(p));
   // Read a *text* attachment back as a string, for the three surfaces that need
   // the bytes rather than a `src`: a Markdown attachment
   // (`attachment://doc/<uuid>.md`, written by the orchestrator's doc-reference

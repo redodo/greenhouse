@@ -794,6 +794,11 @@ declare global {
       suspendZoom(on: boolean): void;
       pickDirectory(): Promise<string | null>;
       listDirs(partial: string): Promise<string[]>;
+      /**
+       * Can this typed path be a context directory? Resolves `~` and relative
+       * spellings; `dir` is the absolute path a valid answer stores.
+       */
+      checkDir(dir: string): Promise<{ dir?: string; error?: string }>;
       saveAttachment(name: string, bytes: Uint8Array): Promise<string>;
       deleteAttachment(url: string): Promise<boolean>;
       readAttachmentText(url: string): Promise<string>;
@@ -815,8 +820,12 @@ declare global {
       rendererCrashInfo(): Promise<RendererCrash | null>;
       checkHostRepo(hostGitDir: string): Promise<{ valid: boolean; dir?: string; error?: string }>;
       listBranches(hostGitDir: string): Promise<string[]>;
-      /** Does this branch/commit name resolve in that repository? */
-      checkRef(hostGitDir: string, ref: string): Promise<{ valid: boolean }>;
+      /**
+       * Could a task fork from this branch/commit name in that repository?
+       * `error` carries the reason only when the field's own wording would
+       * mislead (the name resolves, but no branch or tag contains it).
+       */
+      checkRef(hostGitDir: string, ref: string): Promise<{ valid: boolean; error?: string }>;
       listCodebaseFiles(projectId: string, revision?: string | null): Promise<string[]>;
       codebaseLoc(projectId: string, revision?: string | null): Promise<CodebaseLoc>;
       readCodebaseFile(projectId: string, filePath: string, revision?: string | null): Promise<CodebaseFile>;
