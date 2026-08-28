@@ -5222,6 +5222,10 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   border-right: 1px solid var(--border);
   box-shadow: 8px 0 24px rgba(0, 0, 0, 0.4);
   animation: sheet-in-left 200ms var(--m3-emphasized-decelerate);
+  /* keep tree scrolling from chaining to the diff behind the open sheet,
+     same as .activity-feed; the scrim's wheel block (scroll-block.ts) covers
+     everything outside the rail, this covers wheeling past the rail's ends */
+  overscroll-behavior: contain;
 }
 .file-rail.sheet.closing {
   animation: sheet-out-left 140ms var(--m3-emphasized-accelerate) forwards;

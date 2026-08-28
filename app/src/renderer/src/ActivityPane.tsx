@@ -21,6 +21,7 @@ import {
 } from './icons';
 import { BuildLog } from './build-log';
 import Backdrop from './backdrop';
+import { useBackdropScrollBlock } from './scroll-block';
 import { useHoverTip } from './hover-tip';
 
 // Custom line icons (see icons.tsx), replacing the old unicode-emoji map.
@@ -1577,21 +1578,11 @@ export function ActivitySheet({
   // Freeze the main content: block wheel/touch scroll anywhere except inside
   // the activity feed, so only the opened detail scrolls — the scrim already
   // covers the whole window (its fixed positioning isn't actually constrained
-  // to the .detail pane despite living inside it, at least in Chromium as
-  // shipped here), so this closes off the pointer routes.
-  useEffect(() => {
-    const bd = backdropRef.current;
-    if (!bd) return;
-    const block = (e: Event): void => {
-      if (!(e.target as HTMLElement).closest('.activity-feed')) e.preventDefault();
-    };
-    bd.addEventListener('wheel', block, { passive: false });
-    bd.addEventListener('touchmove', block, { passive: false });
-    return () => {
-      bd.removeEventListener('wheel', block);
-      bd.removeEventListener('touchmove', block);
-    };
-  }, []);
+  // to the .detail pane despite being mounted inside it, at least in Chromium
+  // as shipped here), so this closes off the pointer routes. The hook's
+  // scroll-key half is redundant here (the capture-phase handler below
+  // already takes those) but harmless.
+  useBackdropScrollBlock(backdropRef, '.activity-feed');
 
   // The keyboard bypasses the scrim entirely: a native Space/PageDown/arrow on
   // whatever still has focus scrolls it regardless, and this app's own global

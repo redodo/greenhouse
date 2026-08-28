@@ -129,6 +129,31 @@ describe("'f' toggles the file tree sidebar", () => {
     expect(screen.queryByTitle('Close')).toBeNull();
   });
 
+  it('the open sheet blocks scrolling from reaching the diff behind it', async () => {
+    const ro = installResizeObserverSpy();
+    const user = userEvent.setup();
+    await renderFilesTab();
+    act(() => ro.fireWidth(500));
+    await user.keyboard('f');
+
+    const backdrop = document.querySelector('.sheet-backdrop.from-left')!;
+    // Wheel over the scrim: without the block it chains to the `.detail`
+    // scroller this backdrop is mounted inside, scrolling the diff behind.
+    const overScrim = new WheelEvent('wheel', { bubbles: true, cancelable: true });
+    backdrop.dispatchEvent(overScrim);
+    expect(overScrim.defaultPrevented).toBe(true);
+
+    // Wheel over the rail itself keeps scrolling the rail.
+    const overRail = new WheelEvent('wheel', { bubbles: true, cancelable: true });
+    document.querySelector('.file-rail.sheet')!.dispatchEvent(overRail);
+    expect(overRail.defaultPrevented).toBe(false);
+
+    // A scroll key while the backdrop holds the focus: same leak, same block.
+    const pageDown = new KeyboardEvent('keydown', { key: 'PageDown', bubbles: true, cancelable: true });
+    backdrop.dispatchEvent(pageDown);
+    expect(pageDown.defaultPrevented).toBe(true);
+  });
+
   it('stands down while some other overlay holds the keyboard', async () => {
     const user = userEvent.setup();
     await renderFilesTab();

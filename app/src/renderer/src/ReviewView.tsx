@@ -42,6 +42,7 @@ import { playActionSound } from './sounds';
 import Backdrop from './backdrop';
 import ConfirmDialog from './confirm-dialog';
 import { overlayHoldsKeyboard } from './overlay-escape';
+import { useBackdropScrollBlock } from './scroll-block';
 import { useActionError, type ActionError } from './action-error';
 import { useHoverTip } from './hover-tip';
 import { OpenInEditorButton, openInEditor } from './open-in-editor';
@@ -676,6 +677,13 @@ function FileRailSheet({
   onClose: () => void;
 }): React.ReactElement {
   const [closing, setClosing] = useState(false);
+  const backdropRef = useRef<HTMLDivElement | null>(null);
+  // Same as ActivitySheet again: this backdrop is mounted inside the `.detail`
+  // scroller, so without this a wheel over the scrim (or a scroll key, since
+  // the backdrop holds the focus) scrolled the diff behind the open sheet.
+  // The rail itself keeps scrolling; its own overscroll-behavior (styles.css)
+  // stops chaining out of its ends.
+  useBackdropScrollBlock(backdropRef, '.file-rail');
   const requestClose = () => {
     if (closing) return;
     setClosing(true);
@@ -684,6 +692,7 @@ function FileRailSheet({
   return (
     <Backdrop
       className="sheet-backdrop from-left"
+      ref={backdropRef}
       closing={closing}
       onEscape={requestClose}
       onDismiss={requestClose}
