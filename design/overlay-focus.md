@@ -86,6 +86,35 @@ Two things follow that are worth stating, because both were tried:
   by being early rather than by being the right layer, and it can only ever be
   spelled for one key at a time. It survives in exactly one place, below.
 
+## What the overlay does not answer
+
+The root only stops the keys the overlay answers (Escape, the lightbox's
+arrows). Every other key bubbles past it to the window, where the app's
+page-level shortcuts listen, and those used to act: 'r' filed a request behind
+a modal, j/k moved the selection that owns an open sheet stack (unmounting the
+stack), 'd' flipped the diff behind a sheet. And scrolling never reaches the
+keyboard root at all: a wheel, a touch drag, or a scroll key's default action
+goes to the nearest scrollable ancestor, and a fixed-position backdrop mounted
+inside a scrollable pane is still in that pane's scroll chain. Two pieces
+close those routes:
+
+- `overlay-escape.ts` exports **`overlayHoldsKeyboard()`**, true while its
+  focus stack is non-empty. Every page-level bare-letter handler (App.tsx's
+  r/c and j/k, the request tabs' h/l, the review's n/p/d/f and Ctrl/⌘-F, the
+  Codebase tab's j/k, '/', Space and Ctrl/⌘-F, the PR list's j/k, the hold-`u`
+  peek) returns early on it. Window-level chords stay live: Ctrl/⌘-W, and the
+  Ctrl/⌘+/ shortkeys peek, which renders above every scrim. The overlays that
+  hold no focus keep no entry in the stack and need none: the drawing editor
+  and the activity sheet stop keys themselves in the capture phase, and a held
+  peek is deliberately transparent.
+- **`scroll-block.ts`** (`useBackdropScrollBlock`) prevents wheel, touchmove
+  and the scroll keys on a backdrop, except inside the overlay's own scroller,
+  in text fields, and for Space on a button. The backdrops mounted inside
+  scrollers use it: the file-rail sheet, the activity sheet, confirm dialogs,
+  and the two modals stacked on Project settings (whose card is itself a
+  scroll container). `overscroll-behavior: contain` on the overlay's own
+  scroller stops wheeling past its ends from chaining into the pane behind.
+
 ## The one exception: the drawing editor
 
 Excalidraw handles Escape inside its own canvas and does not let it out.
