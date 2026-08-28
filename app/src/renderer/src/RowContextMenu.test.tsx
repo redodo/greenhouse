@@ -1,5 +1,6 @@
 // Right-clicking a request row (App.tsx's `rowMenu`/`rowMenuItems` +
-// context-menu.tsx): the menu offers Pause or Resume while there is an agent to
+// context-menu.tsx): the menu offers the request's Live Revision when the
+// project has one to build, then Pause or Resume while there is an agent to
 // freeze, the popout, the unread flag in whichever direction the row isn't
 // already in, plus Rename (which turns the row's label into a text field, on a
 // draft as well as on a request that has started), plus Abandon and Delete —
@@ -37,7 +38,7 @@ const PROJECTS: Project[] = [
   makeProject({ id: 'p2', name: 'Project Two', host_gitdir: '/repo/p2', sort_order: 1 }),
 ];
 
-function installApi(tasks: Task[]) {
+function installApi(tasks: Task[], opts: { liveRevision?: boolean } = {}) {
   const markTaskRead = vi.fn().mockResolvedValue(undefined);
   const markTaskUnread = vi.fn().mockResolvedValue(undefined);
   const abandonTask = vi.fn().mockResolvedValue(undefined);
@@ -52,6 +53,17 @@ function installApi(tasks: Task[]) {
   const openNewRequest = vi.fn();
   const openProjectFolder = vi.fn().mockResolvedValue(true);
   const openProjectTerminal = vi.fn().mockResolvedValue(true);
+  const openLiveRevision = vi.fn();
+  // What the orchestrator answers for the row the menu is opening on. Off by
+  // default, which is every project that commits no
+  // `.greenhouse/live-revision/Containerfile` — and so the menu every other test
+  // in this file expects.
+  const liveRevisionAvailability = vi.fn().mockResolvedValue({
+    key: 'task:t1',
+    available: !!opts.liveRevision,
+    reason: opts.liveRevision ? null : 'this project commits no .greenhouse/live-revision/Containerfile',
+    phase: 'idle',
+  });
   const api: Record<string, (...a: any[]) => any> = {
     listTasks: vi.fn().mockResolvedValue(tasks),
     listProjects: vi.fn().mockResolvedValue(PROJECTS),
@@ -72,6 +84,8 @@ function installApi(tasks: Task[]) {
     openNewRequest,
     openProjectFolder,
     openProjectTerminal,
+    openLiveRevision,
+    liveRevisionAvailability,
     onEvent: vi.fn().mockImplementation(() => () => {}),
   };
   (window as unknown as { api: typeof api }).api = new Proxy(api, {
@@ -95,6 +109,8 @@ function installApi(tasks: Task[]) {
     openNewRequest,
     openProjectFolder,
     openProjectTerminal,
+    openLiveRevision,
+    liveRevisionAvailability,
   };
 }
 
@@ -113,15 +129,53 @@ const rightClickProject = async (name: string) => {
   return item;
 };
 
-const rightClick = (title: string) =>
-  act(() => {
-    fireEvent.contextMenu(screen.getByText(title), { clientX: 40, clientY: 60 });
-  });
+/** Right-clicks a request row by its title, and waits for the menu. The wait is
+    the point: the menu's first item is offered only on a request with a Live
+    Revision to open, and App.tsx asks the orchestrator that before it opens the
+    menu rather than growing an item under the pointer afterwards. */
+const rightClick = async (title: string): Promise<HTMLElement> => {
+  fireEvent.contextMenu(screen.getByText(title), { clientX: 40, clientY: 60 });
+  return await screen.findByRole('menu');
+};
 
 describe('request row context menu', () => {
   beforeEach(installDomStubs);
   afterEach(() => {
     localStorage.clear();
+  });
+
+  // The menu's first item, on a request whose own revision the project knows how
+  // to run (design/live-revision-spike.md §5.3). It opens the same window the
+  // request header's Live Revision button does, without opening the request.
+  it('leads with the Live Revision, and opens it in a window of its own', async () => {
+    const { openLiveRevision, liveRevisionAvailability } = installApi(
+      [makeTask({ id: 't1', project_id: 'p1', title: 'Fix the thing' })],
+      { liveRevision: true },
+    );
+    render(<App />);
+    await waitFor(() => expect(screen.getByText('Fix the thing')).toBeTruthy());
+    await rightClick('Fix the thing');
+    expect(liveRevisionAvailability).toHaveBeenCalledWith({ kind: 'task', taskId: 't1' });
+    const items = screen.getAllByRole('menuitem');
+    expect(items[0].textContent).toBe('Open Live Revision');
+    expect(items[0].querySelector('.mm-accel')?.textContent).toBe('L');
+    act(() => {
+      items[0].click();
+    });
+    expect(openLiveRevision).toHaveBeenCalledWith({ kind: 'task', taskId: 't1' }, 'Fix the thing');
+    expect(screen.queryByRole('menu')).toBeNull();
+  });
+
+  it('leaves it out when there is no Live Revision at that revision', async () => {
+    // A menu of plain items drops what it cannot offer rather than disabling it
+    // (context-menu.tsx), so the reason lives on the request header's button,
+    // which stays visible and says why in its tooltip.
+    installApi([makeTask({ id: 't1', project_id: 'p1', title: 'Fix the thing' })]);
+    render(<App />);
+    await waitFor(() => expect(screen.getByText('Fix the thing')).toBeTruthy());
+    await rightClick('Fix the thing');
+    expect(screen.queryByRole('menuitem', { name: 'Open Live Revision' })).toBeNull();
+    expect(screen.getAllByRole('menuitem')[0].textContent).toBe('Open in new window');
   });
 
   it('pops the request out into its own window', async () => {
@@ -130,7 +184,7 @@ describe('request row context menu', () => {
     ]);
     render(<App />);
     await waitFor(() => expect(screen.getByText('Fix the thing')).toBeTruthy());
-    rightClick('Fix the thing');
+    await rightClick('Fix the thing');
     act(() => {
       screen.getByRole('menuitem', { name: 'Open in new window' }).click();
     });
@@ -144,7 +198,7 @@ describe('request row context menu', () => {
     ]);
     render(<App />);
     await waitFor(() => expect(screen.getByText('Fix the thing')).toBeTruthy());
-    rightClick('Fix the thing');
+    await rightClick('Fix the thing');
     act(() => {
       screen.getByRole('menuitem', { name: 'Mark as unread' }).click();
     });
@@ -158,7 +212,7 @@ describe('request row context menu', () => {
     ]);
     render(<App />);
     await waitFor(() => expect(screen.getByText('Fix the thing')).toBeTruthy());
-    rightClick('Fix the thing');
+    await rightClick('Fix the thing');
     expect(screen.queryByRole('menuitem', { name: 'Mark as unread' })).toBeNull();
     act(() => {
       screen.getByRole('menuitem', { name: 'Mark as read' }).click();
@@ -167,15 +221,15 @@ describe('request row context menu', () => {
   });
 
   // Pause and Resume: the pane header's pair, offered from the row so a working
-  // agent can be frozen without opening it first. They lead the menu, and only
-  // one of the two is ever in it.
+  // agent can be frozen without opening it first. They lead the menu bar a Live
+  // Revision above them, and only one of the two is ever in it.
   it('pauses a working request from the top of its menu', async () => {
     const { pauseTask } = installApi([
       makeTask({ id: 't1', project_id: 'p1', title: 'Fix the thing', lifecycle: 'WORKING', run_state: 'running' }),
     ]);
     render(<App />);
     await waitFor(() => expect(screen.getByText('Fix the thing')).toBeTruthy());
-    rightClick('Fix the thing');
+    await rightClick('Fix the thing');
     const items = screen.getAllByRole('menuitem');
     expect(items[0].textContent).toBe('Pause');
     expect(items[0].querySelector('.mm-accel')?.textContent).toBe('P');
@@ -200,7 +254,7 @@ describe('request row context menu', () => {
     ]);
     render(<App />);
     await waitFor(() => expect(screen.getByText('Fix the thing')).toBeTruthy());
-    rightClick('Fix the thing');
+    await rightClick('Fix the thing');
     expect(screen.getAllByRole('menuitem')[0].textContent).toBe('Resume');
     expect(screen.queryByRole('menuitem', { name: 'Pause' })).toBeNull();
     act(() => {
@@ -226,7 +280,7 @@ describe('request row context menu', () => {
     ]);
     render(<App />);
     await waitFor(() => expect(screen.getByText('Fix the thing')).toBeTruthy());
-    rightClick('Fix the thing');
+    await rightClick('Fix the thing');
     const read = screen.getByRole('menuitem', { name: 'Mark as read' });
     expect(read.querySelector('.mm-accel')?.textContent).toBe('M');
     act(() => {
@@ -248,7 +302,7 @@ describe('request row context menu', () => {
     ]);
     render(<App />);
     await waitFor(() => expect(screen.getByText('Fix the thing')).toBeTruthy());
-    rightClick('Fix the thing');
+    await rightClick('Fix the thing');
     expect(screen.queryByRole('menuitem', { name: 'Pause' })).toBeNull();
     expect(screen.queryByRole('menuitem', { name: 'Resume' })).toBeNull();
     expect(screen.getAllByRole('menuitem')[0].textContent).toBe('Open in new window');
@@ -269,7 +323,7 @@ describe('request row context menu', () => {
     ]);
     render(<App />);
     await waitFor(() => expect(screen.getByText('Fix the thing')).toBeTruthy());
-    rightClick('Fix the thing');
+    await rightClick('Fix the thing');
     expect(screen.queryByRole('menuitem', { name: 'Pause' })).toBeNull();
     expect(screen.queryByRole('menuitem', { name: 'Resume' })).toBeNull();
     expect(screen.getByRole('menuitem', { name: 'Unabandon' })).toBeTruthy();
@@ -292,11 +346,11 @@ describe('request row context menu', () => {
         return `${icons.length}:${icons[0]?.querySelectorAll('svg').length}:${icons[0]?.getAttribute('aria-hidden')}`;
       });
 
-    rightClick('Fix the thing'); // Pause, popout, the unread flag, Rename, Abandon, Delete
+    await rightClick('Fix the thing'); // Pause, popout, the unread flag, Rename, Abandon, Delete
     expect(glyphs()).toEqual(Array(6).fill('1:1:true'));
     fireEvent.keyDown(window, { key: 'Escape' });
 
-    rightClick('A shelved thing'); // the popout, the unread flag, Rename, Unabandon, Delete
+    await rightClick('A shelved thing'); // the popout, the unread flag, Rename, Unabandon, Delete
     expect(glyphs()).toEqual(Array(5).fill('1:1:true'));
     fireEvent.keyDown(window, { key: 'Escape' });
 
@@ -311,7 +365,7 @@ describe('request row context menu', () => {
     ]);
     render(<App />);
     await waitFor(() => expect(screen.getByText('Fix the thing')).toBeTruthy());
-    rightClick('Fix the thing');
+    await rightClick('Fix the thing');
     expect(screen.getByRole('menu')).toBeTruthy();
     act(() => {
       fireEvent.keyDown(window, { key: 'Escape' });
@@ -327,7 +381,7 @@ describe('request row context menu', () => {
     ]);
     render(<App />);
     await waitFor(() => expect(screen.getByText('Fix the thing')).toBeTruthy());
-    rightClick('Fix the thing');
+    await rightClick('Fix the thing');
     act(() => {
       screen.getByRole('menuitem', { name: 'Abandon…' }).click();
     });
@@ -346,7 +400,7 @@ describe('request row context menu', () => {
     ]);
     render(<App />);
     await waitFor(() => expect(screen.getByText('Fix the thing')).toBeTruthy());
-    rightClick('Fix the thing');
+    await rightClick('Fix the thing');
     act(() => {
       screen.getByRole('menuitem', { name: 'Delete request…' }).click();
     });
@@ -364,7 +418,7 @@ describe('request row context menu', () => {
     ]);
     render(<App />);
     await waitFor(() => expect(screen.getByText('Fix the thing')).toBeTruthy());
-    rightClick('Fix the thing');
+    await rightClick('Fix the thing');
     act(() => {
       screen.getByRole('menuitem', { name: 'Delete request…' }).click();
     });
@@ -381,7 +435,7 @@ describe('request row context menu', () => {
     ]);
     render(<App />);
     await waitFor(() => expect(screen.getByText('Fix the thing')).toBeTruthy());
-    rightClick('Fix the thing');
+    await rightClick('Fix the thing');
     expect(screen.queryByRole('menuitem', { name: 'Abandon…' })).toBeNull();
     act(() => {
       screen.getByRole('menuitem', { name: 'Unabandon' }).click();
@@ -670,7 +724,7 @@ describe('request row context menu', () => {
     render(<App />);
     await waitFor(() => expect(screen.getByText('Fix the thing')).toBeTruthy());
     const rowOf = (title: string) => screen.getByText(title).closest('.task-item')!;
-    rightClick('Fix the thing');
+    await rightClick('Fix the thing');
     expect(rowOf('Fix the thing').classList.contains('ctx-target')).toBe(true);
     expect(rowOf('Fix the other thing').classList.contains('ctx-target')).toBe(false);
     act(() => {
@@ -700,7 +754,7 @@ describe('request row context menu', () => {
     render(<App />);
     await waitFor(() => expect(screen.getByText('Fix the thing')).toBeTruthy());
 
-    rightClick('Fix the thing');
+    await rightClick('Fix the thing');
     // Underlined on the meaningful word, not the first match ("new").
     const item = screen.getByRole('menuitem', { name: 'Open in new window' });
     expect(item.querySelector('.mm-accel')?.textContent).toBe('w');
@@ -710,7 +764,7 @@ describe('request row context menu', () => {
     expect(openTaskWindow).toHaveBeenCalledWith('t1');
     expect(screen.queryByRole('menu')).toBeNull();
 
-    rightClick('Fix the thing');
+    await rightClick('Fix the thing');
     act(() => {
       fireEvent.keyDown(window, { key: 'u' });
     });
@@ -724,7 +778,7 @@ describe('request row context menu', () => {
     try {
       render(<App />);
       await waitFor(() => expect(screen.getByText('Fix the thing')).toBeTruthy());
-      rightClick('Fix the thing');
+      await rightClick('Fix the thing');
       act(() => {
         fireEvent.keyDown(window, { key: 'r' }); // 'New request' globally
       });
@@ -745,7 +799,7 @@ describe('request row context menu', () => {
     ]);
     render(<App />);
     await waitFor(() => expect(screen.getByText('Fix the thing')).toBeTruthy());
-    rightClick('Fix the thing');
+    await rightClick('Fix the thing');
     act(() => {
       fireEvent.keyDown(window, { key: 'd', ctrlKey: true });
     });
@@ -768,7 +822,7 @@ describe('request row context menu', () => {
     installApi([makeTask({ id: 't1', project_id: 'p1', title: 'Fix the thing', lifecycle: 'WORKING' })]);
     render(<App />);
     await waitFor(() => expect(screen.getByText('Fix the thing')).toBeTruthy());
-    rightClick('Fix the thing'); // at (40, 60), over the sidebar
+    await rightClick('Fix the thing'); // at (40, 60), over the sidebar
 
     // The box the build prints into, where it really lives: inside the detail
     // pane, well to the right of the row the menu belongs to.
@@ -787,7 +841,7 @@ describe('request row context menu', () => {
     installApi([makeTask({ id: 't1', project_id: 'p1', title: 'Fix the thing', lifecycle: 'WORKING' })]);
     render(<App />);
     await waitFor(() => expect(screen.getByText('Fix the thing')).toBeTruthy());
-    rightClick('Fix the thing');
+    await rightClick('Fix the thing');
 
     const list = document.querySelector('.task-list')!;
     stubRect(list, { left: 0, top: 40, right: 280, bottom: 800 }); // covers (40, 60)
@@ -801,7 +855,7 @@ describe('request row context menu', () => {
     installApi([makeTask({ id: 't1', project_id: 'p1', title: 'Fix the thing', lifecycle: 'MERGED' })]);
     render(<App />);
     await waitFor(() => expect(screen.getByText('Fix the thing')).toBeTruthy());
-    rightClick('Fix the thing');
+    await rightClick('Fix the thing');
     expect(screen.queryByRole('menuitem', { name: 'Abandon…' })).toBeNull();
     expect(screen.getByRole('menuitem', { name: 'Delete request…' })).toBeTruthy();
   });
@@ -810,7 +864,7 @@ describe('request row context menu', () => {
   // RowRenameInput), committing on Enter or on losing focus and abandoning on
   // Escape.
   const startRenaming = async (title: string): Promise<HTMLInputElement> => {
-    rightClick(title);
+    await rightClick(title);
     act(() => {
       screen.getByRole('menuitem', { name: 'Rename…' }).click();
     });
@@ -841,7 +895,7 @@ describe('request row context menu', () => {
     installApi([makeTask({ id: 't1', project_id: 'p1', title: 'Fix the thing' })]);
     render(<App />);
     await waitFor(() => expect(screen.getByText('Fix the thing')).toBeTruthy());
-    rightClick('Fix the thing');
+    await rightClick('Fix the thing');
     expect(screen.getAllByRole('menuitem').map((i) => i.getAttribute('aria-label'))).toEqual([
       'Open in new window',
       'Mark as unread',
@@ -919,7 +973,7 @@ describe('request row context menu', () => {
     ]);
     render(<App />);
     await waitFor(() => expect(screen.getByText('untitled draft')).toBeTruthy());
-    rightClick('untitled draft');
+    await rightClick('untitled draft');
     act(() => {
       screen.getByRole('menuitem', { name: 'Rename…' }).click();
     });

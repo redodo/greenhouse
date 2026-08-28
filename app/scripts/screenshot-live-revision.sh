@@ -17,6 +17,7 @@
 # Output ending in .gif is the launch sequence in that window (needs ffmpeg);
 # otherwise a PNG of the running state. Always also writes:
 #   <out>-header.png    the header, Live Revision beside Terminal
+#   <out>-menu.png      the row's right-click menu, which offers the same launch
 #   <out>-building.png  the window, with podman's own build log under the phase
 #   <out>-starting.png  the same box, continuing with the container's own output
 #   <out>-live.png      the revision running in the window
@@ -113,7 +114,26 @@ await run(async (page) => {
   // 1. the button, where a request's own header carries it
   await page.shot(`${out}-header.png`);
 
-  // 2. pressing it asks the main process for a window, and frames nothing here
+  // 2. …and the same launch off the row itself, without opening the request:
+  //    the first item of its right-click menu, on a request the project can run.
+  const row = JSON.parse(
+    await page.evalJs(`(() => {
+      const r = document.querySelector('.task-list .ti-title').getBoundingClientRect();
+      return JSON.stringify({ x: r.left + r.width / 2, y: r.top + r.height / 2 });
+    })()`),
+  );
+  await page.rightClickAt(row.x, row.y);
+  await page.waitFor(`!!document.querySelector('.ctx-menu-pop')`, { what: 'the row’s menu' });
+  await page.wait(300); // the popover-in animation
+  const first = await page.evalJs(`document.querySelector('.ctx-menu-pop .mm-item').innerText`);
+  if (first.trim() !== 'Open Live Revision') {
+    throw new Error(`the row menu does not lead with the Live Revision: ${JSON.stringify(first)}`);
+  }
+  await page.shot(`${out}-menu.png`, { clip: { x: 0, y: 0, width: 720, height: 320, scale: 2 } });
+  await page.pressEscape();
+  await page.wait(300);
+
+  // 3. pressing it asks the main process for a window, and frames nothing here
   await page.clickSel('.live-revision-btn');
   await page.wait(400);
   const popouts = JSON.parse(await page.evalJs('JSON.stringify(window.popouts || [])'));
@@ -123,7 +143,7 @@ await run(async (page) => {
   const framedHere = await page.evalJs(`document.querySelector('.preview-modal') ? 'yes' : 'no'`);
   if (framedHere === 'yes') throw new Error('the button framed the revision over the request');
 
-  // 3. the Codebase tab: the same button on a revision picker, disabled until
+  // 4. the Codebase tab: the same button on a revision picker, disabled until
   //    that picker names a revision
   await page.evalJs(
     `[...document.querySelectorAll('.project-tab, .req-tab, button')].find(b => b.textContent.trim() === 'Codebase')?.click(), null`,
@@ -134,7 +154,7 @@ await run(async (page) => {
   await page.wait(600);
   await page.shot(`${out}-codebase.png`);
 
-  // 4. and the timeouts that reclaim what a launch left behind
+  // 5. and the timeouts that reclaim what a launch left behind
   await page.clickSel('.rail-config');
   await page.waitFor(`!!document.querySelector('.config-nav')`, { what: 'the Configuration modal' });
   await page.evalJs(
@@ -147,7 +167,7 @@ await run(async (page) => {
   await page.wait(800);
   await page.shot(`${out}-settings.png`);
 
-  // 5. …and the window that press opens, which is where the launch actually
+  // 6. …and the window that press opens, which is where the launch actually
   //    happens: the build, the container's own start, and the revision itself.
   // The launch starts as the window mounts, so everything below is timed off
   // what is on screen rather than off a delay: the loader's three states each
@@ -189,7 +209,7 @@ EOF
 
 if [ "$MODE" = "gif" ]; then
   harness_gif "$FRAMEDIR" "$OUT" 24 1000
-  echo "wrote $OUT (+ ${OUTBASE}-header/-building/-starting/-live/-codebase/-settings.png)"
+  echo "wrote $OUT (+ ${OUTBASE}-header/-menu/-building/-starting/-live/-codebase/-settings.png)"
 else
   cp "${OUTBASE}-live.png" "$OUT"
   echo "wrote $OUT (+ the other -*.png states)"

@@ -1101,6 +1101,26 @@ export function NewWindowIcon(): React.ReactElement {
   );
 }
 
+// Open Live Revision: a play mark inside the same rounded window frame the two
+// items above and below it draw, because that is exactly what the item does —
+// run this revision, in a window. The triangle is the one PlayIcon draws,
+// scaled to sit inside the frame and filled for the same reason: at this size a
+// hollow triangle inside a hollow box is two outlines and no silhouette.
+//
+// It is deliberately not NewWindowIcon a second time. Both items open a window
+// and the icon column is what tells apart two titles that begin with the same
+// word, so the frame is the half they share and what is *in* the frame is the
+// half that differs: an arrow leaving one for a window of this app, a play mark
+// for a window running the project's own.
+export function LiveRevisionIcon(): React.ReactElement {
+  return (
+    <MenuIcon>
+      <rect x="2.7" y="4.5" width="18.6" height="15" rx="2.3" />
+      <path d="M10.4 9 15.1 12 10.4 15Z" fill="currentColor" strokeWidth="1" />
+    </MenuIcon>
+  );
+}
+
 // Open in terminal: a window with a prompt in it — the picture every terminal
 // emulator uses for itself, and the one the human asked for. The frame is the
 // same rounded rectangle NewWindowIcon draws above, which is what pairs the two

@@ -34,6 +34,7 @@ import {
   FolderIcon,
   GearIcon,
   InboxIcon,
+  LiveRevisionIcon,
   LogoIcon,
   MarkReadIcon,
   MarkUnreadIcon,
@@ -221,15 +222,23 @@ function RequestName({ task }: { task: Task }): React.ReactElement {
   return task.title.trim() ? <strong>{task.title}</strong> : <em>untitled draft</em>;
 }
 
-// What right-clicking a request row offers. Freezing the agent leads, since
-// it's the one thing worth reaching for *while* something is happening: the
-// same pair the request pane's header carries (RequestDetail.tsx), under the
-// same rules. Pause needs a turn to freeze, which is what `run_state ===
-// 'running'` means and what already gives the row its spinner, and neither
-// half is offered on a request that has been integrated or put down, where
-// there is no agent left to freeze. Opening the row comes next, the way a
-// browser's own menu opens a link first — it's the same popout Ctrl/⌘- or
-// middle-click already does. Then the unread flag, the row's whole state, what
+// What right-clicking a request row offers. Running the request leads, on the
+// rows that can be run: a Live Revision builds this request's own commit and
+// serves it in a window (LiveRevision.tsx), which is the one item here that
+// shows the human the work rather than administering it. It is in the menu only
+// when the orchestrator says this revision has a
+// `.greenhouse/live-revision/Containerfile` to build — `live` below, which the
+// menu waits for before it opens (see openRowMenu) — so on most projects the
+// menu starts where it always did.
+//
+// Freezing the agent comes next, since it's the one thing worth having *while*
+// something is happening: the same pair the request pane's header carries
+// (RequestDetail.tsx), under the same rules. Pause needs a turn to freeze, which
+// is what `run_state === 'running'` means and what already gives the row its
+// spinner, and neither half is offered on a request that has been integrated or
+// put down, where there is no agent left to freeze. Opening the row comes next,
+// the way a browser's own menu opens a link first — it's the same popout Ctrl/⌘-
+// or middle-click already does. Then the unread flag, the row's whole state, what
 // bolds the title and lights the project up in the rail. Rename comes after
 // those and before the last two, as the one item that changes the request
 // itself rather than what the app does with it — and the two that give up on
@@ -242,10 +251,18 @@ function rowMenuItems(
   t: Task,
   ask: (kind: 'delete' | 'abandon', taskId: string) => void,
   rename: (taskId: string) => void,
+  live: boolean,
 ): ContextMenuItem[] {
   const hasAgent = !isResolved(t) && !isAbandoned(t);
   const resumable = hasAgent && !!t.paused;
   const items: ContextMenuItem[] = [];
+  if (live)
+    items.push({
+      title: 'Open Live Revision',
+      icon: <LiveRevisionIcon />,
+      accel: 'l',
+      onClick: () => window.api.openLiveRevision({ kind: 'task', taskId: t.id }, t.title || t.id),
+    });
   if (resumable)
     items.push({ title: 'Resume', icon: <PlayIcon />, accel: 'r', onClick: () => window.api.resumeTask(t.id) });
   else if (hasAgent && t.run_state === 'running')
@@ -870,7 +887,9 @@ export default function App({ projectId }: { projectId?: string }): React.ReactE
   // Rename (see RowRenameInput above). At most one at a time.
   const [renamingId, setRenamingId] = useState<string | null>(null);
   // Which request row was right-clicked, and where the menu should open.
-  const [rowMenu, setRowMenu] = useState<{ taskId: string; x: number; y: number } | null>(null);
+  const [rowMenu, setRowMenu] = useState<{ taskId: string; x: number; y: number; live: boolean } | null>(
+    null,
+  );
   // The same, for a project in the nav rail.
   const [projectMenu, setProjectMenu] = useState<{ projectId: string; x: number; y: number } | null>(null);
   // The row menu's destructive pick, waiting to be confirmed: which request,
@@ -1391,7 +1410,19 @@ export default function App({ projectId }: { projectId?: string }): React.ReactE
   const openRowWindow = useCallback((id: string) => window.api.openTaskWindow(id), []);
   const openRowMenu = useCallback((id: string, e: React.MouseEvent) => {
     e.preventDefault(); // and so the main process's native menu stays away
-    setRowMenu({ taskId: id, x: e.clientX, y: e.clientY });
+    const at = { taskId: id, x: e.clientX, y: e.clientY };
+    // Whether this request has a Live Revision to open decides the menu's first
+    // item, and the answer is one `git cat-file` away in the orchestrator
+    // (liveRevisionAvailability), so the menu opens once it is known rather than
+    // growing an item under the pointer a moment later: ContextMenu measures
+    // itself to stay on screen as it mounts and never again, so an item arriving
+    // afterwards would both move every other item down and leave a menu opened
+    // near the bottom edge hanging off it. A server that has died rejects at
+    // once, and the menu opens as it always did.
+    window.api
+      .liveRevisionAvailability({ kind: 'task', taskId: id })
+      .then((s) => setRowMenu({ ...at, live: !!s?.available }))
+      .catch(() => setRowMenu({ ...at, live: false }));
   }, []);
   const closeRowMenu = useCallback(() => setRowMenu(null), []);
   const startRename = useCallback((id: string) => setRenamingId(id), []);
@@ -2235,7 +2266,7 @@ export default function App({ projectId }: { projectId?: string }): React.ReactE
           x={rowMenu.x}
           y={rowMenu.y}
           onClose={closeRowMenu}
-          items={rowMenuItems(tasks[rowMenu.taskId], askRowConfirm, startRename)}
+          items={rowMenuItems(tasks[rowMenu.taskId], askRowConfirm, startRename, rowMenu.live)}
         />
       )}
 
