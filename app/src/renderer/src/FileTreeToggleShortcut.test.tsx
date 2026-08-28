@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import ReviewView from './ReviewView';
+import Backdrop from './backdrop';
 import type { DiffFile } from './env';
 import { makeReviewOf } from './test-fixtures';
 
@@ -122,7 +123,27 @@ describe("'f' toggles the file tree sidebar", () => {
     await user.keyboard('f');
     expect(screen.getByTitle('Close')).toBeTruthy();
 
+    // The open sheet is itself a focus-holding overlay, and hiding the file
+    // sidebar is this very binding: the one overlay 'f' keeps working under.
     await user.keyboard('f');
     expect(screen.queryByTitle('Close')).toBeNull();
+  });
+
+  it('stands down while some other overlay holds the keyboard', async () => {
+    const user = userEvent.setup();
+    await renderFilesTab();
+    expect(screen.getByTitle('Collapse sidebar')).toBeTruthy();
+
+    const overlay = render(
+      <Backdrop className="modal-backdrop" onEscape={() => {}}>
+        <div className="modal">over the diff</div>
+      </Backdrop>,
+    );
+    await user.keyboard('f');
+    expect(screen.getByTitle('Collapse sidebar')).toBeTruthy();
+
+    overlay.unmount();
+    await user.keyboard('f');
+    expect(screen.getByTitle('Show file tree')).toBeTruthy();
   });
 });

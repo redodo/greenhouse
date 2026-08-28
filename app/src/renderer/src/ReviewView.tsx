@@ -41,6 +41,7 @@ import { SplitButton } from './split-button';
 import { playActionSound } from './sounds';
 import Backdrop from './backdrop';
 import ConfirmDialog from './confirm-dialog';
+import { overlayHoldsKeyboard } from './overlay-escape';
 import { useActionError, type ActionError } from './action-error';
 import { useHoverTip } from './hover-tip';
 import { OpenInEditorButton, openInEditor } from './open-in-editor';
@@ -995,12 +996,16 @@ export default function ReviewView({
 
   // Keyboard shortcuts on Files changed with a specific commit selected: n/p
   // step to the next/previous commit, mirroring CommitHeader's Prev/Next
-  // buttons (oldest → newest). Ignored while typing in a comment/note field.
+  // buttons (oldest → newest). Ignored while typing in a comment/note field,
+  // and, like this tab's other shortcuts below, while an overlay holds the
+  // keyboard: stepping the commit would swap the diff (and throw away the
+  // scroll position) behind an open sheet stack, lightbox or confirm.
   useEffect(() => {
     if (tab !== 'files' || view === 'ALL' || !review) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key !== 'n' && e.key !== 'p') return;
       if (e.metaKey || e.ctrlKey || e.altKey) return;
+      if (overlayHoldsKeyboard()) return;
       const target = e.target as HTMLElement | null;
       const tag = target?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA' || target?.isContentEditable) return;
@@ -1037,6 +1042,7 @@ export default function ReviewView({
     if (tab !== 'files') return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key !== 'd' || e.metaKey || e.ctrlKey || e.altKey) return;
+      if (overlayHoldsKeyboard()) return;
       const target = e.target as HTMLElement | null;
       const tag = target?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA' || target?.isContentEditable) return;
@@ -1052,10 +1058,14 @@ export default function ReviewView({
   // docked rail is replaced by the rail-toggle-row + overlay sheet, so 'f'
   // opens/closes that sheet instead. Ignored while typing in a comment/note
   // field, and doesn't fire alongside Ctrl/Cmd-F (handled separately below).
+  // While an overlay holds the keyboard it stands down too, with the one
+  // exception of the rail sheet itself, which is such an overlay and whose
+  // "hide the file sidebar" this very handler is.
   useEffect(() => {
     if (tab !== 'files') return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key !== 'f' || e.metaKey || e.ctrlKey || e.altKey) return;
+      if (overlayHoldsKeyboard() && !(railNarrow && railSheetOpen)) return;
       const target = e.target as HTMLElement | null;
       const tag = target?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA' || target?.isContentEditable) return;
@@ -1064,14 +1074,18 @@ export default function ReviewView({
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [tab, railCollapsed, railNarrow]);
+  }, [tab, railCollapsed, railNarrow, railSheetOpen]);
 
   // Ctrl/Cmd-F opens (or refocuses) the in-diff search bar on the Files tab,
-  // suppressing the browser's native find so it can't pop over ours.
+  // suppressing the browser's native find so it can't pop over ours. Not
+  // while an overlay holds the keyboard: the bar would open behind the scrim
+  // and focus its input there, which the overlay's focusout handler undoes a
+  // microtask later (overlay-escape.ts keeps the focus inside the overlay).
   useEffect(() => {
     if (tab !== 'files') return;
     const onKey = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && !e.altKey && (e.key === 'f' || e.key === 'F')) {
+        if (overlayHoldsKeyboard()) return;
         e.preventDefault();
         setSearchOpen(true);
         requestAnimationFrame(() => {

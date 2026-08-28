@@ -7,6 +7,7 @@ import React from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import ReviewView from './ReviewView';
+import Backdrop from './backdrop';
 import type { DiffFile, ReviewSource } from './env';
 import { makeCommit, makeReviewOf } from './test-fixtures';
 
@@ -121,5 +122,22 @@ describe('scroll position on commit navigation', () => {
 
     expect(setView).not.toHaveBeenCalled();
     expect(scroller.scrollTop).toBe(1400);
+  });
+
+  it('stands down while an overlay holds the keyboard, so nothing steps behind it', async () => {
+    const { scroller, setView } = await renderScrolled();
+    const overlay = render(
+      <Backdrop className="modal-backdrop" onEscape={() => {}}>
+        <div className="modal">over the diff</div>
+      </Backdrop>,
+    );
+
+    fireEvent.keyDown(window, { key: 'p' });
+    expect(setView).not.toHaveBeenCalled();
+    expect(scroller.scrollTop).toBe(1400);
+
+    overlay.unmount();
+    fireEvent.keyDown(window, { key: 'p' });
+    expect(setView).toHaveBeenCalledWith('aaaaaa1');
   });
 });

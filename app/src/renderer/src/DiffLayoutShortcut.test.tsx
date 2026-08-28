@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import ReviewView from './ReviewView';
+import Backdrop from './backdrop';
 import type { DiffFile } from './env';
 import { makeReviewOf } from './test-fixtures';
 
@@ -88,5 +89,23 @@ describe("'d' toggles diff layout", () => {
     await user.type(branchInput, 'd');
     expect(unifiedTab.getAttribute('aria-selected')).toBe('true');
     expect(api.saveSettings).toHaveBeenCalledTimes(2);
+  });
+
+  it('stands down while an overlay holds the keyboard, instead of flipping the diff behind it', async () => {
+    const user = userEvent.setup();
+    await renderFilesTab();
+    const unifiedTab = screen.getByRole('tab', { name: 'Unified diff' });
+
+    const overlay = render(
+      <Backdrop className="modal-backdrop" onEscape={() => {}}>
+        <div className="modal">over the diff</div>
+      </Backdrop>,
+    );
+    await user.keyboard('d');
+    expect(unifiedTab.getAttribute('aria-selected')).toBe('true');
+
+    overlay.unmount();
+    await user.keyboard('d');
+    expect(unifiedTab.getAttribute('aria-selected')).toBe('false');
   });
 });

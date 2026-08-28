@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import ReviewView from './ReviewView';
+import Backdrop from './backdrop';
 import type { DiffFile } from './env';
 import { makeReviewOf } from './test-fixtures';
 
@@ -245,5 +246,22 @@ describe('in-diff search (Ctrl-F)', () => {
 
     await user.keyboard('{Escape}');
     await waitFor(() => expect(screen.queryByPlaceholderText('Search in diff…')).toBeNull());
+  });
+
+  it('does not open behind an overlay that holds the keyboard', async () => {
+    const user = userEvent.setup();
+    await renderFilesTab();
+
+    const overlay = render(
+      <Backdrop className="modal-backdrop" onEscape={() => {}}>
+        <div className="modal">over the diff</div>
+      </Backdrop>,
+    );
+    await user.keyboard('{Control>}f{/Control}');
+    expect(screen.queryByPlaceholderText('Search in diff…')).toBeNull();
+
+    overlay.unmount();
+    await user.keyboard('{Control>}f{/Control}');
+    expect(await screen.findByPlaceholderText('Search in diff…')).toBeTruthy();
   });
 });
