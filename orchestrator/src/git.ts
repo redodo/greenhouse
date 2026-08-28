@@ -94,6 +94,61 @@ export function resolveBaseSha(hostRepoDir: string, base: string) {
   return null;
 }
 
+// Whether a task's clone will be able to fork from `name`, and why not when it
+// won't. resolveBaseSha above answers "does this resolve in the HOST repo",
+// but the clone is not the host repo: it receives copies of the host's local
+// branches (as `host/<name>`), its tags, and a snapshot of its refs/remotes/*
+// — and nothing else. resolveBaseSha's `^{commit}` arm also accepts names that
+// resolve through things a clone never receives: a reflog entry (`HEAD@{1}`),
+// FETCH_HEAD, a stash, or a raw sha whose commit no ref contains. Such a name
+// passes creation-time validation, and the failure then lands minutes later as
+// a container that died during setup — the exact deferral requireRefsExist
+// exists to prevent. (The entrypoint's own `rev-parse --verify` inside the
+// clone cannot catch the raw-sha case either: on a well-formed 40-hex string
+// it validates the spelling without requiring the object, so the death is
+// `git checkout`'s "reference is not a tree".)
+//   'ok'          a branch (local or remote-tracking), or a commit that some
+//                 branch, tag or remote-tracking ref contains
+//   'missing'     resolves to nothing on the host at all
+//   'unreachable' resolves to a commit on the host, but no ref a clone
+//                 receives contains it
+export function cloneForkVerdict(hostRepoDir: string, name: string): 'ok' | 'missing' | 'unreachable' {
+  // The same first two namespaces resolveBaseSha tries. A branch name is
+  // forkable by construction: local branches are cloned as host/<name>, and
+  // refs/remotes/* is snapshot wholesale (entrypoint.sh).
+  for (const ref of [`refs/heads/${name}`, `refs/remotes/${name}`]) {
+    const r = git(hostRepoDir, ['rev-parse', '--verify', '--quiet', ref]);
+    if (r.code === 0 && r.out) return 'ok';
+  }
+  const commit = git(hostRepoDir, ['rev-parse', '--verify', '--quiet', `${name}^{commit}`]);
+  if (commit.code !== 0 || !commit.out) return 'missing';
+  const containing = git(hostRepoDir, [
+    'for-each-ref', '--count=1', `--contains=${commit.out}`,
+    'refs/heads', 'refs/remotes', 'refs/tags',
+  ]);
+  return containing.code === 0 && containing.out ? 'ok' : 'unreachable';
+}
+
+// The git config that marks the host repo as a partial clone (`git clone
+// --filter=…`): some of its objects are deliberately not on disk, and git
+// fetches them on demand from the "promisor" remote this config records. A
+// task cannot clone from such a repo: the clone runs inside the container,
+// offline, over a read-only mount of this .git — upload-pack hits a missing
+// object, cannot fetch it (no network route or credentials, and nowhere
+// writable to put it), and dies with git's "possible repository corruption"
+// error. Returns the config key that says so (`remote.origin.promisor`), or
+// null for a full repository.
+export function partialCloneMarker(hostRepoDir: string): string | null {
+  const promisor = git(hostRepoDir, ['config', '--get-regexp', String.raw`^remote\..*\.promisor$`]);
+  const line = (promisor.code === 0 ? promisor.out : '')
+    .split('\n')
+    .map((s) => s.trim())
+    .find((s) => /\btrue$/i.test(s)); // "remote.origin.promisor true"
+  if (line) return line.split(/\s+/)[0];
+  const ext = git(hostRepoDir, ['config', '--get', 'extensions.partialclone']);
+  return ext.code === 0 && ext.out ? 'extensions.partialclone' : null;
+}
+
 // Resolve the base branch to a concrete commit SHA read from the HOST repo —
 // the real branch, the single source of truth — rather than from any ref
 // living inside the clone. `resolveRef` above only ever consults the clone's

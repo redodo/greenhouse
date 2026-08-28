@@ -81,6 +81,8 @@ import {
   resolveHostRepoDir,
   resolveRef,
   resolveBaseSha,
+  cloneForkVerdict,
+  partialCloneMarker,
   currentBranch,
   resolveBaseTip,
   listBranches as gitListBranches,
@@ -1253,8 +1255,9 @@ export class Orchestrator extends EventEmitter {
       fields.name = n;
     }
     if (contextDirs !== undefined) {
+      // Trim before resolving — see createTask.
       const ctx = Array.isArray(contextDirs)
-        ? contextDirs.map((d: string) => path.resolve(d)).filter(Boolean)
+        ? contextDirs.map((d: string) => String(d ?? '').trim()).filter(Boolean).map((d) => path.resolve(d))
         : [];
       fields.context_dirs = JSON.stringify(ctx);
     }
@@ -1532,28 +1535,75 @@ export class Orchestrator extends EventEmitter {
     return true;
   }
 
-  // A request's base branch, and its optional tip, must name something that
-  // exists in the host repo. Nothing checked them before this: the first thing
-  // to look them up was entrypoint.sh's `checkout -b task/<id> <fork point>`,
-  // which runs after the image build and the container start, so a typo (or a
-  // branch deleted since the form remembered it) was reported minutes later as a
-  // container that died during setup. resolveBaseSha looks in the same three
-  // namespaces the entrypoint's fork-point resolution reaches — a local branch,
-  // a remote-tracking one such as `origin/preview`, a raw commit — so a name
-  // that passes here is one the clone can fork from. Throws with the name that
-  // failed; both compose forms render the message.
+  // A request's base branch, and its optional tip, must name something the
+  // task's clone will be able to fork from. Nothing checked them before this:
+  // the first thing to look them up was entrypoint.sh's `checkout -b task/<id>
+  // <fork point>`, which runs after the image build and the container start, so
+  // a typo (or a branch deleted since the form remembered it) was reported
+  // minutes later as a container that died during setup. Existing in the host
+  // repo is not enough on its own — a commit only a reflog, a stash or
+  // FETCH_HEAD keeps alive resolves there but is absent from the clone, and
+  // that spelling of the same deferred death is what cloneForkVerdict's
+  // 'unreachable' answer catches. Throws with the name that failed; both
+  // compose forms render the message.
   requireRefsExist(hostRepoDir: string, baseBranch: string, tip: string | null) {
     const base = String(baseBranch ?? '').trim();
     if (!base) throw new Error('base branch required');
-    if (!resolveBaseSha(hostRepoDir, base))
-      throw new Error(`no such base branch in the repository: ${base}`);
-    if (tip && !resolveBaseSha(hostRepoDir, tip))
-      throw new Error(`no such tip in the repository: ${tip}`);
+    this.requireForkable(hostRepoDir, base, 'base branch');
+    if (tip) this.requireForkable(hostRepoDir, tip, 'tip');
+  }
+
+  requireForkable(hostRepoDir: string, name: string, what: 'base branch' | 'tip') {
+    const verdict = cloneForkVerdict(hostRepoDir, name);
+    if (verdict === 'missing') throw new Error(`no such ${what} in the repository: ${name}`);
+    if (verdict === 'unreachable')
+      throw new Error(
+        `${what} ${name} is not on any branch, tag or remote-tracking ref, so a task's clone of the repository would not contain it`,
+      );
+  }
+
+  // Refuse a request against a repository a task container cannot `git clone`
+  // (see partialCloneMarker in git.ts). Without this the failure lands minutes
+  // later inside the container as an opaque pack-objects/"repository
+  // corruption" death, and every retry replays it — the repository itself has
+  // to change, so the answer belongs in the form, with the remedy.
+  requireCloneableRepo(hostRepoDir: string) {
+    const marker = partialCloneMarker(hostRepoDir);
+    if (marker)
+      throw new Error(
+        `the project repository is a partial clone (${marker}): a task clones the repository offline inside its container, which fails on objects a filter left out. Complete it first (git fetch --refetch, then remove that config), or point the project at a full clone`,
+      );
+  }
+
+  // Each context directory becomes a `podman run -v <dir>:/context/<name>:ro`
+  // mount when the task's container is created. podman refuses the whole
+  // container for a source that doesn't exist (statfs ENOENT) and cannot parse
+  // a source with a colon in it (`-v` splits on colons) — and by then the
+  // request exists, its context_dirs are no longer editable, and every retried
+  // turn replays the same mount. Refuse the request instead, naming the path,
+  // while the human is still in the form.
+  requireContextDirs(dirs: string[]) {
+    for (const dir of dirs) {
+      if (dir.includes(':'))
+        throw new Error(`context directory path contains ':', which podman cannot mount: ${dir}`);
+      let stat;
+      try {
+        stat = fs.statSync(dir);
+      } catch {
+        throw new Error(`no such context directory: ${dir}`);
+      }
+      if (!stat.isDirectory()) throw new Error(`context path is not a directory: ${dir}`);
+    }
   }
 
   createTask({ title, requestText, baseBranch, tip, projectId, contextDirs, model, effort, accountId }: NewTask) {
     const project = this.getProject(projectId);
     if (!project) throw new Error('no such project');
+    // Same check startDraft runs when a draft is sent: a request with nothing
+    // in it enqueues a turn whose prompt asks for nothing. The app form guards
+    // this itself; this covers every other caller of the command.
+    const requestBody = String(requestText ?? '');
+    if (!requestBody.trim()) throw new Error('request text required');
     // Re-validate the project's repo still resolves — it was only checked once,
     // at project-creation time, and may have since moved/been deleted/unmounted
     // (mirrors the old new-request form's re-check right before every task).
@@ -1567,8 +1617,11 @@ export class Orchestrator extends EventEmitter {
     const id = uuid.slice(0, 8); // short id for display/paths
     const ws = path.join(this.config.tasksRoot, id);
     const t = now();
+    // Trim before resolving: path.resolve('') (and ' /x' and friends) resolves
+    // relative to this process's cwd, which would quietly mount an unrelated
+    // host directory into the container.
     const ctx = Array.isArray(contextDirs)
-      ? contextDirs.map((d: string) => path.resolve(d)).filter(Boolean)
+      ? contextDirs.map((d: string) => String(d ?? '').trim()).filter(Boolean).map((d) => path.resolve(d))
       : [];
     // If the caller didn't specify model/effort, fall back to the
     // Configuration-modal defaults (settings.ts, never empty) so the task
@@ -1580,10 +1633,17 @@ export class Orchestrator extends EventEmitter {
     // account that no longer exists, drop it to null so it falls back to the
     // default account at container-launch time (tokenForTask).
     const acctId = accountId && this.accounts.some((a) => a.id === accountId) ? accountId : null;
-    // Optional fork point (github-integration-spike.md §4). Empty/absent → null,
-    // so entrypoint.sh forks the task branch off base_branch as before.
+    // The base and the optional fork point (github-integration-spike.md §4) are
+    // stored trimmed: what entrypoint.sh receives is the stored value, and
+    // `git rev-parse "main "` resolves nothing — validating the trimmed name
+    // but storing the typed one made a trailing space fatal, one container
+    // later. Empty/absent tip → null, so entrypoint.sh forks the task branch
+    // off base_branch as before.
+    const base = String(baseBranch ?? '').trim();
     const tipRef = tip && String(tip).trim() ? String(tip).trim() : null;
-    this.requireRefsExist(hostRepoDir, baseBranch, tipRef);
+    this.requireCloneableRepo(hostRepoDir);
+    this.requireRefsExist(hostRepoDir, base, tipRef);
+    this.requireContextDirs(ctx);
     this.db
       .prepare(
         `INSERT INTO task (id,title,request_text,base_branch,tip,host_gitdir,project_id,session_id,
@@ -1591,13 +1651,13 @@ export class Orchestrator extends EventEmitter {
          VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?, 'QUEUED','idle', ?, ?)`,
       )
       .run(
-        id, title, requestText, baseBranch, tipRef, project.host_gitdir, projectId, uuid, ws,
+        id, title, requestBody, base, tipRef, project.host_gitdir, projectId, uuid, ws,
         JSON.stringify(ctx), effectiveModel, effectiveEffort, acctId, t, t,
       );
     // Remembered so the new-request form can default to it next time (per project).
     this.db
       .prepare(`UPDATE project SET last_used_branch=?, updated_at=? WHERE id=?`)
-      .run(baseBranch, t, projectId);
+      .run(base, t, projectId);
     const task = this.requireTask(id);
     // the request is nothing special: it's the first message of the conversation
     this.addMessage(id, { author: 'human', kind: 'request', body: requestText, ts: t });
@@ -1667,12 +1727,17 @@ export class Orchestrator extends EventEmitter {
     const fields: any = {};
     if ('title' in patch) fields.title = String(patch.title ?? '');
     if ('requestText' in patch) fields.request_text = String(patch.requestText ?? '');
-    if (patch.baseBranch) fields.base_branch = String(patch.baseBranch);
+    // Stored trimmed, like createTask stores its base: the stored spelling is
+    // what the container's checkout resolves, and a trailing space resolves
+    // nothing there.
+    if (patch.baseBranch && String(patch.baseBranch).trim())
+      fields.base_branch = String(patch.baseBranch).trim();
     // Optional fork point; empty string clears it (fork off base_branch instead).
     if ('tip' in patch) fields.tip = patch.tip && String(patch.tip).trim() ? String(patch.tip).trim() : null;
     if ('contextDirs' in patch) {
+      // Trim before resolving — see createTask.
       const ctx = Array.isArray(patch.contextDirs)
-        ? patch.contextDirs.map((d: string) => path.resolve(d)).filter(Boolean)
+        ? patch.contextDirs.map((d: string) => String(d ?? '').trim()).filter(Boolean).map((d) => path.resolve(d))
         : [];
       fields.context_dirs = JSON.stringify(ctx);
     }
@@ -1740,12 +1805,15 @@ export class Orchestrator extends EventEmitter {
     const task = this.requireTask(taskId);
     const requestText = task.request_text;
     if (!requestText.trim()) throw new Error('request text required');
-    // Same check createTask does, at the moment a draft becomes a real request:
-    // the base/tip may have been typed days ago, or defaulted from a branch the
-    // repo no longer has.
-    this.requireRefsExist(
-      resolveHostRepoDir(task.host_gitdir), task.base_branch, task.tip,
-    );
+    // Same checks createTask does, at the moment a draft becomes a real
+    // request: the base/tip may have been typed days ago, or defaulted from a
+    // branch the repo no longer has; a context dir may have been deleted (or
+    // inherited from the project's defaults) since; the repository itself may
+    // have become a partial clone.
+    const hostRepoDir = resolveHostRepoDir(task.host_gitdir);
+    this.requireCloneableRepo(hostRepoDir);
+    this.requireRefsExist(hostRepoDir, task.base_branch, task.tip);
+    this.requireContextDirs(this.contextMounts(task).map((m: { host: string }) => m.host));
     const settings = readSettings(this.config.settingsFile);
     const effectiveModel = task.model || settings.model;
     const effectiveEffort = task.effort || settings.effort;
@@ -1782,18 +1850,24 @@ export class Orchestrator extends EventEmitter {
     }
   }
 
-  // Does a name the compose form holds resolve in the project's repo? The same
-  // question requireRefsExist asks when the request is filed, as a yes/no for
-  // the form's own check when a branch field loses focus, so a typo is reported
-  // at the field instead of on the way to a container. Never throws: a
-  // repository path that doesn't resolve (or an empty name) is not what this
-  // answers about, and reports valid.
-  checkRef(hostGitDir: string, ref: string) {
+  // Could a task fork from the name the compose form holds? The same question
+  // requireRefsExist asks when the request is filed, as a yes/no for the form's
+  // own check when a branch field loses focus, so a typo is reported at the
+  // field instead of on the way to a container. `error` distinguishes the case
+  // the field can't word itself: a commit that exists but that no branch, tag
+  // or remote-tracking ref contains (the field's own message would call it "no
+  // such branch", which is exactly what the human would then disbelieve).
+  // Never throws: a repository path that doesn't resolve (or an empty name) is
+  // not what this answers about, and reports valid.
+  checkRef(hostGitDir: string, ref: string): { valid: boolean; error?: string } {
     const name = String(ref || '').trim();
     if (!name) return { valid: true };
     try {
       const dir = resolveHostRepoDir(path.resolve(hostGitDir || ''));
-      return { valid: !!resolveBaseSha(dir, name) };
+      const verdict = cloneForkVerdict(dir, name);
+      if (verdict === 'unreachable')
+        return { valid: false, error: 'not on any branch or tag, so a task cannot fork from it' };
+      return { valid: verdict === 'ok' };
     } catch {
       return { valid: true };
     }
@@ -5890,7 +5964,7 @@ export class Orchestrator extends EventEmitter {
         cloned = true;
         break;
       }
-      // if the container exited (e.g. clone failed), surface its logs instead
+      // if the container exited (e.g. clone failed), report its logs instead
       // of an opaque timeout. Merge stdout and stderr: the entrypoint's own
       // progress ("[entrypoint] resume: …", "ready on branch: …") goes to
       // stdout, so preferring stderr alone would show only git's clone/checkout

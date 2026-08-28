@@ -84,6 +84,59 @@ test('a remote-tracking branch and a commit sha both count as existing', () => {
   assert.equal(orch.requireTask(pinned).base_branch, sha);
 });
 
+test('a tag counts as existing too (the clone fetches tags)', () => {
+  const { orch, projectId, repo } = makeOrch();
+  git(repo, 'tag', '-a', 'v1', '-m', 'v1');
+  const id = orch.createTask({ projectId, title: 't', requestText: 'go', baseBranch: 'v1' });
+  assert.equal(orch.requireTask(id).base_branch, 'v1');
+});
+
+// Existing on the host is not enough: the clone receives the host's branches,
+// tags and remote-tracking refs, and nothing else. A commit that only the
+// reflog keeps alive (here: a branch that was deleted) resolves host-side via
+// resolveBaseSha's `^{commit}` arm, but the clone will not contain it — and
+// the clone-side `rev-parse --verify` in entrypoint.sh passes any well-formed
+// 40-hex sha without requiring the object, so nothing between here and `git
+// checkout` would catch it. Refuse it in the form instead, saying why.
+test('a commit no branch, tag or remote-tracking ref contains is refused', () => {
+  const { orch, projectId, repo } = makeOrch();
+  git(repo, 'checkout', '-q', '-b', 'doomed');
+  git(repo, 'commit', '-q', '--allow-empty', '-m', 'orphaned');
+  const orphan = git(repo, 'rev-parse', 'HEAD');
+  git(repo, 'checkout', '-q', 'main');
+  git(repo, 'branch', '-q', '-D', 'doomed');
+  assert.throws(
+    () => orch.createTask({ projectId, title: 't', requestText: 'go', baseBranch: orphan }),
+    /not on any branch, tag or remote-tracking ref/,
+  );
+  assert.throws(
+    () => orch.createTask({
+      projectId, title: 't', requestText: 'go', baseBranch: 'main', tip: orphan,
+    }),
+    /not on any branch, tag or remote-tracking ref/,
+  );
+  // The field-level check reports the same verdict, with its reason — the
+  // generic "no such branch" would be wrong for a name that does resolve.
+  const answer = orch.checkRef(path.join(repo, '.git'), orphan);
+  assert.equal(answer.valid, false);
+  assert.match(String(answer.error), /not on any branch or tag/);
+});
+
+// What the container is handed is the stored spelling, and `git rev-parse
+// "main "` resolves nothing there — validating the trimmed name but storing
+// the typed one made a trailing space fatal one container later.
+test('a base branch is stored trimmed, in both compose paths', () => {
+  const { orch, projectId } = makeOrch();
+  const id = orch.createTask({
+    projectId, title: 't', requestText: 'go', baseBranch: ' main ', tip: ' feature ',
+  });
+  assert.equal(orch.requireTask(id).base_branch, 'main');
+  assert.equal(orch.requireTask(id).tip, 'feature');
+  const draft = orch.createDraft({ projectId });
+  orch.updateDraft(draft, { requestText: 'go', baseBranch: ' main ' });
+  assert.equal(orch.requireTask(draft).base_branch, 'main');
+});
+
 test('sending a draft whose base branch has since been deleted leaves it a draft', () => {
   const { orch, projectId, repo } = makeOrch();
   const id = orch.createDraft({ projectId });
