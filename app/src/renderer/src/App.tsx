@@ -22,6 +22,7 @@ import { mergeTaskUpdate } from './task-merge';
 import { isDraft, isEmptyDraft } from './drafts';
 import { DEFAULT_METRIC, type MetricId } from './codebase-metrics';
 import { isTypingTarget } from './typing-target';
+import { overlayHoldsKeyboard } from './overlay-escape';
 import { useScrollFade, useScrollShadow } from './scroll-shadow';
 import { useProjectDrag } from './project-drag';
 import { useHoverTip } from './hover-tip';
@@ -1610,7 +1611,11 @@ export default function App({ projectId }: { projectId?: string }): React.ReactE
   // Ctrl/⌘+↑/↓ (not Shift — that's the project switcher below), or vim-style
   // j/k (the latter ignored while typing in a field). Scoped to the Requests
   // tab so the Codebase tab's own j/k (file tree / search-result navigation)
-  // is the only handler that fires there.
+  // is the only handler that fires there. This and the three handlers below
+  // stand down while an overlay holds the keyboard (overlayHoldsKeyboard):
+  // switching the selection or the project would swap out the pane behind the
+  // scrim, unmounting an open sheet stack, a lightbox, or a confirm along
+  // with it.
   useEffect(() => {
     if (projectPage !== 'requests') return;
     const onKey = (e: KeyboardEvent) => {
@@ -1621,7 +1626,7 @@ export default function App({ projectId }: { projectId?: string }): React.ReactE
       else if (!mod && !e.altKey && (e.key === 'j' || e.key === 'k')) {
         dir = e.key === 'j' ? 1 : -1;
       } else return;
-      if (isTypingTarget(e)) return;
+      if (isTypingTarget(e) || overlayHoldsKeyboard()) return;
       const ids = displayOrder.map((t) => t.id);
       if (ids.length === 0) return;
       e.preventDefault();
@@ -1646,7 +1651,7 @@ export default function App({ projectId }: { projectId?: string }): React.ReactE
       const isVim = !e.shiftKey && (e.key === 'j' || e.key === 'k');
       const isArrow = e.shiftKey && (e.key === 'ArrowDown' || e.key === 'ArrowUp');
       if (!(e.ctrlKey || e.metaKey) || e.altKey || !(isVim || isArrow)) return;
-      if (isArrow && isTypingTarget(e)) return;
+      if ((isArrow && isTypingTarget(e)) || overlayHoldsKeyboard()) return;
       const ids = projectList.map((p) => p.id);
       if (ids.length === 0) return;
       e.preventDefault();
@@ -1673,7 +1678,7 @@ export default function App({ projectId }: { projectId?: string }): React.ReactE
       const isLetter = e.shiftKey && (k === 'k' || k === 'j');
       const isPage = !e.shiftKey && (e.key === 'PageUp' || e.key === 'PageDown');
       if (!(e.ctrlKey || e.metaKey) || e.altKey || !(isLetter || isPage)) return;
-      if (isTypingTarget(e)) return;
+      if (isTypingTarget(e) || overlayHoldsKeyboard()) return;
       if (!selectedProject) return;
       e.preventDefault();
       const dir = k === 'j' || e.key === 'PageDown' ? 1 : -1;
@@ -1702,7 +1707,7 @@ export default function App({ projectId }: { projectId?: string }): React.ReactE
       if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
       if (e.key !== 'h' && e.key !== 'l' && !isArrow) return;
       if (isArrow && !e.shiftKey) return;
-      if (isArrow && isTypingTarget(e)) return;
+      if ((isArrow && isTypingTarget(e)) || overlayHoldsKeyboard()) return;
       e.preventDefault();
       const i = visiblePages.findIndex((p) => p.key === projectPage);
       if (i < 0) return;
@@ -1887,7 +1892,10 @@ export default function App({ projectId }: { projectId?: string }): React.ReactE
   }, [selectedProject, projectId]);
 
   // Keyboard: 'r' opens a new request, 'c' opens the Config panel (both
-  // ignored while typing), Ctrl/⌘-W closes.
+  // ignored while typing, and while an overlay holds the keyboard, since a
+  // modal's scrim covers the page these act on). Ctrl/⌘-W closes, overlay or
+  // not: closing the window is about the window, not the page behind the
+  // scrim.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.key === 'w') {
@@ -1896,7 +1904,7 @@ export default function App({ projectId }: { projectId?: string }): React.ReactE
         return;
       }
       if ((e.key !== 'r' && e.key !== 'c') || e.ctrlKey || e.metaKey || e.altKey) return;
-      if (isTypingTarget(e)) return;
+      if (isTypingTarget(e) || overlayHoldsKeyboard()) return;
       e.preventDefault();
       if (e.key === 'r') requestNewTask();
       else setShowConfig(true);

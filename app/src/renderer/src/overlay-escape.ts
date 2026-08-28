@@ -33,6 +33,20 @@ import { useEffect, useRef, type KeyboardEvent as ReactKeyboardEvent, type Mutab
 // the focus away from that sheet.
 const stack: HTMLElement[] = [];
 
+// Whether a focus-holding overlay is up right now (and not yet playing its
+// exit). The page-level shortcut handlers, which listen at the window for
+// bare letters like j/k because focus can be anywhere in the page, call this
+// to stand down while one is: the overlay's root only stops the keys it
+// answers itself (Escape, a lightbox's arrows), so everything else still
+// bubbles out to the window, where a handler acting on it would change the
+// page behind the scrim. The overlays that deliberately hold no focus need no
+// entry here: a held Shortkeys/usage peek is keyboard-transparent on purpose,
+// and the drawing editor and activity sheet stop every key themselves in the
+// capture phase.
+export function overlayHoldsKeyboard(): boolean {
+  return stack.length > 0;
+}
+
 export type OverlayRootProps = {
   // Mutable on purpose: Backdrop merges it with the ref its own caller passed.
   ref: MutableRefObject<HTMLDivElement | null>;

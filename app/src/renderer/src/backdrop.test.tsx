@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
 import Backdrop from './backdrop';
+import { overlayHoldsKeyboard } from './overlay-escape';
 
 // The contract every overlay inherits from Backdrop (design/overlay-focus.md):
 // the one that's up holds the focus, answers Escape at its own root, and hands
@@ -134,5 +135,47 @@ describe('Backdrop', () => {
     expect(onDown).toHaveBeenCalledTimes(1);
     fireEvent.click(scrim(1));
     expect(onDown).toHaveBeenCalledTimes(1); // the release isn't a second dismiss
+  });
+});
+
+// What the page-level shortcut handlers ask before acting on a bare letter:
+// the overlay root only stops the keys it answers itself, so 'r'/'j'/'d' and
+// the rest still bubble out to the window, and the handlers there have to
+// know the press was aimed at an overlay.
+describe('overlayHoldsKeyboard', () => {
+  it('is true exactly while a focus-holding overlay is up', () => {
+    expect(overlayHoldsKeyboard()).toBe(false);
+    const { unmount } = render(
+      <Backdrop className="modal-backdrop" onEscape={() => {}}>
+        <div className="modal">hi</div>
+      </Backdrop>,
+    );
+    expect(overlayHoldsKeyboard()).toBe(true);
+    unmount();
+    expect(overlayHoldsKeyboard()).toBe(false);
+  });
+
+  it('never counts a peek, which holds no focus to begin with', () => {
+    render(
+      <Backdrop className="modal-backdrop">
+        <div className="modal">peek</div>
+      </Backdrop>,
+    );
+    expect(overlayHoldsKeyboard()).toBe(false);
+  });
+
+  it('lets go while the overlay plays its exit, like the focus itself', () => {
+    const { rerender } = render(
+      <Backdrop className="modal-backdrop" onEscape={() => {}}>
+        <div className="modal">hi</div>
+      </Backdrop>,
+    );
+    expect(overlayHoldsKeyboard()).toBe(true);
+    rerender(
+      <Backdrop className="modal-backdrop" closing onEscape={() => {}}>
+        <div className="modal">hi</div>
+      </Backdrop>,
+    );
+    expect(overlayHoldsKeyboard()).toBe(false);
   });
 });
