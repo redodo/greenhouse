@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { AccountUsage, UsageBucket } from './env';
 import { isTypingTarget } from './typing-target';
+import { overlayHoldsKeyboard } from './overlay-escape';
 import { useHoverBridge } from './hover-bridge';
 import { agoText } from './time-ago';
 
@@ -202,6 +203,9 @@ export default function UsageBars({ onOpenLogin }: { onOpenLogin?: () => void })
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key !== 'u' && e.key !== 'U') return;
       if (e.ctrlKey || e.metaKey || e.altKey || isTypingTarget(e)) return;
+      // Not while an overlay holds the keyboard: the popover sits below the
+      // modal scrims (z-index 50 vs 60), so it would open into the dim.
+      if (overlayHoldsKeyboard()) return;
       if (e.repeat) return;
       if (placePopover()) setHeld(true);
     };

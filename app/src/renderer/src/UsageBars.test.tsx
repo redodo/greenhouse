@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { agoText } from './time-ago';
+import Backdrop from './backdrop';
 import UsageBars from './UsageBars';
 import type { AccountUsage } from './env';
 
@@ -108,6 +109,21 @@ describe('UsageBars hold-u shortcut', () => {
     await user.keyboard('{u>}');
 
     expect(screen.queryByText('Your usage limits')).not.toBeInTheDocument();
+  });
+
+  it('ignores u while an overlay holds the keyboard: the popover would open under the scrim', async () => {
+    const user = userEvent.setup();
+    render(<UsageBars />);
+    await screen.findByText('Usage');
+    render(
+      <Backdrop className="modal-backdrop" onEscape={() => {}}>
+        <div className="modal">a modal</div>
+      </Backdrop>,
+    );
+
+    await user.keyboard('{u>}');
+    expect(screen.queryByText('Your usage limits')).not.toBeInTheDocument();
+    await user.keyboard('{/u}');
   });
 
   it('releases the popover when the window loses focus mid-hold', async () => {
