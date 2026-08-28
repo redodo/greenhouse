@@ -1,5 +1,6 @@
-import React, { type ReactNode } from 'react';
+import React, { useRef, type ReactNode } from 'react';
 import Backdrop from './backdrop';
+import { useBackdropScrollBlock } from './scroll-block';
 
 // "Are you sure?", as the app's own surface rather than the OS's.
 //
@@ -58,9 +59,17 @@ export default function ConfirmDialog({
   const cancel = (): void => {
     if (!busy) onCancel();
   };
+  // Most confirms are asked from inside the `.detail` scroller (delete a
+  // request, discard a draft) and render there rather than portaled, so
+  // without this a wheel over the scrim or the card, or a scroll key with
+  // the focus sitting on the Cancel button below, scrolled the pane behind
+  // the question. Nothing in a confirm scrolls, so there is no allow selector.
+  const backdropRef = useRef<HTMLDivElement | null>(null);
+  useBackdropScrollBlock(backdropRef);
   return (
     <Backdrop
       className="confirm-backdrop"
+      ref={backdropRef}
       closing={closing}
       portal={portal}
       onEscape={cancel}
