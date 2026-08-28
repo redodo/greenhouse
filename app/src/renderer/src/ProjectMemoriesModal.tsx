@@ -1,7 +1,8 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import type { Project, ProjectMemory } from './env';
 import { useClosing } from './exit-anim';
 import Backdrop from './backdrop';
+import { useBackdropScrollBlock } from './scroll-block';
 
 function formatDate(ms: number): string {
   return new Date(ms).toLocaleString();
@@ -20,6 +21,12 @@ export default function ProjectMemoriesModal({
   onClose: () => void;
 }): React.ReactElement {
   const [closing, requestClose] = useClosing(onClose);
+  // Stacked on ProjectSettingsModal, whose own card scrolls (.modal is
+  // overflow-y: auto): without this a wheel over this backdrop, or a scroll
+  // key while it holds the focus, scrolled the settings card behind it. Only
+  // this modal's own card (the '.modal' inside the backdrop) keeps scrolling.
+  const backdropRef = useRef<HTMLDivElement | null>(null);
+  useBackdropScrollBlock(backdropRef, '.modal');
   const [memories, setMemories] = useState<ProjectMemory[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [editingFile, setEditingFile] = useState<string | null>(null);
@@ -77,6 +84,7 @@ export default function ProjectMemoriesModal({
   return (
     <Backdrop
       className="modal-backdrop"
+      ref={backdropRef}
       closing={closing}
       onEscape={requestClose}
       onDismiss={(e) => {

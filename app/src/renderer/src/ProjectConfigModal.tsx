@@ -1,7 +1,8 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import type { Project, ProjectConfigFile } from './env';
 import { useClosing } from './exit-anim';
 import Backdrop from './backdrop';
+import { useBackdropScrollBlock } from './scroll-block';
 
 // Opened from ProjectSettingsModal's "Local configuration…" button. Lets the human
 // keep this project's `.greenhouse/` files *without committing them to the repo*
@@ -52,6 +53,10 @@ export default function ProjectConfigModal({
   onClose: () => void;
 }): React.ReactElement {
   const [closing, requestClose] = useClosing(onClose);
+  // Stacked on ProjectSettingsModal, whose own card scrolls: same block as
+  // ProjectMemoriesModal, and for the same reason.
+  const backdropRef = useRef<HTMLDivElement | null>(null);
+  useBackdropScrollBlock(backdropRef, '.modal');
   const [files, setFiles] = useState<ProjectConfigFile[] | null>(null);
   const [dir, setDir] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -85,6 +90,7 @@ export default function ProjectConfigModal({
   return (
     <Backdrop
       className="modal-backdrop"
+      ref={backdropRef}
       closing={closing}
       onEscape={requestClose}
       onDismiss={(e) => {

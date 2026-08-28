@@ -63,6 +63,23 @@ it('opens the folder an override lives in, and re-reads the list on the way back
   await waitFor(() => expect(api.listProjectConfig.mock.calls.length).toBeGreaterThan(1));
 });
 
+it('blocks scrolling from reaching the settings card it is stacked on', async () => {
+  // This modal is mounted inside ProjectSettingsModal's own scrollable card,
+  // so an unblocked wheel over its backdrop scrolled that card behind it.
+  const { container } = render(<ProjectConfigModal project={makeProject()} onClose={() => {}} />);
+  await screen.findByText('Containerfile');
+  const backdrop = container.querySelector('.modal-backdrop')!;
+
+  const overScrim = new WheelEvent('wheel', { bubbles: true, cancelable: true });
+  backdrop.dispatchEvent(overScrim);
+  expect(overScrim.defaultPrevented).toBe(true);
+
+  // Its own card keeps scrolling.
+  const overCard = new WheelEvent('wheel', { bubbles: true, cancelable: true });
+  container.querySelector('.modal')!.dispatchEvent(overCard);
+  expect(overCard.defaultPrevented).toBe(false);
+});
+
 it('reports a folder that would not open instead of looking like it did', async () => {
   installApi({ openConfigFolder: vi.fn().mockResolvedValue(false) });
   render(<ProjectConfigModal project={makeProject()} onClose={() => {}} />);

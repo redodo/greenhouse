@@ -5846,6 +5846,10 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   max-width: 90vw;
   max-height: 90vh;
   overflow-y: auto;
+  /* keep wheeling past a card's ends from chaining upward; only observable
+     for a modal stacked on another modal (memories/local config over project
+     settings), where the chain's next scroller is the card behind the scrim */
+  overscroll-behavior: contain;
   animation: preview-modal-in 200ms var(--m3-emphasized-decelerate);
 }
 /* …and the mirror image on close, so the card shrinks back out instead of
