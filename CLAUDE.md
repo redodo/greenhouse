@@ -475,12 +475,15 @@ Renderer (React, app/src/renderer)  ──ipcRenderer.invoke──►  Main (Ele
   copies in, built with **the revision's whole tree as the build context** — the
   deliberate opposite of the manifests-only context the derived project image gets
   — and run unprivileged on one published loopback port handed to it as
-  `$LIVE_REVISION_PORT`. It is offered wherever a revision is shown (a request, the
-  Codebase tab's picked revision, a GitHub PR — `LIVE_REVISION_SOURCE_KINDS`), it
-  is read from *that* revision rather than from the base tip, and its container and
-  image are reclaimed on the timers in Configuration → Containers. This repo has
-  its own, at [`.greenhouse/live-revision/`](./.greenhouse/live-revision/), so
-  Greenhouse can be launched from inside Greenhouse.
+  `$LIVE_REVISION_PORT`. It is offered wherever a revision is shown (a request,
+  the Codebase tab's picked revision, a GitHub PR — `LIVE_REVISION_SOURCE_KINDS`),
+  it is read from *that* revision rather than from the base tip, and its container
+  and image are reclaimed on the timers in Configuration → Containers. It opens in a **window
+  of its own** (`LiveRevisionWindow.tsx`, `main.tsx`'s `#live=` route), which is
+  what runs the launch, narrates the build and starts those timers when it is
+  closed. This repo has its own, at
+  [`.greenhouse/live-revision/`](./.greenhouse/live-revision/), so Greenhouse can
+  be launched from inside Greenhouse.
 
 ### Review view
 

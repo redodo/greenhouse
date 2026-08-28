@@ -1,0 +1,165 @@
+import React from 'react';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import LiveRevisionWindow from './LiveRevisionWindow';
+
+// The window a Live Revision runs in (design/live-revision-spike.md §5.3): it
+// launches as it opens, and the wait is legible while it does — the build's own
+// log while it builds, the container's while it starts, and the failure itself
+// rather than a blank frame. The button that opens it is LiveRevision.test.tsx.
+
+afterEach(cleanup);
+
+function installApi(over: Record<string, unknown> = {}): Record<string, ReturnType<typeof vi.fn>> {
+  const api = {
+    liveRevisionAvailability: vi.fn().mockResolvedValue({
+      key: 'task:t1',
+      available: true,
+      local: false,
+      revision: 'abc1234',
+      reason: null,
+      phase: 'idle',
+    }),
+    launchLiveRevision: vi.fn().mockResolvedValue({ url: 'http://127.0.0.1:20011/', hostPort: 20011 }),
+    openExternal: vi.fn(),
+    // The frame waits on this: the origin it is about to load is a recycled host
+    // port, so what the previous occupant left in Chromium's cache goes first
+    // (preview-modal.tsx).
+    forgetPreviewOrigin: vi.fn().mockResolvedValue(true),
+    serverExitInfo: vi.fn().mockResolvedValue(null),
+    onEvent: vi.fn(() => () => {}),
+    ...over,
+  } as Record<string, ReturnType<typeof vi.fn>>;
+  (window as unknown as { api: unknown }).api = api;
+  return api;
+}
+
+beforeEach(() => installApi());
+
+const SOURCE = { kind: 'task' as const, taskId: 't1' };
+
+it('shows the build log while it builds, then frames the running revision', async () => {
+  let emit: ((evt: { name: string; data: unknown }) => void) | null = null;
+  let resolveLaunch: ((v: { url: string; hostPort: number }) => void) | null = null;
+  const api = installApi({
+    onEvent: vi.fn((cb) => {
+      emit = cb as typeof emit;
+      return () => {};
+    }),
+    launchLiveRevision: vi.fn(
+      () => new Promise((res) => (resolveLaunch = res as typeof resolveLaunch)),
+    ),
+  });
+  render(<LiveRevisionWindow source={SOURCE} label="Rename two" />);
+
+  // Opening the window IS the launch — nothing else is pressed.
+  await waitFor(() => expect(api.launchLiveRevision).toHaveBeenCalledWith(SOURCE));
+  expect(screen.getByText(/Building the image/)).toBeTruthy();
+  // …and it names the revision it is of, in the header and in the window title.
+  expect(document.querySelector('.preview-modal-label')?.textContent).toBe('Rename two');
+  expect(document.title).toBe('Live Revision — Rename two');
+
+  // The build narrates itself into the loader — the long wait is the build, and
+  // this is what fills it.
+  await waitFor(() => expect(api.liveRevisionAvailability).toHaveBeenCalled());
+  act(() =>
+    emit?.({
+      name: 'live_revision:status',
+      data: { key: 'task:t1', phase: 'building', log: 'STEP 3/9: RUN bun install' },
+    }),
+  );
+  await waitFor(() => expect(screen.getByLabelText('Live Revision log')).toBeTruthy());
+  expect(screen.getByLabelText('Live Revision log').textContent).toContain('bun install');
+
+  // …and the started container keeps narrating into the same box while it seeds
+  // its data, below the separator the orchestrator appended.
+  act(() =>
+    emit?.({
+      name: 'live_revision:status',
+      data: {
+        key: 'task:t1',
+        phase: 'starting',
+        log: 'STEP 3/9: RUN bun install\n──── container output ────\nseeding 200 requests',
+      },
+    }),
+  );
+  await waitFor(() => expect(screen.getByText(/Starting the container/)).toBeTruthy());
+  expect(screen.getByLabelText('Live Revision log').textContent).toContain('seeding 200 requests');
+
+  await act(async () => resolveLaunch?.({ url: 'http://127.0.0.1:20011/', hostPort: 20011 }));
+  await waitFor(() => expect(document.querySelector('.preview-modal-frame')).toBeTruthy());
+  expect(document.querySelector('.preview-modal-frame')?.getAttribute('src')).toBe(
+    'http://127.0.0.1:20011/',
+  );
+});
+
+it('ignores another revision building in another window', async () => {
+  let emit: ((evt: { name: string; data: unknown }) => void) | null = null;
+  installApi({
+    onEvent: vi.fn((cb) => {
+      emit = cb as typeof emit;
+      return () => {};
+    }),
+    launchLiveRevision: vi.fn(() => new Promise(() => {})),
+  });
+  const api = window.api as unknown as Record<string, ReturnType<typeof vi.fn>>;
+  render(<LiveRevisionWindow source={SOURCE} label="Rename two" />);
+  await waitFor(() => expect(api.liveRevisionAvailability).toHaveBeenCalled());
+
+  // The orchestrator broadcasts every Live Revision's progress to every window,
+  // so a window that took a key's word for it would show its neighbour's build.
+  act(() =>
+    emit?.({
+      name: 'live_revision:status',
+      data: { key: 'codebase:p1:9f41c0b', phase: 'building', log: 'STEP 1/4: FROM node:22' },
+    }),
+  );
+  expect(screen.queryByLabelText('Live Revision log')).toBeNull();
+  expect(screen.getByText(/Building the image/)).toBeTruthy();
+});
+
+it('forgets the recycled origin before framing it, and waits for that', async () => {
+  let forgotten: ((v: boolean) => void) | null = null;
+  const api = installApi({
+    forgetPreviewOrigin: vi.fn(() => new Promise((res) => (forgotten = res as typeof forgotten))),
+  });
+  render(<LiveRevisionWindow source={SOURCE} label="Rename two" />);
+
+  await waitFor(() => expect(api.forgetPreviewOrigin).toHaveBeenCalledWith('http://127.0.0.1:20011/'));
+  // Still no frame: loading it now is what let another project's cached app
+  // answer for this revision on the same host port.
+  expect(document.querySelector('.preview-modal-frame')).toBeNull();
+  await act(async () => forgotten?.(true));
+  await waitFor(() => expect(document.querySelector('.preview-modal-frame')).toBeTruthy());
+});
+
+it('frames the revision even when the origin could not be cleared', async () => {
+  installApi({ forgetPreviewOrigin: vi.fn().mockRejectedValue(new Error('no such session')) });
+  render(<LiveRevisionWindow source={SOURCE} label="Rename two" />);
+  await waitFor(() => expect(document.querySelector('.preview-modal-frame')).toBeTruthy());
+});
+
+it('reports a failed build in the window, with the failure itself and a retry', async () => {
+  const api = installApi({
+    launchLiveRevision: vi
+      .fn()
+      .mockRejectedValue(new Error('podman build failed: no such file .greenhouse/live-revision/start.sh')),
+  });
+  render(<LiveRevisionWindow source={SOURCE} label="Rename two" />);
+  await waitFor(() => expect(screen.getByText(/Live Revision failed/)).toBeTruthy());
+  expect(screen.getByText(/no such file/)).toBeTruthy();
+  // No frame: a failed launch must not leave a blank iframe looking like a demo.
+  expect(document.querySelector('.preview-modal-frame')).toBeNull();
+
+  await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
+  expect(api.launchLiveRevision.mock.calls.length).toBe(2);
+});
+
+it('says so rather than launching nothing when its own URL carried no source', async () => {
+  const api = installApi();
+  render(<LiveRevisionWindow source={null} label="this revision" />);
+  await waitFor(() => expect(screen.getByText(/opened without a revision/)).toBeTruthy());
+  expect(api.launchLiveRevision).not.toHaveBeenCalled();
+  expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
+});

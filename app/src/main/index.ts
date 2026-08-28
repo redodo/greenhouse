@@ -668,7 +668,7 @@ function spawnWindow(
   title: string,
   hash: string,
   opts: { centerOnMain?: boolean; contentSize?: boolean } = {},
-): void {
+): BrowserWindow {
   const parent = BrowserWindow.getFocusedWindow();
   const winOpts: Electron.BrowserWindowConstructorOptions = {
     width,
@@ -704,6 +704,7 @@ function spawnWindow(
     win.focus();
   });
   loadRenderer(win, hash);
+  return win;
 }
 
 // Slack-style popout: a standalone window showing just one task (no sidebar).
@@ -749,6 +750,51 @@ function openNewRequestWindow(projectId: string, prefill?: { title?: string; tex
 // the nav-rail button).
 function openConfigWindow(): void {
   spawnWindow(600, 520, 'Configuration', 'config');
+}
+
+// A Live Revision, in the window that builds and then frames it
+// (design/live-revision-spike.md §5.3 — LiveRevisionWindow.tsx does the launch).
+// Bigger than the other popouts because what it frames is a whole application
+// rather than a view of ours, and clamped to the display so a large default
+// can't open a window with its own header off the bottom of the screen.
+//
+// One window per revision, reopened by focusing rather than by spawning a
+// second: two windows on one revision would both be framing the same container,
+// and closing either would start the countdowns that reclaim it under the other.
+const liveRevisionWindows = new Map<string, BrowserWindow>();
+
+function openLiveRevisionWindow(source: unknown, label: string): void {
+  const key = JSON.stringify(source);
+  const existing = liveRevisionWindows.get(key);
+  if (existing && !existing.isDestroyed()) {
+    if (existing.isMinimized()) existing.restore();
+    existing.focus();
+    return;
+  }
+  // The display this window is about to open on (spawnWindow puts it beside the
+  // window it was asked from), not the primary one, which on a second monitor is
+  // a different size.
+  const from = BrowserWindow.getFocusedWindow();
+  const area = (from ? screen.getDisplayMatching(from.getBounds()) : screen.getPrimaryDisplay())
+    .workAreaSize;
+  const win = spawnWindow(
+    Math.min(1280, area.width - 60),
+    Math.min(900, area.height - 60),
+    `Live Revision — ${label}`,
+    `live?${new URLSearchParams({ source: key, label })}`,
+  );
+  liveRevisionWindows.set(key, win);
+  // Closing the window is what closes the Live Revision: the container's stop
+  // and its image's removal are counted from here (Orchestrator#closeLiveRevision),
+  // and reopening inside either countdown cancels it. Main answers for this
+  // rather than the page, because a window can also be closed by the OS, by
+  // ⌘W or by the app quitting, and none of those is a click the page hears.
+  win.on('closed', () => {
+    liveRevisionWindows.delete(key);
+    client?.request('closeLiveRevision', { source }).catch(() => {
+      // best-effort: a server that is already gone has nothing left to reclaim
+    });
+  });
 }
 
 // Fire a native OS notification when a request transitions to AWAITING_REVIEW.
@@ -956,6 +1002,9 @@ app.whenReady().then(async () => {
     openNewRequestWindow(projectId, prefill),
   );
   ipcMain.on('open-config-window', () => openConfigWindow());
+  ipcMain.on('open-live-revision', (_e, source: unknown, label: string) =>
+    openLiveRevisionWindow(source, label),
+  );
   // Ctrl+scroll zoom: the renderer detects ctrl+wheel (see zoom-wheel.ts) and
   // reports a step here, mirroring enableZoom's Ctrl+=/- keyboard handling.
   ipcMain.on('zoom-by', (e, delta: number) => {

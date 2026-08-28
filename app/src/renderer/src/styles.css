@@ -3646,9 +3646,22 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
 .codebase-revision-row .live-revision-btn {
   flex-shrink: 0;
 }
+/* The Live Revision window (LiveRevisionWindow.tsx): the OS window IS the frame,
+   as it is for .config-window above, so the head and the frame fill it directly
+   instead of sitting on a floating card. Both of those are the modal's own parts
+   (.preview-modal-head / -frame / -loading), which is why this needs nothing but
+   the column they stack in. */
+.live-revision-window {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  overflow: hidden;
+  background: var(--panel);
+}
+
 /* The Live Revision loader: what it is doing now, and the build's own log under
-   it — the build is the long wait, so it fills the modal rather than sitting in a
-   strip under a spinner. */
+   it — the build is the long wait, so it fills the window rather than sitting in
+   a strip under a spinner. */
 .live-revision-loading {
   display: flex;
   flex-direction: column;

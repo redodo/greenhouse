@@ -1,15 +1,101 @@
 import React, { useEffect, useRef, useState } from 'react';
 import Backdrop from './backdrop';
 
-// The fullscreen frame a running container is shown in — a real sandboxed iframe
-// filling a modal, with whatever the caller wants said while it is still coming
-// up. Shared by the two things that serve a human something on a host port: an
-// agent's live demo (PreviewCard) and a whole Live Revision (LiveRevision.tsx).
+// The frame a running container is shown in, and the modal that is one of the
+// two places it is shown. A real sandboxed iframe, with whatever the caller
+// wants said while the container is still coming up.
+//
+// Two surfaces use it: an agent's live demo (PreviewCard), which frames it in
+// the modal below, and a whole Live Revision (LiveRevisionWindow.tsx), which
+// gets a window of its own instead of a modal.
 //
 // The iframe origin (127.0.0.1:<hostPort>) is never the app's own, so
 // `allow-same-origin` only grants the demo access to itself, not to Greenhouse.
 const IFRAME_SANDBOX =
   'allow-scripts allow-same-origin allow-forms allow-popups allow-modals allow-pointer-lock';
+
+/** The bar above the frame: what is being shown, where it is served, and the
+    caller's own actions (the modal's Close) after "Open in browser". */
+export function PreviewHead({
+  label,
+  url,
+  children,
+}: {
+  label: string;
+  url?: string;
+  children?: React.ReactNode;
+}): React.ReactElement {
+  return (
+    <div className="preview-modal-head">
+      <span className="preview-modal-label">{label}</span>
+      {url && (
+        <code className="preview-modal-url" title={url}>
+          {url}
+        </code>
+      )}
+      <span className="preview-modal-actions">
+        {url && (
+          <button onClick={() => window.api.openExternal(url)} title="Open in your browser">
+            Open in browser
+          </button>
+        )}
+        {children}
+      </span>
+    </div>
+  );
+}
+
+/** The iframe itself, or the caller's `loading` until there is a URL to frame
+    (and until that URL's origin has been forgotten — see below). */
+export function PreviewFrame({
+  url,
+  label,
+  loading,
+}: {
+  url?: string;
+  label: string;
+  loading?: React.ReactNode;
+}): React.ReactElement {
+  const iframeRef = useRef<HTMLIFrameElement>(null);
+  // The URL this frames, once its origin has been forgotten. Loopback host ports
+  // are recycled between requests, revisions and projects (main/external-url.ts's
+  // previewOrigin), and everything Chromium keys on an origin, its HTTP cache
+  // first of all, outlives the app that held the port: a Live Revision framed at
+  // an origin some other project's revision served before renders *that* one, out
+  // of the cache, without a request reaching the container we just started. So the
+  // origin is cleared first and the frame waits for it, which takes milliseconds
+  // and lands inside the wait the loader is already filling. Best effort: a
+  // failure still frames the URL, since a stale page beats no page at all.
+  const [framed, setFramed] = useState<string | null>(null);
+  useEffect(() => {
+    if (!url) return void setFramed(null);
+    let cancelled = false;
+    const show = (): void => void (cancelled || setFramed(url));
+    window.api.forgetPreviewOrigin(url).then(show, show);
+    return () => void (cancelled = true);
+  }, [url]);
+
+  // Once the demo is actually up, focus moves on into it — still inside this
+  // overlay (or this window) — so keystrokes meant for the demo reach the demo
+  // instead of Greenhouse. (Escape is then the iframe's too: the way out of the
+  // modal is the ✕, the backdrop, or Escape after clicking back out of the demo.)
+  useEffect(() => {
+    if (framed) iframeRef.current?.focus();
+  }, [framed]);
+
+  return framed && framed === url ? (
+    <iframe
+      ref={iframeRef}
+      className="preview-modal-frame"
+      src={framed}
+      sandbox={IFRAME_SANDBOX}
+      title={label}
+      onLoad={() => iframeRef.current?.focus()}
+    />
+  ) : (
+    <div className="preview-modal-loading">{loading}</div>
+  );
+}
 
 // Portaled to document.body: PreviewCard mounts inside `.tl-track > .msg-card`
 // (the timeline card), which sets `position: relative` + `z-index: 1` and so
@@ -30,7 +116,6 @@ export default function PreviewModal({
   onClose: () => void;
 }): React.ReactElement {
   const [closing, setClosing] = useState(false);
-  const iframeRef = useRef<HTMLIFrameElement>(null);
   // Play the exit transition before actually unmounting, mirroring the
   // activity side sheet's enter/exit pattern.
   const requestClose = (): void => {
@@ -42,31 +127,6 @@ export default function PreviewModal({
   // closes the demo and stops there rather than also reaching the request
   // behind it.
 
-  // The URL this frames, once its origin has been forgotten. Loopback host ports
-  // are recycled between requests, revisions and projects (main/external-url.ts's
-  // previewOrigin), and everything Chromium keys on an origin, its HTTP cache
-  // first of all, outlives the app that held the port: a Live Revision framed at
-  // an origin some other project's revision served before renders *that* one, out
-  // of the cache, without a request reaching the container we just started. So the
-  // origin is cleared first and the frame waits for it, which takes milliseconds
-  // and lands inside the wait the loader is already filling. Best effort: a
-  // failure still frames the URL, since a stale page beats no page at all.
-  const [framed, setFramed] = useState<string | null>(null);
-  useEffect(() => {
-    if (!url) return void setFramed(null);
-    let cancelled = false;
-    const show = (): void => void (cancelled || setFramed(url));
-    window.api.forgetPreviewOrigin(url).then(show, show);
-    return () => void (cancelled = true);
-  }, [url]);
-
-  // Once the demo is actually up, focus moves on into it — still inside this
-  // overlay — so keystrokes meant for the demo reach the demo instead of
-  // Greenhouse. (Escape is then the iframe's too: the way out is the ✕, the
-  // backdrop, or Escape after clicking back out of the demo.)
-  useEffect(() => {
-    if (framed) iframeRef.current?.focus();
-  }, [framed]);
   return (
     <Backdrop
       className="preview-modal-backdrop"
@@ -79,36 +139,12 @@ export default function PreviewModal({
         className={`preview-modal${closing ? ' closing' : ''}`}
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="preview-modal-head">
-          <span className="preview-modal-label">{label}</span>
-          {url && (
-            <code className="preview-modal-url" title={url}>
-              {url}
-            </code>
-          )}
-          <span className="preview-modal-actions">
-            {url && (
-              <button onClick={() => window.api.openExternal(url)} title="Open in your browser">
-                Open in browser
-              </button>
-            )}
-            <button onClick={requestClose} title="Close (Esc)">
-              Close
-            </button>
-          </span>
-        </div>
-        {framed && framed === url ? (
-          <iframe
-            ref={iframeRef}
-            className="preview-modal-frame"
-            src={framed}
-            sandbox={IFRAME_SANDBOX}
-            title={label}
-            onLoad={() => iframeRef.current?.focus()}
-          />
-        ) : (
-          <div className="preview-modal-loading">{loading}</div>
-        )}
+        <PreviewHead label={label} url={url}>
+          <button onClick={requestClose} title="Close (Esc)">
+            Close
+          </button>
+        </PreviewHead>
+        <PreviewFrame url={url} label={label} loading={loading} />
       </div>
     </Backdrop>
   );

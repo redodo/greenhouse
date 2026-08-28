@@ -443,7 +443,7 @@ export class LiveRevisionManager {
     return { url, hostPort: src.hostPort, image, container };
   }
 
-  // The human closed the modal. Two countdowns start from that moment, both
+  // The human closed the window. Two countdowns start from that moment, both
   // cleared by relaunching inside them: the container goes first (it is holding
   // memory for something nobody is watching), and the image follows after the
   // longer, configurable retention — reopening within it costs a cache hit

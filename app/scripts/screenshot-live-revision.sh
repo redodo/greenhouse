@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Headless capture of the Live Revision launcher (design/live-revision-spike.md):
-# the button in a request header, the build it waits on, and the running revision
-# framed in the modal — the same Xvfb + Electron + CDP way screenshot-terminal.sh
-# captures the Terminal action.
+# the two places a launch is asked for, and the window it opens — the build it
+# waits on and the running revision framed in it — the same Xvfb + Electron + CDP
+# way screenshot-terminal.sh captures the Terminal action.
 #
 # What the frame holds is real: this script builds a little project's
 # `.greenhouse/live-revision/` bundle with podman and publishes it on a loopback
@@ -10,12 +10,16 @@
 # harness. No podman on the machine → the frame is skipped and the other states
 # are still captured.
 #
-# Output ending in .gif is the whole sequence (needs ffmpeg); otherwise a PNG of
-# the running state. Always also writes, from the same captured frames:
+# The launch is asked for on the app's page (which records what the press asked
+# the main process for, and fails unless it asked for a window) and captured on
+# the harness's `?window=1` page, which mounts the real window that press opens.
+#
+# Output ending in .gif is the launch sequence in that window (needs ffmpeg);
+# otherwise a PNG of the running state. Always also writes:
 #   <out>-header.png    the header, Live Revision beside Terminal
-#   <out>-building.png  the loader, with podman's own build log under it
+#   <out>-building.png  the window, with podman's own build log under the phase
 #   <out>-starting.png  the same box, continuing with the container's own output
-#   <out>-live.png      the revision running in the frame
+#   <out>-live.png      the revision running in the window
 #   <out>-codebase.png  the Codebase tab, where it waits for a revision to be picked
 #   <out>-settings.png  Configuration → Containers, holding all four timeouts
 #
@@ -87,12 +91,17 @@ fi
 harness_setup screenshot-live-revision 1280x800
 harness_bundle scripts/harness-live-revision.tsx
 # a file:// URL, not a bare path — Electron's default app reads a path argument
-# as a file to open, and a `?port=` on the end of one is just a missing file
-harness_start "file://$(pwd)/scripts/harness-live-revision.html?port=${LIVE_PORT}"
+# as a file to open, and a `?port=` on the end of one is just a missing file.
+# Held in a variable because the capture navigates back to it with `&window=1`
+# for the window half.
+HARNESS_URL="file://$(pwd)/scripts/harness-live-revision.html?port=${LIVE_PORT}"
+harness_start "$HARNESS_URL"
 
-CDP_PORT="$PORT" OUTBASE="$OUTBASE" MODE="$MODE" FRAMEDIR="$FRAMEDIR" \
+CDP_PORT="$PORT" OUTBASE="$OUTBASE" MODE="$MODE" FRAMEDIR="$FRAMEDIR" HARNESS_URL="$HARNESS_URL" \
   node --input-type=module <<'EOF'
 import { run } from './scripts/lib/cdp.mjs';
+
+const out = process.env.OUTBASE;
 
 await run(async (page) => {
   await page.wait(900); // React mount + the stubbed listTasks/getTask round trip
@@ -101,50 +110,31 @@ await run(async (page) => {
     what: 'the request header’s Live Revision button',
   });
 
-  const cast = await page.screencast();
-  const tHeader = Date.now();
-  await page.wait(700); // idle frames of the default header
+  // 1. the button, where a request's own header carries it
+  await page.shot(`${out}-header.png`);
 
-  // 1. the build: the long wait, with podman's own output filling it
+  // 2. pressing it asks the main process for a window, and frames nothing here
   await page.clickSel('.live-revision-btn');
-  await page.waitFor(`!!document.querySelector('.live-revision-log')`, {
-    what: 'the build log in the loader',
-  });
-  const tBuilding = Date.now();
-  await page.wait(1400);
+  await page.wait(400);
+  const popouts = JSON.parse(await page.evalJs('JSON.stringify(window.popouts || [])'));
+  if (popouts.length !== 1 || !popouts[0].includes('a71f0c3d')) {
+    throw new Error(`the button did not ask for a window: ${JSON.stringify(popouts)}`);
+  }
+  const framedHere = await page.evalJs(`document.querySelector('.preview-modal') ? 'yes' : 'no'`);
+  if (framedHere === 'yes') throw new Error('the button framed the revision over the request');
 
-  // 2. the start: the same box continues with what the container says while it
-  //    seeds its data, under one separator
-  await page.waitFor(
-    `document.querySelector('.live-revision-log')?.textContent.includes('container output')`,
-    { what: 'the container’s own output in the same box' },
-  );
-  const tStarting = Date.now();
-  await page.wait(1600);
-
-  // 3. …and the revision itself, once the port answers
-  const tLive = Date.now();
-  await page.waitFor(`!!document.querySelector('.preview-modal-frame')`, {
-    what: 'the running revision’s frame',
-    timeout: 30000,
-  });
-  await page.wait(2000);
-
-  // 4. the Codebase tab: the same button on a revision picker, disabled until
+  // 3. the Codebase tab: the same button on a revision picker, disabled until
   //    that picker names a revision
-  await page.pressEscape();
-  await page.wait(500);
-  const tCodebase = Date.now();
   await page.evalJs(
     `[...document.querySelectorAll('.project-tab, .req-tab, button')].find(b => b.textContent.trim() === 'Codebase')?.click(), null`,
   );
   await page.waitFor(`!!document.querySelector('.codebase-revision-row .live-revision-btn')`, {
     what: 'the Codebase tab’s Live Revision button',
   });
-  await page.wait(1200);
+  await page.wait(600);
+  await page.shot(`${out}-codebase.png`);
 
-  // 5. and the timeouts that reclaim what a launch left behind
-  const tSettings = Date.now();
+  // 4. and the timeouts that reclaim what a launch left behind
   await page.clickSel('.rail-config');
   await page.waitFor(`!!document.querySelector('.config-nav')`, { what: 'the Configuration modal' });
   await page.evalJs(
@@ -154,19 +144,45 @@ await run(async (page) => {
     `[...document.querySelectorAll('.field-label')].some(l => l.textContent.includes('Live Revision image retention'))`,
     { what: 'the Containers section' },
   );
-  await page.wait(1400);
+  await page.wait(800);
+  await page.shot(`${out}-settings.png`);
+
+  // 5. …and the window that press opens, which is where the launch actually
+  //    happens: the build, the container's own start, and the revision itself.
+  // The launch starts as the window mounts, so everything below is timed off
+  // what is on screen rather than off a delay: the loader's three states each
+  // run for as long as the real build, start and boot take.
+  await page.navigate(`${process.env.HARNESS_URL}&window=1`);
+  await page.waitFor(`!!document.querySelector('.live-revision-window')`, {
+    what: 'the Live Revision window',
+  });
+  const cast = await page.screencast();
+
+  await page.waitFor(
+    `!!document.querySelector('.live-revision-log') &&
+     document.querySelector('.live-revision-phase')?.textContent.includes('Building the image')`,
+    { what: 'the build log under the building phase' },
+  );
+  await page.wait(800); // let a few steps of it land
+  await page.shot(`${out}-building.png`);
+
+  await page.waitFor(
+    `document.querySelector('.live-revision-log')?.textContent.includes('container output')`,
+    { what: 'the container’s own output in the same box' },
+  );
+  await page.wait(900); // let a few lines of it land
+  await page.shot(`${out}-starting.png`);
+
+  await page.waitFor(`!!document.querySelector('.preview-modal-frame')`, {
+    what: 'the running revision’s frame',
+    timeout: 30000,
+  });
+  await page.wait(2000); // …and let the framed revision paint
+  await page.shot(`${out}-live.png`);
 
   await cast.stop();
   const dir = process.env.FRAMEDIR;
   cast.write(dir);
-  // `at`, not a bare instant: these are held states and the screencast only
-  // pushes a frame when something recomposites (see cdp.mjs).
-  cast.save(`${process.env.OUTBASE}-header.png`, cast.at(tHeader + 500));
-  cast.save(`${process.env.OUTBASE}-building.png`, cast.at(tBuilding + 1100));
-  cast.save(`${process.env.OUTBASE}-starting.png`, cast.at(tStarting + 1300));
-  cast.save(`${process.env.OUTBASE}-live.png`, cast.at(tLive + 1700));
-  cast.save(`${process.env.OUTBASE}-codebase.png`, cast.at(tCodebase + 900));
-  cast.save(`${process.env.OUTBASE}-settings.png`, cast.at(tSettings + 1100));
   console.log('captured', cast.frames.length, 'screencast frames in', dir);
 });
 EOF

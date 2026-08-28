@@ -8,7 +8,7 @@ import { installSelectAllGuard } from './select-all-guard';
 import { installSounds } from './sounds';
 import { THEME_KEYS } from './themes';
 import { resolveMainFont, resolveMonoFont } from './fonts';
-import type { Config } from './env';
+import type { Config, LiveRevisionSource } from './env';
 import './styles.css';
 
 // One route per window (see the hash routing below), each its own lazy chunk:
@@ -22,6 +22,7 @@ const RequestWindow = React.lazy(() => import('./RequestWindow'));
 const NewRequestWindow = React.lazy(() => import('./NewRequestWindow'));
 const ConfigWindow = React.lazy(() => import('./ConfigSettings').then((m) => ({ default: m.ConfigWindow })));
 const PrWindow = React.lazy(() => import('./PrWindow'));
+const LiveRevisionWindow = React.lazy(() => import('./LiveRevisionWindow'));
 
 // Touchpad scrolls 1:1; the mouse wheel keeps Chromium's smooth animation.
 installTouchpadScroll();
@@ -77,15 +78,30 @@ window.api.onEvent(({ name, data }) => {
 // Window routing by URL hash: #new(?project=<id>[&title=…&text=…]) = compose
 // window (title/text pre-fill it — see openNewRequestWindow in the main
 // process), #config = configuration popout, #task=<id> = task popout,
-// #pr=<projectId>:<number> = GitHub-PR popout, #project=<id> = the main app
+// #pr=<projectId>:<number> = GitHub-PR popout, #live?source=…&label=… = a Live
+// Revision building and running in its own window, #project=<id> = the main app
 // scoped to one project (no nav rail), otherwise the main app (rail + sidebar +
 // detail).
 const hash = window.location.hash.replace(/^#/, '');
 const taskMatch = hash.match(/^task=([\w-]+)$/);
 const prMatch = hash.match(/^pr=([\w-]+):(\d+)$/);
 const newMatch = hash.match(/^new(?:\?(.*))?$/);
+const liveMatch = hash.match(/^live(?:\?(.*))?$/);
 const projectMatch = hash.match(/^project=([\w-]+)$/);
 const newParams = new URLSearchParams(newMatch?.[1] ?? '');
+const liveParams = new URLSearchParams(liveMatch?.[1] ?? '');
+// The live-revision source rides through as JSON rather than as one param per
+// field, so the three kinds it can be (env.d.ts's LiveRevisionSource) stay taken
+// apart in the one place that knows them, the orchestrator. Parsed here rather
+// than in the component so a hand-edited URL can't throw where nothing would
+// catch it; the window says so instead.
+const liveSource = ((): LiveRevisionSource | null => {
+  try {
+    return JSON.parse(liveParams.get('source') || 'null');
+  } catch {
+    return null;
+  }
+})();
 const root = newMatch ? (
   <NewRequestWindow
     projectId={newParams.get('project') ?? ''}
@@ -98,6 +114,8 @@ const root = newMatch ? (
   <RequestWindow taskId={taskMatch[1]} />
 ) : prMatch ? (
   <PrWindow projectId={prMatch[1]} number={Number(prMatch[2])} />
+) : liveMatch ? (
+  <LiveRevisionWindow source={liveSource} label={liveParams.get('label') || 'this revision'} />
 ) : projectMatch ? (
   <App projectId={projectMatch[1]} />
 ) : (

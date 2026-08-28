@@ -1,16 +1,18 @@
 // React entry for the Live Revision harness (harness-live-revision.html /
 // screenshot-live-revision.sh). Mounts the REAL App — a request header with its
-// Live Revision button, and the real loader/frame behind it — on a stubbed IPC
-// layer (design/live-revision-spike.md).
+// Live Revision button, the row menu that offers the same thing — and, under
+// `?window=1`, the REAL window that button opens, on a stubbed IPC layer
+// (design/live-revision-spike.md).
 //
 // Two things are real that a stub can't fake, and they are the point of the
 // capture: the build log is `podman build`'s own output, streamed the way the
 // orchestrator broadcasts it, and the URL the frame ends up on is a container
 // this capture's own script really built and published (`?port=` on the page),
-// so what the modal frames is a Live Revision rather than a picture of one.
+// so what the window frames is a Live Revision rather than a picture of one.
 import React from 'react';
 import { createRoot } from 'react-dom/client';
 import App from '../src/renderer/src/App';
+import LiveRevisionWindow from '../src/renderer/src/LiveRevisionWindow';
 import { makeConfig, makeProject, makeSettings, makeTask } from '../src/renderer/src/test-fixtures';
 import { installStubApi } from './lib/stub-api';
 import type { Task } from '../src/renderer/src/env';
@@ -20,6 +22,7 @@ const LIVE_URL = `http://127.0.0.1:${params.get('port') || '30005'}/`;
 const PROJECT_ID = 'p1';
 const SELECTED = 'a71f0c3d';
 const KEY = `task:${SELECTED}`;
+const SOURCE = { kind: 'task' as const, taskId: SELECTED };
 const now = Date.now();
 
 const project = makeProject({
@@ -146,6 +149,13 @@ installStubApi({
     return { url: LIVE_URL, hostPort: Number(new URL(LIVE_URL).port) };
   },
   closeLiveRevision: async () => ({ key: KEY }),
+  // Pressing the button (or picking the row menu's first item) asks the main
+  // process for a window; here it is recorded so the capture can assert that
+  // the press really asked for one, and nothing is framed in the page itself.
+  openLiveRevision: (source, label) => {
+    (window as unknown as { popouts: string[] }).popouts ??= [];
+    (window as unknown as { popouts: string[] }).popouts.push(`${JSON.stringify(source)} ${label}`);
+  },
   getConversation: async (taskId: string) => ({
     messages: [
       {
@@ -175,4 +185,13 @@ installStubApi({
 document.documentElement.dataset.theme = 'blue';
 document.documentElement.dataset.mode = 'dark';
 
-createRoot(document.getElementById('root')!).render(<App />);
+// `?window=1` mounts the window the button opens instead of the app that opens
+// it — the real LiveRevisionWindow, on the same stub, so the build it narrates
+// and the revision it ends up framing are the ones above.
+createRoot(document.getElementById('root')!).render(
+  params.get('window') ? (
+    <LiveRevisionWindow source={SOURCE} label={tasks[0].title} />
+  ) : (
+    <App />
+  ),
+);

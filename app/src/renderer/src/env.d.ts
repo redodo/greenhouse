@@ -790,6 +790,10 @@ declare global {
       openProjectWindow(projectId: string, name: string): void;
       openNewRequest(projectId: string, prefill?: { title?: string; text?: string }): void;
       openConfigWindow(): void;
+      /** A Live Revision of `source` in its own window (LiveRevisionWindow.tsx),
+          titled with `label`. The window runs the launch, so the surface that
+          asked for it neither waits nor holds any of it. */
+      openLiveRevision(source: LiveRevisionSource, label: string): void;
       zoomBy(delta: number): void;
       suspendZoom(on: boolean): void;
       pickDirectory(): Promise<string | null>;

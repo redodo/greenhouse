@@ -121,6 +121,11 @@ const api = {
   openNewRequest: (projectId: string, prefill?: { title?: string; text?: string }) =>
     ipcRenderer.send('open-new-request', projectId, prefill),
   openConfigWindow: () => ipcRenderer.send('open-config-window'),
+  // A Live Revision of `source` in its own window, which is where it builds,
+  // narrates itself and finally runs (LiveRevisionWindow.tsx). `label` is what
+  // that window's title and header call the revision.
+  openLiveRevision: (source: LiveRevisionSource, label: string) =>
+    ipcRenderer.send('open-live-revision', source, label),
   zoomBy: (delta: number) => ipcRenderer.send('zoom-by', delta),
   // Hand the window's own Ctrl+=/-/0 zoom over to the page while something on it
   // zooms itself — an open Excalidraw editor (see drawing-input.ts) — and back

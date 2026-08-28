@@ -1513,7 +1513,6 @@ export default function RequestDetail({
               source={liveRevisionSource}
               label={task.title || task.id}
               revision={task.head_commit}
-              onError={failure.report}
             />
           </span>
           <AbandonMenu
