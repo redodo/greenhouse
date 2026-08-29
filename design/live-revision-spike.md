@@ -633,8 +633,9 @@ conversation rather than a whole revision, and both take it from one
 `PreviewFrame` — including the origin-forgetting §4.1 ends on, which is a
 property of framing a recycled loopback port and not of the modal.
 
-The same launch is also offered on a **request's right-click menu**, as its first
-item, so a revision can be run without opening the request first. The menu shows
+The same launch is also offered on a **request's right-click menu**, directly
+under its Open in new window item, so a revision can be run without opening the
+request first. The two sit together because both open a window on that request. The menu shows
 it only where there is one to run, which costs the availability check (§5.1)
 before the menu opens rather than after: `ContextMenu` measures itself to stay on
 screen as it mounts and never again, so an item arriving later would both move

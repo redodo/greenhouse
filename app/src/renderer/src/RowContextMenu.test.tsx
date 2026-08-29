@@ -1,7 +1,7 @@
 // Right-clicking a request row (App.tsx's `rowMenu`/`rowMenuItems` +
-// context-menu.tsx): the menu offers the request's Live Revision when the
-// project has one to build, then Pause or Resume while there is an agent to
-// freeze, the popout, the unread flag in whichever direction the row isn't
+// context-menu.tsx): the menu offers Pause or Resume while there is an agent to
+// freeze, the popout, the request's Live Revision when the project has one to
+// build, the unread flag in whichever direction the row isn't
 // already in, plus Rename (which turns the row's label into a text field, on a
 // draft as well as on a request that has started), plus Abandon and Delete —
 // both behind their confirmation — and closes on Escape, and while it is open the row it was opened on stays marked
@@ -144,10 +144,10 @@ describe('request row context menu', () => {
     localStorage.clear();
   });
 
-  // The menu's first item, on a request whose own revision the project knows how
-  // to run (design/live-revision-spike.md §5.3). It opens the same window the
+  // The item under the popout, on a request whose own revision the project knows
+  // how to run (design/live-revision-spike.md §5.3). It opens the same window the
   // request header's Live Revision button does, without opening the request.
-  it('leads with the Live Revision, and opens it in a window of its own', async () => {
+  it('offers the Live Revision under the popout, and opens it in a window of its own', async () => {
     const { openLiveRevision, liveRevisionAvailability } = installApi(
       [makeTask({ id: 't1', project_id: 'p1', title: 'Fix the thing' })],
       { liveRevision: true },
@@ -157,10 +157,10 @@ describe('request row context menu', () => {
     await rightClick('Fix the thing');
     expect(liveRevisionAvailability).toHaveBeenCalledWith({ kind: 'task', taskId: 't1' });
     const items = screen.getAllByRole('menuitem');
-    expect(items[0].textContent).toBe('Open Live Revision');
-    expect(items[0].querySelector('.mm-accel')?.textContent).toBe('L');
+    expect(items.map((i) => i.textContent).slice(0, 2)).toEqual(['Open in new window', 'Open Live Revision']);
+    expect(items[1].querySelector('.mm-accel')?.textContent).toBe('L');
     act(() => {
-      items[0].click();
+      items[1].click();
     });
     expect(openLiveRevision).toHaveBeenCalledWith({ kind: 'task', taskId: 't1' }, 'Fix the thing');
     expect(screen.queryByRole('menu')).toBeNull();
@@ -175,7 +175,10 @@ describe('request row context menu', () => {
     await waitFor(() => expect(screen.getByText('Fix the thing')).toBeTruthy());
     await rightClick('Fix the thing');
     expect(screen.queryByRole('menuitem', { name: 'Open Live Revision' })).toBeNull();
-    expect(screen.getAllByRole('menuitem')[0].textContent).toBe('Open in new window');
+    expect(screen.getAllByRole('menuitem').map((i) => i.textContent).slice(0, 2)).toEqual([
+      'Open in new window',
+      'Mark as unread',
+    ]);
   });
 
   it('pops the request out into its own window', async () => {

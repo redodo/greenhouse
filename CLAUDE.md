@@ -477,7 +477,7 @@ Renderer (React, app/src/renderer)  ──ipcRenderer.invoke──►  Main (Ele
   — and run unprivileged on one published loopback port handed to it as
   `$LIVE_REVISION_PORT`. It is offered wherever a revision is shown (a request,
   the Codebase tab's picked revision, a GitHub PR — `LIVE_REVISION_SOURCE_KINDS`)
-  and as the first item of a request row's right-click menu, it is read from
+  and on a request row's right-click menu under Open in new window, it is read from
   *that* revision rather than from the base tip, and its container and image are
   reclaimed on the timers in Configuration → Containers. It opens in a **window
   of its own** (`LiveRevisionWindow.tsx`, `main.tsx`'s `#live=` route), which is
