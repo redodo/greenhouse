@@ -1,0 +1,32 @@
+<!doctype html>
+<!--
+  Harness for messaging a busy agent: the REAL RequestDetail on a stubbed IPC
+  layer, once with a turn running (Send / Interrupt & send) and once paused
+  (sending resumes) - see harness-send-message.tsx.
+  ./harness-send-message.bundle.js is built on the fly by
+  scripts/screenshot-send-message.sh (esbuild, gitignored); not checked in.
+-->
+<html data-theme="purple" data-mode="dark">
+  <head>
+    <meta charset="utf-8" />
+    <link rel="stylesheet" href="../src/renderer/src/styles.css" />
+    <style>
+      html,
+      body,
+      #root {
+        height: 100%;
+      }
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--text);
+        font-family:
+          'IBM Plex Sans', system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script src="./harness-send-message.bundle.js"></script>
+  </body>
+</html>

@@ -1,0 +1,28 @@
+{# The human spoke to a busy agent (Orchestrator#sendMessage). Two deliveries share this
+   template: queued (the message waited for the previous turn to end on its own) and
+   interrupted (the human ended that turn to be read now). The difference the agent must
+   hear is what state its work is in: an interrupted turn stopped wherever it happened
+   to be, a finished one ended on ask_human/submit_for_review as usual. #}
+{% include "subprompts/preamble.njk" %}
+
+{% if interrupted %}
+The human interrupted your turn to send you this message:
+
+{{ body }}
+
+The interrupt stopped your previous turn wherever it happened to be: a file may be
+half-edited, a command may not have finished, and nothing was rolled back. Read the
+message, check what state the work is actually in, and continue, or change course if
+that is what it asks.
+{% else %}
+While you were working, the human sent you this message:
+
+{{ body }}
+
+It was written while your previous turn was still running, so it may not account for how
+that turn ended or for what you did after it was sent. Read it against where the work
+stands now and continue, or change course if that is what it asks.
+{% endif %}
+Then finish the turn as usual: commit and call submit_for_review with a reply that says
+where things stand, or ask_human if the message leaves you genuinely blocked on a decision
+only the human can make.

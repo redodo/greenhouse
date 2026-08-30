@@ -8668,6 +8668,13 @@ tr.hunk.gap-only td {
   font-size: 11px;
   color: var(--muted);
 }
+/* Beside the send buttons: when the message reaches the agent (queued for the
+   turn's end / read once available / sending resumes a paused agent). The one
+   fact that separates the two buttons, so it reads as part of that row. */
+.composer-hint {
+  font-size: 11.5px;
+  color: var(--muted);
+}
 
 /* Slack-style attachment previews below the comment box */
 .attach-strip {

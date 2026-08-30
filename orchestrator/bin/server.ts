@@ -168,6 +168,8 @@ const handlers = {
   markTaskUnread: ({ taskId }: { taskId: string }) => orch.markTaskUnread(taskId),
   answerClarification: ({ taskId, answers }: { taskId: string; answers: string }) =>
     orch.answerClarification(taskId, answers),
+  sendMessage: ({ taskId, body, interrupt }: { taskId: string; body: string; interrupt: boolean }) =>
+    orch.sendMessage(taskId, body, { interrupt }),
   retryTask: ({ taskId }: { taskId: string }) => orch.retryTask(taskId),
   pauseTask: ({ taskId }: { taskId: string }) => orch.pauseTask(taskId),
   resumeTask: ({ taskId }: { taskId: string }) => orch.resumeTask(taskId),

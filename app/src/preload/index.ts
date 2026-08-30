@@ -373,6 +373,8 @@ const api = {
     ipcRenderer.invoke('orchestrator:cmd', 'markTaskUnread', { taskId }),
   answerClarification: (taskId: string, answers: string) =>
     ipcRenderer.invoke('orchestrator:cmd', 'answerClarification', { taskId, answers }),
+  sendMessage: (taskId: string, body: string, interrupt: boolean) =>
+    ipcRenderer.invoke('orchestrator:cmd', 'sendMessage', { taskId, body, interrupt }),
   getReview: (source: ReviewSource) => ipcRenderer.invoke('orchestrator:cmd', 'getReview', { source }),
   getDiff: (source: ReviewSource, ref: string) =>
     ipcRenderer.invoke('orchestrator:cmd', 'getDiff', { source, ref }),

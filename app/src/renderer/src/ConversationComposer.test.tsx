@@ -1,0 +1,119 @@
+// The composer's third mode: messaging an agent that is busy (QUEUED/WORKING/
+// REBASING, paused or not). What's pinned down is the choice the two buttons
+// offer (queue for when the current turn ends vs interrupt it now), which
+// api call each one makes, that the interrupt option only exists while a turn
+// is actually running, and that a paused request says sending resumes it.
+import React from 'react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { cleanup, render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import RequestDetail from './RequestDetail';
+import { makeTask } from './test-fixtures';
+import type { Task } from './env';
+import { flushComposerDrafts } from './composer-draft';
+
+function installApi(): Record<string, ReturnType<typeof vi.fn>> {
+  const api: Record<string, ReturnType<typeof vi.fn>> = {
+    getConversation: vi.fn().mockResolvedValue({ messages: [], widgets: [], suggestions: [] }),
+    getConfig: vi.fn().mockResolvedValue({ accounts: [], settings: {} }),
+    getActivity: vi.fn().mockResolvedValue({ items: [] }),
+    onEvent: vi.fn().mockReturnValue(() => {}),
+    sendMessage: vi.fn().mockResolvedValue(undefined),
+    answerClarification: vi.fn().mockResolvedValue(undefined),
+  };
+  (window as unknown as { api: typeof api }).api = new Proxy(api, {
+    get: (target, prop: string) => target[prop] ?? vi.fn().mockResolvedValue(undefined),
+  });
+  return api;
+}
+
+function installDomStubs(): void {
+  Element.prototype.scrollIntoView = vi.fn();
+  (globalThis as any).ResizeObserver = class {
+    observe(): void {}
+    unobserve(): void {}
+    disconnect(): void {}
+  };
+  (globalThis as any).IntersectionObserver = class {
+    observe(): void {}
+    unobserve(): void {}
+    disconnect(): void {}
+  };
+}
+
+const box = (): HTMLElement => document.querySelector('.convo-composer .rich-input') as HTMLElement;
+
+async function openRequest(task: Task): Promise<void> {
+  render(<RequestDetail key={task.id} task={task} />);
+  await screen.findByLabelText(/Message the agent/);
+}
+
+describe('messaging a busy agent from the composer', () => {
+  beforeEach(installDomStubs);
+  afterEach(() => {
+    cleanup();
+    vi.restoreAllMocks();
+    delete (window as any).api;
+    flushComposerDrafts();
+    localStorage.clear();
+  });
+
+  it('offers queue and interrupt while a turn is running, and sends the right call for each', async () => {
+    const api = installApi();
+    await openRequest(makeTask({ id: 'u1', lifecycle: 'WORKING', run_state: 'running', head_commit: null }));
+
+    await userEvent.type(box(), 'also rename the flag');
+    await userEvent.click(screen.getByRole('button', { name: 'Send' }));
+    expect(api.sendMessage).toHaveBeenCalledWith('u1', 'also rename the flag', false);
+    expect(screen.getByText('The agent reads this when its current turn ends.')).toBeTruthy();
+
+    await userEvent.type(box(), 'stop, wrong file');
+    await userEvent.click(screen.getByRole('button', { name: 'Interrupt & send' }));
+    expect(api.sendMessage).toHaveBeenCalledWith('u1', 'stop, wrong file', true);
+  });
+
+  it('Mod+Enter takes the safe default: queue, never interrupt', async () => {
+    const api = installApi();
+    await openRequest(makeTask({ id: 'u2', lifecycle: 'WORKING', run_state: 'running', head_commit: null }));
+
+    await userEvent.type(box(), 'one more thing');
+    await userEvent.keyboard('{Control>}{Enter}{/Control}');
+    expect(api.sendMessage).toHaveBeenCalledWith('u2', 'one more thing', false);
+  });
+
+  it('offers only queueing when nothing is running to interrupt', async () => {
+    installApi();
+    await openRequest(makeTask({ id: 'u3', lifecycle: 'QUEUED', run_state: 'idle', head_commit: null }));
+
+    expect(screen.getByRole('button', { name: 'Send' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Interrupt & send' })).toBeNull();
+    expect(screen.getByText('The agent reads this as soon as it is available.')).toBeTruthy();
+  });
+
+  it('says that sending to a paused request resumes it', async () => {
+    installApi();
+    await openRequest(makeTask({ id: 'u4', lifecycle: 'WORKING', run_state: 'running', paused: 1, head_commit: null }));
+
+    expect(screen.getByText('The agent is paused; sending resumes it.')).toBeTruthy();
+    // Both options stay on offer: resume-and-wait vs resume-and-interrupt.
+    expect(screen.getByRole('button', { name: 'Send' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Interrupt & send' })).toBeTruthy();
+  });
+
+  it('leaves the clarification composer as it was', async () => {
+    const api = installApi();
+    render(
+      <RequestDetail
+        key="u5"
+        task={makeTask({ id: 'u5', lifecycle: 'CLARIFYING', waiting_for: 'human' })}
+      />,
+    );
+    await screen.findByLabelText(/Answer the agent/);
+
+    expect(screen.queryByRole('button', { name: 'Interrupt & send' })).toBeNull();
+    await userEvent.type(box(), 'the second option');
+    await userEvent.click(screen.getByRole('button', { name: 'Send answers' }));
+    expect(api.answerClarification).toHaveBeenCalledWith('u5', 'the second option');
+    expect(api.sendMessage).not.toHaveBeenCalled();
+  });
+});

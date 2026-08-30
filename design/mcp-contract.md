@@ -133,7 +133,7 @@ prompt text**, not as a tool return value.
   "not enabled".
 - **Turn channel:** `<repo>/.agent/turn.json`, written by the orchestrator
   (`writeTurnMode`) beside the signal channel before each turn:
-  `{"turn_id": "…", "reason": "initial|clarify_answers|review_batch|rebase|side_question"}`.
+  `{"turn_id": "…", "reason": "initial|clarify_answers|review_batch|rebase|human_message|side_question"}`.
   The server is spawned once with the long-lived `claude` process and driven
   across every turn, so its env can't say which turn is current; it re-reads
   this per tool call. It exists because **which terminal tool may end a turn

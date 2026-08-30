@@ -22,7 +22,7 @@ export type Lifecycle =
   | 'REBASING' | 'ADOPTED' | 'MERGED' | 'ABANDONED' | 'FAILED';
 export type RunState = 'idle' | 'running' | 'blocked';
 export type Mergeability = 'UNKNOWN' | 'CLEAN' | 'CONFLICTS';
-export type TurnReason = 'initial' | 'clarify_answers' | 'review_batch' | 'rebase' | 'side_question';
+export type TurnReason = 'initial' | 'clarify_answers' | 'review_batch' | 'rebase' | 'human_message' | 'side_question';
 export type TurnStatus = 'queued' | 'running' | 'done' | 'failed';
 export type ThreadStatus = 'open' | 'resolved' | 'outdated';
 export type CheckStatus = 'pending' | 'running' | 'passed' | 'failed' | 'error';
@@ -110,7 +110,7 @@ export type TaskRow = {
 export type TurnRow = {
   id: string;
   task_id: string;
-  reason: TurnReason; // initial|clarify_answers|review_batch|rebase
+  reason: TurnReason; // initial|clarify_answers|review_batch|rebase|human_message|side_question
   prompt: string;
   status: TurnStatus; // queued|running|done|failed
   enqueued_at: number;
@@ -166,7 +166,7 @@ export type MessageRow = {
   kind: string; // request | answer | review | rebase | questions | reply | submission | commits | integration
   body: string; // markdown
   payload: string | null; // JSON extras (questions, thread ids, …)
-  turn_id: string | null; // agent messages: the turn that produced this reply
+  turn_id: string | null; // agent messages: the turn that produced this reply; human messages: the turn this one interrupted (sendMessage)
   created_at: number;
 };
 

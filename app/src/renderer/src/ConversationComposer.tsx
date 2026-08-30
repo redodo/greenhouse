@@ -1,6 +1,10 @@
 // The reply box at the foot of a request's conversation: answering the agent's
-// questions while CLARIFYING, or replying to a submission (which also sends any
-// pending review comments) while AWAITING_REVIEW.
+// questions while CLARIFYING, replying to a submission (which also sends any
+// pending review comments) while AWAITING_REVIEW, or, while the agent is busy
+// (QUEUED/WORKING/REBASING, paused or not), messaging it anyway: sent for
+// when its current turn ends, or delivered immediately by interrupting that
+// turn. Sending to a paused request resumes it (the orchestrator's rule; the
+// hint under the buttons says so).
 //
 // It is its own component for one reason: the text is state, and state re-renders
 // whoever owns it. Owned by RequestDetail, every keystroke re-rendered the whole
@@ -19,7 +23,7 @@ import type { Attachments } from './attachments';
 import { loadComposerDraft, saveComposerDraft } from './composer-draft';
 import { playActionSound } from './sounds';
 
-export type ComposerMode = 'answer' | 'review';
+export type ComposerMode = 'answer' | 'review' | 'update';
 
 // Footnote under the reply box: how much context the task's Claude Code session
 // is holding right now — what the agent will resume the next turn with, so a
@@ -45,6 +49,8 @@ export default function ConversationComposer({
   attach,
   pendingComments,
   contextTokens,
+  paused = false,
+  canInterrupt = false,
 }: {
   taskId: string;
   mode: ComposerMode;
@@ -53,6 +59,11 @@ export default function ConversationComposer({
   /** Review comments written but not yet sent, which `review` mode sends along. */
   pendingComments: number;
   contextTokens: number;
+  /** The request is paused; sending (any mode, either button) resumes it. */
+  paused?: boolean;
+  /** `update` mode: a turn is in flight (run_state 'running'), so there is
+   *  something to interrupt; without one the message can only queue. */
+  canInterrupt?: boolean;
 }): React.ReactElement {
   const [answer, setAnswer] = useState(() => loadComposerDraft(taskId));
   const [sending, setSending] = useState(false);
@@ -69,14 +80,16 @@ export default function ConversationComposer({
     !!answer.trim() || !attach.isEmpty || (mode === 'review' && pendingComments > 0);
 
   // Guarded against a second entry as well as against nothing to send: the
-  // button is `disabled` while a send is in flight, but Mod+Enter reaches this
-  // straight from the editor and has no disabled state of its own.
-  const send = async (): Promise<void> => {
+  // buttons are `disabled` while a send is in flight, but Mod+Enter reaches
+  // this straight from the editor and has no disabled state of its own. In
+  // `update` mode Mod+Enter takes the safe default (queue), never interrupt.
+  const send = async (interrupt = false): Promise<void> => {
     if (!canSend || sending) return;
     setSending(true);
     try {
       const body = attach.withAttachments(answer);
-      if (mode === 'answer') await window.api.answerClarification(taskId, body);
+      if (mode === 'update') await window.api.sendMessage(taskId, body, interrupt);
+      else if (mode === 'answer') await window.api.answerClarification(taskId, body);
       else await window.api.submitReview(taskId, body || undefined);
       playActionSound('newComment');
       editAnswer('');
@@ -86,6 +99,16 @@ export default function ConversationComposer({
     }
   };
 
+  // The line that says when the message reaches the agent; the two buttons
+  // differ only in that, so it sits beside them rather than in each title.
+  const hint = paused
+    ? 'The agent is paused; sending resumes it.'
+    : mode === 'update'
+      ? canInterrupt
+        ? 'The agent reads this when its current turn ends.'
+        : 'The agent reads this as soon as it is available.'
+      : null;
+
   return (
     <section className="convo-composer">
       <CommentBox
@@ -93,23 +116,46 @@ export default function ConversationComposer({
         placeholder={
           mode === 'answer'
             ? 'Answer the agent… (drop a file or paste a screenshot to attach)'
-            : 'Reply to the agent… sends any pending review comments and hands it the turn'
+            : mode === 'update'
+              ? 'Message the agent… (drop a file or paste a screenshot to attach)'
+              : 'Reply to the agent… sends any pending review comments and hands it the turn'
         }
         value={answer}
         attach={attach}
         onChange={editAnswer}
-        onSubmit={send}
+        onSubmit={() => send(false)}
       />
       <div className="clarify-actions">
-        <button className="primary" onClick={send} disabled={sending || !canSend}>
+        <button
+          className="primary"
+          onClick={() => send(false)}
+          disabled={sending || !canSend}
+          title={
+            mode === 'update' && canInterrupt
+              ? 'The agent reads this message when its current turn ends'
+              : undefined
+          }
+        >
           {sending
             ? 'Sending…'
             : mode === 'answer'
               ? 'Send answers'
-              : pendingComments > 0
-                ? `Reply & send ${pendingComments} pending comment${pendingComments === 1 ? '' : 's'}`
-                : 'Reply'}
+              : mode === 'update'
+                ? 'Send'
+                : pendingComments > 0
+                  ? `Reply & send ${pendingComments} pending comment${pendingComments === 1 ? '' : 's'}`
+                  : 'Reply'}
         </button>
+        {mode === 'update' && canInterrupt && (
+          <button
+            onClick={() => send(true)}
+            disabled={sending || !canSend}
+            title="End the agent's current turn now and hand it this message"
+          >
+            Interrupt &amp; send
+          </button>
+        )}
+        {hint && <span className="composer-hint">{hint}</span>}
       </div>
       <AgentContextSize tokens={contextTokens} />
     </section>

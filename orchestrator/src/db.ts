@@ -86,7 +86,7 @@ CREATE TABLE IF NOT EXISTS task (
 CREATE TABLE IF NOT EXISTS turn (
   id           TEXT PRIMARY KEY,
   task_id      TEXT NOT NULL,
-  reason       TEXT NOT NULL,              -- initial|clarify_answers|review_batch|rebase
+  reason       TEXT NOT NULL,              -- initial|clarify_answers|review_batch|rebase|human_message|side_question
   prompt       TEXT NOT NULL,
   status       TEXT NOT NULL,              -- queued|running|done|failed
   enqueued_at  INTEGER NOT NULL,
@@ -152,7 +152,7 @@ CREATE TABLE IF NOT EXISTS message (
   kind       TEXT NOT NULL,        -- request | answer | review | rebase | questions | reply | submission | commits | integration
   body       TEXT NOT NULL,        -- markdown
   payload    TEXT,                 -- JSON extras (questions, thread ids, …)
-  turn_id    TEXT,                 -- agent messages: the turn that produced this reply
+  turn_id    TEXT,                 -- agent messages: the turn that produced this reply; human messages: the turn this one interrupted (sendMessage)
   created_at INTEGER NOT NULL
 );
 

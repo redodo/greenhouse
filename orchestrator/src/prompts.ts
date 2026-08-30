@@ -65,7 +65,7 @@ export function buildSideQuestionPrompt(
 
 // The turn reasons that have a template of their own. Anything else is a bug in
 // the caller, not a prompt we should improvise.
-const REASONS = new Set(['initial', 'clarify_answers', 'review_batch', 'rebase']);
+const REASONS = new Set(['initial', 'clarify_answers', 'review_batch', 'rebase', 'human_message']);
 
 // Everything a turn's template needs that is not on the task row.
 export type PromptExtra = {
@@ -75,6 +75,10 @@ export type PromptExtra = {
   additionalPrompt?: string;
   answers?: unknown;
   comments?: string;
+  // human_message: the message itself, and whether it ended the previous turn
+  // (sendMessage with interrupt) rather than waiting for it to finish.
+  body?: string;
+  interrupted?: boolean;
 };
 
 export function buildPrompt(
@@ -109,5 +113,7 @@ export function buildPrompt(
     standing: String(extra.additionalPrompt || '').trim(),
     answers: extra.answers,
     comments: extra.comments,
+    body: extra.body,
+    interrupted: !!extra.interrupted,
   });
 }

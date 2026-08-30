@@ -1354,15 +1354,24 @@ export default function RequestDetail({
 
   // The conversation composer: replying hands the turn to the agent. While
   // CLARIFYING the reply answers the questions; while AWAITING_REVIEW it goes
-  // out as a review (overall note + any pending code comments).
+  // out as a review (overall note + any pending code comments); while the
+  // agent is busy (QUEUED/WORKING/REBASING, including paused or rate-limited,
+  // which are the same lifecycles) it stays available as an 'update': sent for
+  // when the running turn ends, or delivered now by interrupting it.
   const pendingComments = meta?.pending ?? 0;
-  const composerMode: 'answer' | 'review' | null =
-    task.lifecycle === 'CLARIFYING' ? 'answer' : task.lifecycle === 'AWAITING_REVIEW' ? 'review' : null;
+  const composerMode: 'answer' | 'review' | 'update' | null =
+    task.lifecycle === 'CLARIFYING'
+      ? 'answer'
+      : task.lifecycle === 'AWAITING_REVIEW'
+        ? 'review'
+        : ['QUEUED', 'WORKING', 'REBASING'].includes(task.lifecycle)
+          ? 'update'
+          : null;
   // Where a drawing edited in this pane goes when the human hits "Copy to
-  // message" — this composer's own attachment strip (drawing.tsx). Null while
-  // the turn is the agent's and there is no compose box on screen: the editor
-  // still opens on an old drawing, it just says there's nowhere to copy to
-  // rather than dropping the copy into a strip nobody can see.
+  // message" — this composer's own attachment strip (drawing.tsx). Null when
+  // there is no compose box on screen (an integrated or failed request): the
+  // editor still opens on an old drawing, it just says there's nowhere to copy
+  // to rather than dropping the copy into a strip nobody can see.
   const answerSink = useMemo(
     () => (composerMode ? { put: answerAttach.put } : null),
     [composerMode, answerAttach.put],
@@ -1712,6 +1721,8 @@ export default function RequestDetail({
                   attach={answerAttach}
                   pendingComments={pendingComments}
                   contextTokens={task.context_tokens}
+                  paused={!!task.paused}
+                  canInterrupt={running}
                 />
               )}
             </div>

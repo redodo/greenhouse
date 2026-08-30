@@ -34,6 +34,9 @@ export type TurnOutcome = {
   exited?: boolean;
   code?: number | null;
   err?: string;
+  // Set when the human ended this turn (interruptTurn); runTurn classifies
+  // that as a deliberate end, not a failure or a turn that stopped short.
+  interrupted?: boolean;
 };
 
 export class ClaudeSession {
@@ -48,6 +51,7 @@ export class ClaudeSession {
   declare _ws: fs.WriteStream | null;
   declare _turnResolve: ((outcome: TurnOutcome) => void) | null;
   declare _endTimers: NodeJS.Timeout[] | null;
+  declare _interrupted: boolean;
 
   constructor(proc: ChildProcess) {
     this.proc = proc;
@@ -65,6 +69,7 @@ export class ClaudeSession {
     this._ws = null; // per-turn stream-log write stream
     this._turnResolve = null; // resolves the in-flight turn (result or exit)
     this._endTimers = null; // scheduled interrupt/kill for a terminal turn
+    this._interrupted = false; // the human ended the current turn (interruptTurn)
 
     proc.stdout!.on('data', (d: Buffer) => this._ingest(d));
     proc.stderr!.on('data', (d: Buffer) => this._appendStderr(d));
@@ -122,7 +127,15 @@ export class ClaudeSession {
     const r = this._turnResolve;
     if (!r) return;
     this._turnResolve = null;
-    r(outcome);
+    r(this._interrupted ? { ...outcome, interrupted: true } : outcome);
+  }
+
+  // Is a turn currently awaiting its `result` (or the process's death)? What
+  // interruptTurn acts on, exposed so the orchestrator can tell "a turn is
+  // streaming right now" from "the task is merely marked running" (building
+  // its container, between nudges); the latter has nothing to interrupt.
+  get turnInFlight(): boolean {
+    return this._turnResolve !== null;
   }
 
   // Send a user message and resolve when the turn ends (its `result` event) or
@@ -133,6 +146,7 @@ export class ClaudeSession {
     // Per-turn state — don't accumulate across the session's life.
     this._stderr = '';
     this._lastResult = null;
+    this._interrupted = false;
     if (this._ws) { this._ws.end(); this._ws = null; }
     if (logFile) {
       this._ws = fs.createWriteStream(logFile);
@@ -166,6 +180,22 @@ export class ClaudeSession {
       setTimeout(() => this._interrupt(), graceMs),
       setTimeout(() => this.kill('SIGKILL'), 2 * graceMs),
     ];
+  }
+
+  // End the in-flight turn NOW because the human asked to (sendMessage with
+  // interrupt): the same control-protocol interrupt scheduleTurnEnd sends after
+  // its grace, sent immediately, with the same SIGKILL backstop if the agent
+  // ignores it. Marks the turn's outcome `interrupted`, which is how runTurn's
+  // classification tells this (a deliberate end; the message's turn is already
+  // queued) from a turn that stopped short on its own (nudge) or died (failure).
+  // No-op with no turn in flight. If a terminal signal already scheduled the
+  // end (scheduleTurnEnd), its timers stay and only the interrupt is brought
+  // forward; the turn was ending anyway, and sawTerminal classifies it first.
+  interruptTurn(killAfterMs: number) {
+    if (!this.alive || !this._turnResolve) return;
+    this._interrupted = true;
+    if (!this._endTimers) this._endTimers = [setTimeout(() => this.kill('SIGKILL'), killAfterMs)];
+    this._interrupt();
   }
 
   _clearEndTimers() {

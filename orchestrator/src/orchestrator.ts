@@ -400,6 +400,7 @@ const TURN_TERMINAL_TOOLS = {
   clarify_answers: WORK_TURN_TERMINALS,
   review_batch: WORK_TURN_TERMINALS,
   rebase: WORK_TURN_TERMINALS,
+  human_message: WORK_TURN_TERMINALS,
   side_question: new Set(['answer_side_question']),
 };
 
@@ -794,6 +795,7 @@ const START_LIFECYCLE: Partial<Record<TurnReason, Lifecycle>> = {
   clarify_answers: 'WORKING',
   review_batch: 'WORKING',
   rebase: 'REBASING',
+  human_message: 'WORKING',
 };
 
 // What the Live Revision button knows about one revision: whether it can be
@@ -2466,6 +2468,62 @@ export class Orchestrator extends EventEmitter {
     // blocked -> idle and waits for a slot — the stale flag resurfaces as a
     // spurious "needs you" even though nothing is required from the human.
     this.updateTask(taskId, { waiting_for: null, updated_at: now(), unread: 0 }); // turn-take: human -> ai
+    this.resumeIfPaused(task);
+    this.emitTask(taskId);
+    this.tick();
+  }
+
+  // Replying to a paused request resumes it: a reply asks the agent to act,
+  // and the scheduler never starts a turn on a paused task (nextQueuedTurn),
+  // so without this the turn just enqueued would sit until the human also
+  // noticed the ⏸ and pressed Resume. The paused flag clears synchronously
+  // inside resumeTask, so the caller's own tick() already schedules; the
+  // container thaw it kicks off races ensureContainer's (idempotent unpauses).
+  resumeIfPaused(task: TaskRow) {
+    if (task.paused) this.resumeTask(task.id).catch(() => {});
+  }
+
+  // The human speaks to a busy agent. An answer (answerClarification) or a
+  // review reply (submitReview) hands over a turn the agent asked for; this is
+  // the remaining case: the agent is mid-turn, queued, blocked or paused, and
+  // the human has something to tell it anyway. The message lands in the
+  // conversation now and reaches the agent as a `human_message` turn: queued
+  // behind the running turn by default (the agent reads it when that turn
+  // ends), or immediately with `interrupt`, which ends the running turn
+  // through the same control-protocol interrupt a terminal signal uses
+  // (ClaudeSession.interruptTurn); the process survives it, so the message
+  // turn reuses the warm session. On a paused request either form resumes it
+  // first: sending a message is asking the agent to act on it.
+  sendMessage(taskId: string, body: string, { interrupt = false }: { interrupt?: boolean } = {}) {
+    const task = this.requireTask(taskId);
+    if (!['QUEUED', 'CLARIFYING', 'WORKING', 'AWAITING_REVIEW', 'REBASING'].includes(task.lifecycle)) {
+      throw new Error(`this request's agent is not running (${task.lifecycle})`);
+    }
+    // Only a turn actually streaming in a live process can be interrupted:
+    // a task that is merely marked running (building its container, between
+    // nudges), queued or blocked has nothing to cut short, so the message
+    // just queues and the turn machinery delivers it as soon as it can.
+    const session = this.liveSessions.get(taskId);
+    const interrupting = interrupt && !!session?.alive && session.turnInFlight;
+    // An interrupting message records the interrupted turn as its turn_id:
+    // that turn ends without a questions/submission message of its own, and
+    // the timeline shows a finished turn's activity with the message that
+    // references it (RequestDetail's grouping); without this the interrupted
+    // work's steps would drop out of the conversation at the next turn.
+    this.addMessage(taskId, {
+      author: 'human', kind: 'answer', body,
+      turnId: interrupting ? this.runningTurnId(taskId) : null,
+    });
+    this.enqueueTurn(
+      taskId,
+      'human_message',
+      this.turnPrompt('human_message', task, { body, interrupted: interrupting }),
+    );
+    this.updateTask(taskId, { waiting_for: null, updated_at: now(), unread: 0 }); // turn-take: human -> ai
+    // Resume before interrupting: a paused container's claude is frozen and
+    // would not read the interrupt until thawed.
+    this.resumeIfPaused(task);
+    if (interrupting) session!.interruptTurn(TERMINAL_SIGNAL_GRACE_MS);
     this.emitTask(taskId);
     this.tick();
   }
@@ -2635,8 +2693,16 @@ export class Orchestrator extends EventEmitter {
          FROM turn WHERE id=?`,
       )
       .get(turnId);
+    // 'answer' is the human message that ended this turn (sendMessage with
+    // interrupt): the only message an interrupted turn has, so the timeline's
+    // activity card reads the duration/cost off it. The ORDER BY keeps a real
+    // terminal message ahead of it in the race where the agent submitted just
+    // as the human interrupted.
     const msg = this.db
-      .prepare<Pick<MessageRow, 'id' | 'payload'>>(`SELECT id, payload FROM message WHERE turn_id=? AND kind IN ('questions','submission')`)
+      .prepare<Pick<MessageRow, 'id' | 'payload'>>(
+        `SELECT id, payload FROM message WHERE turn_id=? AND kind IN ('questions','submission','answer')
+         ORDER BY CASE WHEN kind='answer' THEN 1 ELSE 0 END, created_at LIMIT 1`,
+      )
       .get(turnId);
     if (!t || !msg) return;
     // How long the agent actually worked this turn (started_at → ended_at, both
@@ -4027,6 +4093,7 @@ export class Orchestrator extends EventEmitter {
     });
     this.enqueueTurn(taskId, 'review_batch', this.turnPrompt('review_batch', task, { comments }));
     this.updateTask(taskId, { updated_at: now(), unread: 0 }); // turn-take: human -> ai
+    this.resumeIfPaused(task);
     this.emit('thread:updated', { taskId });
     this.emitTask(taskId);
     this.tick();
@@ -4856,6 +4923,12 @@ export class Orchestrator extends EventEmitter {
       // START_LIFECYCLE) — the request is still awaiting review, it's just
       // answering a question while it waits.
       ...(START_LIFECYCLE[turn.reason] ? { lifecycle: START_LIFECYCLE[turn.reason] } : {}),
+      // A queued human_message turn can start right after the previous turn
+      // parked the task on ask_human (the message was sent before the
+      // questions landed): waiting_for='human' would then outlive this turn
+      // and resurface as a spurious "needs you" if it is ever requeued; the
+      // same stale flag answerClarification clears for the same reason.
+      ...(turn.reason === 'human_message' ? { waiting_for: null } : {}),
       error: null,
     });
     this.emitTask(task.id);
@@ -5145,6 +5218,19 @@ export class Orchestrator extends EventEmitter {
           // rate-limit path does: Unabandon ticks the scheduler and it replays.
           this.killSession(task.id);
           this.updateTurn(turn.id, { status: 'queued', started_at: null });
+        } else if (outcome.interrupted) {
+          // The human ended this turn to hand the agent a message (sendMessage
+          // with interrupt): a deliberate end, not a failure and not a turn
+          // that stopped short, so no nudge. The message's own turn is already
+          // queued, so the finally block's tick() starts it: in this same warm
+          // session when the interrupt landed, or from a fresh --resume when
+          // the agent ignored it and the SIGKILL backstop killed the process.
+          if (outcome.exited) this.killSession(task.id);
+          this.updateTurn(turn.id, { status: 'done', ended_at: now() });
+          // No questions/submission message exists for this turn; the human
+          // message that ended it carries its turn_id instead, and this puts
+          // the turn's duration/cost on it for the timeline's activity card.
+          this.finalizeTurnCost(task.id, turn.id);
         } else if (!outcome.exited && !outcome.result?.is_error && nudges < MAX_NUDGES) {
           // Turn ended cleanly but no terminal signal: the agent stopped short.
           // Nudge the same live session and re-classify (see the loop comment).

@@ -66,7 +66,7 @@ CREATE TABLE task (
 CREATE TABLE turn (
   id           TEXT PRIMARY KEY,
   task_id      TEXT NOT NULL,
-  reason       TEXT NOT NULL,   -- 'initial'|'clarify_answers'|'review_batch'|'rebase'
+  reason       TEXT NOT NULL,   -- 'initial'|'clarify_answers'|'review_batch'|'rebase'|'human_message'|'side_question'
   prompt       TEXT NOT NULL,   -- the text handed to `claude -r`
   status       TEXT NOT NULL,   -- 'queued'|'running'|'done'|'failed'
   enqueued_at  INTEGER NOT NULL,
@@ -200,6 +200,7 @@ Turn triggers (each creates a `turn` row with `status='queued'`):
 | Human answered `ask_human`         | `clarify_answers` | formatted answers                       | `WORKING` |
 | Human clicked **Submit Review**    | `review_batch`    | comments + referenced hunks             | `AWAITING_REVIEW`→(work) |
 | Human clicked **Rebase with agent**| `rebase`          | "fetch <base> fresh, rebase onto FETCH_HEAD, resolve" | `REBASING` |
+| Human messaged a busy agent        | `human_message`   | the message, worded for how it arrived (queued behind the running turn, or delivered by interrupting it) | `WORKING` |
 | Human asked about selected code    | `side_question`   | the selected snippet + that chat so far | *unchanged*† |
 
 \* The first turn starts in `WORKING`; if the agent calls `ask_human`, lifecycle
@@ -210,6 +211,18 @@ explanation, not work, so it is the one turn that leaves `lifecycle` alone —
 the request stays `AWAITING_REVIEW` while it answers. It still queues and holds
 a slot like any other turn; it just ends on `answer_side_question` instead, and
 a failure reports into that chat rather than failing the request.
+
+A `human_message` turn (`Orchestrator#sendMessage`) is how the reply box stays
+usable while the agent is busy, and on a paused request, where sending also
+resumes it. The message is appended to the conversation at once and delivered
+to the agent as this turn. By default it queues behind the running turn, so the
+agent reads it when that turn ends; with `interrupt` the orchestrator ends the
+running turn immediately through the same control-protocol interrupt a terminal
+signal uses (`ClaudeSession.interruptTurn`), keeping the process alive so the
+message turn reuses the warm session. A turn ended this way is classified
+`done`, never `FAILED` and never nudged, and the interrupting message records
+that turn's id (`message.turn_id`) so the conversation keeps showing the
+interrupted work's activity.
 
 ---
 
