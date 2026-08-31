@@ -158,6 +158,14 @@ function DiffStat({ additions, deletions }: { additions: number; deletions: numb
 // hydration step, so there's nothing to race against the task's own load.
 const scrollMemory = new Map<string, number>();
 
+// How long after a send the conversation keeps itself at the foot of the pane,
+// so the message rendering a moment later is scrolled to as well. See
+// scrollToLatest below.
+const FOLLOW_BOTTOM_MS = 1200;
+
+/** The offset at which a scroller shows the end of its content. */
+const bottomOf = (el: HTMLElement): number => Math.max(0, el.scrollHeight - el.clientHeight);
+
 const fmtStamp = (ts: number): string =>
   new Date(ts).toLocaleString([], {
     month: 'short',
@@ -1018,6 +1026,46 @@ export default function RequestDetail({
   );
   const { paneRef, stickyRef, spacerRef } = useStickyHead(task.id, restoreScroll);
 
+  // Sending a message puts the conversation at its foot, so the reply the
+  // human just wrote, and the agent's answer to it, are what they are looking
+  // at, instead of whatever part of the history they had scrolled back to.
+  //
+  // One assignment is not enough for that: the message is not in the DOM yet
+  // when the send resolves. It arrives with the conversation reload the
+  // orchestrator's event triggers, which grows the pane afterwards, so the
+  // bottom is re-applied for a short window (the ResizeObserver below) rather
+  // than computed once. The writes go through `restore`, which records each one
+  // as its own echo, so onScroll does not read them as the human scrolling.
+  const followBottom = useRef(false);
+  const followTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const taskId = task.id;
+  const scrollToLatest = useCallback(() => {
+    const scroller = paneRef.current?.closest('.detail') as HTMLElement | null;
+    if (!scroller) return;
+    followBottom.current = true;
+    if (followTimer.current) clearTimeout(followTimer.current);
+    // Long enough to cover the round trip that renders the sent message, short
+    // enough that the pane stops following before the agent's own activity
+    // starts arriving. Live output pinning the scroller is a different
+    // behaviour from the one this request asked for.
+    followTimer.current = setTimeout(() => {
+      followBottom.current = false;
+      // Where the scroller ended up is now this task's position: record it, the
+      // way onScroll records a scroll of the human's own, so neither the
+      // re-application nor a later restart puts the pane back above the message
+      // they just sent.
+      scrollMemory.set(taskId, scroller.scrollTop);
+      window.api.saveTaskScroll(taskId, scroller.scrollTop);
+    }, FOLLOW_BOTTOM_MS);
+    restore(scroller, bottomOf(scroller));
+  }, [paneRef, restore, taskId]);
+  useEffect(
+    () => () => {
+      if (followTimer.current) clearTimeout(followTimer.current);
+    },
+    [],
+  );
+
   useLayoutEffect(() => {
     const pane = paneRef.current;
     const sticky = stickyRef.current;
@@ -1031,6 +1079,9 @@ export default function RequestDetail({
       const ours = scroller.scrollTop === echo.current;
       echo.current = null;
       if (!trusted.current || ours) return;
+      // A scroll of the human's own ends the follow-to-bottom window early:
+      // they have said where they want to be looking.
+      followBottom.current = false;
       scrollMemory.set(task.id, scroller.scrollTop);
       if (saveTimer) clearTimeout(saveTimer);
       saveTimer = setTimeout(() => window.api.saveTaskScroll(task.id, scroller.scrollTop), 500);
@@ -1058,6 +1109,17 @@ export default function RequestDetail({
     // effect), which `pane`'s own ResizeObserver entry never sees since
     // pane's box size didn't change.
     const contentRo = new ResizeObserver(() => {
+      // Just after a send, the pane growing means the sent message has
+      // rendered: go to the new end of the content rather than back to the
+      // offset remembered from before it. The remembered offset is moved along
+      // with it, so the re-application has nothing left to undo once the
+      // window ends.
+      if (followBottom.current) {
+        const end = bottomOf(scroller);
+        scrollMemory.set(task.id, end);
+        if (scroller.scrollTop !== end) restore(scroller, end);
+        return;
+      }
       const mem = scrollMemory.get(task.id);
       if (mem != null && scroller.scrollTop !== mem) restore(scroller, mem);
     });
@@ -1727,6 +1789,7 @@ export default function RequestDetail({
                   contextTokens={task.context_tokens}
                   paused={!!task.paused}
                   canInterrupt={running}
+                  onSent={scrollToLatest}
                 />
                 </>
               )}

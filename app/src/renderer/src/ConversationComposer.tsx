@@ -59,6 +59,7 @@ export default function ConversationComposer({
   contextTokens,
   paused = false,
   canInterrupt = false,
+  onSent,
 }: {
   taskId: string;
   mode: ComposerMode;
@@ -72,6 +73,9 @@ export default function ConversationComposer({
   /** `update` mode: a turn is in flight (run_state 'running'), so there is
    *  something to interrupt; without one the message can only queue. */
   canInterrupt?: boolean;
+  /** Called once a message has actually been sent, so the pane can scroll its
+   *  conversation to the foot: what was just sent is then what is on screen. */
+  onSent?: () => void;
 }): React.ReactElement {
   const [answer, setAnswer] = useState(() => loadComposerDraft(taskId));
   const [sending, setSending] = useState(false);
@@ -102,6 +106,7 @@ export default function ConversationComposer({
       playActionSound('newComment');
       editAnswer('');
       attach.clear();
+      onSent?.();
     } finally {
       setSending(false);
     }
