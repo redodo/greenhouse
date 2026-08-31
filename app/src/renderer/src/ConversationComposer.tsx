@@ -106,7 +106,8 @@ export default function ConversationComposer({
   };
 
   // The line that says when the message reaches the agent; the two buttons
-  // differ only in that, so it sits beside them rather than in each title.
+  // differ only in that, so it sits directly under them rather than in each
+  // title.
   const hint = paused
     ? 'The agent is paused; sending resumes it.'
     : mode === 'update'
@@ -130,39 +131,46 @@ export default function ConversationComposer({
         attach={attach}
         onChange={editAnswer}
         onSubmit={() => send(false)}
+        // In the box's own bar rather than in a row beneath it: the send button
+        // belongs to the message being written, and inside the field's border it
+        // says so. Interrupt first and the primary last, which is the order a
+        // right-aligned group is read in: the rightmost button is the one the
+        // human means by default.
+        actions={
+          <>
+            {mode === 'update' && canInterrupt && (
+              <button
+                onClick={() => send(true)}
+                disabled={sending || !canSend}
+                title="End the agent's current turn now and hand it this message"
+              >
+                Interrupt &amp; send
+              </button>
+            )}
+            <button
+              className="primary"
+              onClick={() => send(false)}
+              disabled={sending || !canSend}
+              title={
+                mode === 'update' && canInterrupt
+                  ? 'The agent reads this message when its current turn ends'
+                  : undefined
+              }
+            >
+              {sending
+                ? 'Sending…'
+                : mode === 'answer'
+                  ? 'Send answers'
+                  : mode === 'update'
+                    ? 'Send'
+                    : pendingComments > 0
+                      ? `Reply & send ${pendingComments} pending comment${pendingComments === 1 ? '' : 's'}`
+                      : 'Reply'}
+            </button>
+          </>
+        }
       />
-      <div className="clarify-actions">
-        <button
-          className="primary"
-          onClick={() => send(false)}
-          disabled={sending || !canSend}
-          title={
-            mode === 'update' && canInterrupt
-              ? 'The agent reads this message when its current turn ends'
-              : undefined
-          }
-        >
-          {sending
-            ? 'Sending…'
-            : mode === 'answer'
-              ? 'Send answers'
-              : mode === 'update'
-                ? 'Send'
-                : pendingComments > 0
-                  ? `Reply & send ${pendingComments} pending comment${pendingComments === 1 ? '' : 's'}`
-                  : 'Reply'}
-        </button>
-        {mode === 'update' && canInterrupt && (
-          <button
-            onClick={() => send(true)}
-            disabled={sending || !canSend}
-            title="End the agent's current turn now and hand it this message"
-          >
-            Interrupt &amp; send
-          </button>
-        )}
-        {hint && <span className="composer-hint">{hint}</span>}
-      </div>
+      {hint && <p className="composer-hint">{hint}</p>}
       <AgentContextSize tokens={contextTokens} />
     </section>
   );

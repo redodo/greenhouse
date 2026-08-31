@@ -36,7 +36,6 @@ import { BranchIcon, CommitIcon, IntegratedIcon } from './icons';
 import { useAttachments } from './attachments';
 import { useStickyHead } from './sticky-head';
 import { DrawingSinkProvider } from './drawing';
-import CommentBox from './comment-box';
 import { ThreadSnippet, type ThreadCode } from './thread-code';
 import { SplitButton } from './split-button';
 import { playActionSound } from './sounds';

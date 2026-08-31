@@ -51,7 +51,9 @@ await run(async (page) => {
 
   page.insertText('the border is the card’s, not the comment’s');
   await page.wait(1400);
-  await page.clickSel(`${card} .thread-actions button:nth-of-type(2)`); // Cancel
+  // Cancel: the first of the two buttons the reply box keeps in its own bar
+  // (Resolve and Delete stay in .thread-actions below it).
+  await page.clickSel(`${card} .cb-actions button:nth-of-type(1)`);
   await page.wait(1400);
   await still('cancelled');
   await page.wait(900);

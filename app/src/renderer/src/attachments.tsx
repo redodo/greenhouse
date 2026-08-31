@@ -106,8 +106,8 @@ export function splitAttachments(text: string): {
 }
 
 // Slack-style attachments for a comment box: pasted/dropped/picked images and
-// files collect in a list previewed below the box (AttachmentStrip), not inline
-// in the text, and are appended to the outgoing text on send (mcp-contract.md
+// files collect in a list previewed inside the box, between the field and its
+// bar (AttachmentStrip), not inline in the text, and are appended to the outgoing text on send (mcp-contract.md
 // §7). Both kinds are saved to the shared ~/.greenhouse/attachments store via the
 // main process, and what the text gets is the Markdown for that store URL — an
 // image for a screenshot (`attachment://img/…`), a link for a regular file
@@ -127,10 +127,10 @@ export function useAttachments(initial: Array<{ url: string; name?: string }> = 
   // rebuilt on every render for a change it catches once.
   const [revision, setRevision] = useState(0);
   const bump = useCallback(() => setRevision((r) => r + 1), []);
-  // Why a file wasn't attached, shown on the strip below the box (where the
-  // chip would have appeared) rather than in a native alert: it fires from
-  // inside a compose box the human is mid-sentence in, so it belongs next to
-  // the strip instead of modal over the whole window.
+  // Why a file wasn't attached, shown on the strip (where the chip would have
+  // appeared) rather than in a native alert: it fires from inside a compose box
+  // the human is mid-sentence in, so it belongs next to the strip instead of
+  // modal over the whole window.
   const [rejected, setRejected] = useState<string | null>(null);
   const addFiles = (files: File[] | FileList) => {
     setRejected(null);
@@ -288,7 +288,7 @@ export function AttachmentStrip({
     Array.from(stripRef.current?.querySelectorAll<HTMLImageElement>('.attach-thumb img') ?? []);
   // Nothing attached, nothing to preview: the strip used to always hold the
   // "New drawing" button, so it was never empty — now that that lives on the
-  // toolbar, an empty strip is just a gap under the box. A refused file still
+  // toolbar, an empty strip is just a gap inside the box. A refused file still
   // has to say why, though, and this is where its chip would have gone.
   if (attach.isEmpty && !attach.rejected) return null;
   return (

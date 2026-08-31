@@ -47,6 +47,7 @@ function Box({
   minRows?: number;
   placeholder?: string;
   suggestBase?: typeof RANGE_BASE;
+  actions?: React.ReactNode;
 }): React.ReactElement {
   const attach = useAttachments();
   const [value, setValue] = useState(initial);
@@ -88,11 +89,13 @@ function Harness(): React.ReactElement {
             minRows={2}
             placeholder="Leave a comment"
             suggestBase={RANGE_BASE}
+            actions={
+              <>
+                <button>Cancel</button>
+                <button className="composer-add">Add comment</button>
+              </>
+            }
           />
-          <div>
-            <button>Add comment</button>
-            <button>Cancel</button>
-          </div>
         </div>
       </div>
     </>

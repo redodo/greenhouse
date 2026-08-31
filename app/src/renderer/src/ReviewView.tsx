@@ -3300,15 +3300,17 @@ function CommentComposer({
         suggestBase={suggestBase}
         onChange={setDraft}
         onSubmit={send}
+        actions={
+          <>
+            <button onClick={onCancel}>Cancel</button>
+            {/* The label says which lines it covers, so it's no handle for a
+                test or a capture to aim at — the class is. */}
+            <button className="composer-add" onClick={send}>
+              {buttonLabel}
+            </button>
+          </>
+        }
       />
-      <div>
-        {/* The label says which lines it covers, so it's no handle for a test or
-            a capture to aim at — the class is. */}
-        <button className="composer-add" onClick={send}>
-          {buttonLabel}
-        </button>
-        <button onClick={onCancel}>Cancel</button>
-      </div>
     </div>
   );
 }
@@ -3717,14 +3719,22 @@ export function ThreadCard({
                 onSubmit={() => {
                   if (!replying && (reply.trim() || !replyAttach.isEmpty)) sendReply();
                 }}
+                // Only the two that act on the reply itself. Resolve and Delete
+                // act on the thread and stay in the row below, where the folded
+                // state has them too, so unfolding the box moves no button the
+                // human was about to click.
+                actions={
+                  <>
+                    {/* Discards the reply and folds the editor away, the same
+                        thing Cancel does on the diff's own composer. */}
+                    <button onClick={cancelReply}>Cancel</button>
+                    <button onClick={sendReply} disabled={replying || (!reply.trim() && replyAttach.isEmpty)}>
+                      {replying ? 'Replying…' : 'Reply'}
+                    </button>
+                  </>
+                }
               />
               <div className="thread-actions">
-                <button onClick={sendReply} disabled={replying || (!reply.trim() && replyAttach.isEmpty)}>
-                  {replying ? 'Replying…' : 'Reply'}
-                </button>
-                {/* Discards the reply and folds the editor away, the same thing
-                    Cancel does on the diff's own composer. */}
-                <button onClick={cancelReply}>Cancel</button>
                 {statusButton}
                 {deleteButton}
               </div>

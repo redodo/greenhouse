@@ -232,20 +232,20 @@ function Harness(): React.ReactElement {
             value={text}
             attach={attach}
             onChange={setText}
+            actions={
+              <button
+                className="primary"
+                disabled={!text.trim() && attach.isEmpty}
+                onClick={() => {
+                  setSent(attach.withAttachments(text));
+                  setText('');
+                  attach.clear();
+                }}
+              >
+                Send
+              </button>
+            }
           />
-          <div className="clarify-actions">
-            <button
-              className="primary"
-              disabled={!text.trim() && attach.isEmpty}
-              onClick={() => {
-                setSent(attach.withAttachments(text));
-                setText('');
-                attach.clear();
-              }}
-            >
-              Send
-            </button>
-          </div>
         </section>
       </div>
     </DrawingSinkProvider>

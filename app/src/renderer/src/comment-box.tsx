@@ -23,11 +23,20 @@ import {
 } from './icons';
 
 // The compose box every free-text field in the app is: the rich editor
-// (richtext.tsx) with GitHub's chrome around it — a **Write / Preview** split and
-// a row of icon-only format buttons — plus the attachment strip below it. One
+// (richtext.tsx), the attachment strip under it, and under that a bar holding a
+// **Write / Preview** split and a row of icon-only format buttons. One
 // component so a new request, a draft, a clarify answer, a review comment, a
 // thread reply, the review note and a deep-dive question are all the same box
 // rather than seven arrangements of two.
+//
+// The bar is the box's last row, and its right end is where a caller's own
+// buttons go (`actions` below): the conversation's Send, a thread's Reply and
+// Cancel. A send button inside the box it sends from reads as part of writing
+// the message rather than as separate chrome under it, and the box's border then
+// says as much: everything inside it is this one message. Not every box hands
+// its buttons over. The review-submit note keeps its Submit review in the
+// popover's own footer and a request form keeps Submit request beneath the whole
+// form, because in both the button commits more than this one field.
 //
 // Every button writes **Markdown**, as the literal characters that go on the
 // wire (mcp-contract.md §4/§7): `**` around the selection, `### ` at the start of
@@ -64,6 +73,7 @@ export default function CommentBox({
   minRows = 1,
   onSubmit,
   suggestBase,
+  actions,
 }: {
   value: string;
   onChange: (md: string) => void;
@@ -82,6 +92,12 @@ export default function CommentBox({
   // comment will — as a diff *against* these lines (suggestion.ts). Absent or
   // empty hides the button, which is every box that isn't on a range.
   suggestBase?: SuggestionBase | null;
+  // This box's own buttons, rendered at the right end of the bar. Written last
+  // in the bar so Tab reaches them after the field and the toolbar, which is
+  // also the order they read in. The caller keeps every decision about them
+  // (labels, disabled state, what a click does), and a caller that passes
+  // nothing gets a bar of just the tabs and the toolbar.
+  actions?: React.ReactNode;
 }): React.ReactElement {
   const [tab, setTab] = useState<'write' | 'preview'>('write');
   const editor = useRef<RichTextCommands | null>(null);
@@ -198,11 +214,13 @@ export default function CommentBox({
             )}
           </div>
         )}
-        {/* Tabbing into the box used to land on the Write tab and walk the
-            whole toolbar before reaching the field you came to type in, because
-            Tab follows the DOM and not what you see. So the bar is written here,
-            after the editor, and `.cb-bar { order: -1 }` in styles.css puts it
-            back on top. */}
+        {/* Between the field and the bar, so an attached screenshot reads as
+            part of the message and not as something left under the button that
+            sends it. */}
+        <AttachmentStrip attach={attach} onOpenDrawing={drawing.open} />
+        {/* Written after the editor, and painted after it too, so Tab lands in
+            the field you came to type in before it walks the tabs and the
+            toolbar. */}
         <div className="cb-bar">
           <div className="cb-tabs" role="tablist">
             <button
@@ -250,6 +268,7 @@ export default function CommentBox({
               ),
             )}
           </div>
+          {actions && <div className="cb-actions">{actions}</div>}
         </div>
       </div>
       <input
@@ -263,7 +282,6 @@ export default function CommentBox({
           e.target.value = '';
         }}
       />
-      <AttachmentStrip attach={attach} onOpenDrawing={drawing.open} />
       {drawing.modal}
     </>
   );
