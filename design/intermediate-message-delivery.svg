@@ -1,0 +1,105 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1180" height="720" viewBox="0 0 1180 720" font-family="-apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif">
+  <defs>
+    <marker id="a-plain" markerWidth="10" markerHeight="10" refX="8" refY="3" orient="auto" markerUnits="strokeWidth">
+      <path d="M0,0 L8,3 L0,6 Z" fill="#9fb0c4"/>
+    </marker>
+    <marker id="a-msg" markerWidth="10" markerHeight="10" refX="8" refY="3" orient="auto" markerUnits="strokeWidth">
+      <path d="M0,0 L8,3 L0,6 Z" fill="#67b0f0"/>
+    </marker>
+    <marker id="a-cut" markerWidth="10" markerHeight="10" refX="8" refY="3" orient="auto" markerUnits="strokeWidth">
+      <path d="M0,0 L8,3 L0,6 Z" fill="#e0925a"/>
+    </marker>
+    <style>
+      .bg     { fill: #14181d; }
+      .title  { font-size: 21px; font-weight: 700; fill: #e8edf3; }
+      .sub    { font-size: 12.5px; fill: #9fb0c4; }
+      .panel  { font-size: 15px; font-weight: 700; fill: #e8edf3; }
+      .psub   { font-size: 11.5px; fill: #9fb0c4; }
+      .who    { font-size: 12.5px; font-weight: 700; fill: #e8edf3; }
+      .where  { font-size: 10.5px; fill: #8493a5; }
+      .edge   { font-size: 11px; font-weight: 600; fill: #c8d4e2; }
+      .edgem  { font-size: 11px; font-weight: 600; fill: #67b0f0; }
+      .edgec  { font-size: 11px; font-weight: 600; fill: #e0925a; }
+      .mono   { font-size: 10.5px; fill: #b9c6d6; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+      .note   { font-size: 11px; fill: #9fb0c4; }
+      .foot   { font-size: 11.5px; fill: #c8d4e2; }
+      .altlab { font-size: 10px; font-weight: 700; fill: #8493a5; letter-spacing: 0.4px; }
+    </style>
+  </defs>
+
+  <rect width="1180" height="720" class="bg"/>
+
+  <text x="40" y="40" class="title">A message sent while the agent is working</text>
+  <text x="40" y="61" class="sub">Send writes the message into the turn that is already running; Interrupt &amp; send ends that turn first. Time runs downward.</text>
+
+  <rect x="40" y="82" width="530" height="520" rx="10" fill="#1b2129" stroke="#39434f" stroke-width="1.2"/>
+  <text x="58" y="106" class="panel">Send</text>
+  <text x="58" y="124" class="psub">injected into the running turn (the default)</text>
+  <text x="90" y="152" class="who" text-anchor="middle">Human</text>
+  <text x="90" y="166" class="where" text-anchor="middle">composer</text>
+  <line x1="90" y1="176" x2="90" y2="582" stroke="#39434f" stroke-width="1.2" stroke-dasharray="4 4"/>
+  <text x="255" y="152" class="who" text-anchor="middle">Orchestrator</text>
+  <text x="255" y="166" class="where" text-anchor="middle">SQLite + scheduler</text>
+  <line x1="255" y1="176" x2="255" y2="582" stroke="#39434f" stroke-width="1.2" stroke-dasharray="4 4"/>
+  <text x="430" y="152" class="who" text-anchor="middle">claude session</text>
+  <text x="430" y="166" class="where" text-anchor="middle">one process, in the container</text>
+  <line x1="430" y1="176" x2="430" y2="582" stroke="#39434f" stroke-width="1.2" stroke-dasharray="4 4"/>
+  <line x1="90" y1="212" x2="247" y2="212" stroke="#67b0f0" stroke-width="1.7" marker-end="url(#a-msg)"/>
+  <text x="94" y="205" class="edgem">sendMessage(body, interrupt: false)</text>
+  <rect x="217" y="232" width="196" height="34" rx="6" fill="#232b35" stroke="#4d5a6a" stroke-width="1"/>
+  <text x="229" y="250" class="mono">addMessage → in the conversation</text>
+  <rect x="422" y="188" width="16" height="300" rx="3" fill="#2f4a63" stroke="#67b0f0" stroke-width="1"/>
+  <text x="414" y="202" class="mono" text-anchor="end">turn N</text>
+  <text x="414" y="218" class="mono" text-anchor="end">running</text>
+  <line x1="263" y1="300" x2="418" y2="300" stroke="#67b0f0" stroke-width="1.7" marker-end="url(#a-msg)"/>
+  <text x="267" y="293" class="edgem">injected message → stdin</text>
+  <text x="267" y="316" class="mono">no turn of its own; turn N stays open</text>
+  <rect x="58" y="340" width="494" height="164" rx="8" fill="none" stroke="#4d5a6a" stroke-width="1" stroke-dasharray="5 4"/>
+  <text x="70" y="358" class="altlab">EITHER · the agent calls another tool</text>
+  <text x="70" y="376" class="note">Claude Code hands the message over at that tool result.</text>
+  <text x="70" y="392" class="note">The agent reads it and works on, inside turn N.</text>
+  <text x="70" y="424" class="altlab">OR · it makes no further tool call</text>
+  <text x="70" y="442" class="note">Turn N&#8217;s result arrives, then the CLI starts a turn of</text>
+  <text x="70" y="458" class="note">its own for the message (a fresh init event). The</text>
+  <text x="70" y="474" class="note">orchestrator waits 3s after the result to see which</text>
+  <text x="70" y="490" class="note">happened, and adopts that turn into turn N.</text>
+  <line x1="422" y1="540" x2="263" y2="540" stroke="#9fb0c4" stroke-width="1.7" marker-end="url(#a-plain)"/>
+  <text x="267" y="533" class="edge">result event (the last one either way)</text>
+
+  <rect x="610" y="82" width="530" height="520" rx="10" fill="#1b2129" stroke="#39434f" stroke-width="1.2"/>
+  <text x="628" y="106" class="panel">Interrupt &amp; send</text>
+  <text x="628" y="124" class="psub">offered only while a turn is really streaming</text>
+  <text x="660" y="152" class="who" text-anchor="middle">Human</text>
+  <text x="660" y="166" class="where" text-anchor="middle">composer</text>
+  <line x1="660" y1="176" x2="660" y2="582" stroke="#39434f" stroke-width="1.2" stroke-dasharray="4 4"/>
+  <text x="825" y="152" class="who" text-anchor="middle">Orchestrator</text>
+  <text x="825" y="166" class="where" text-anchor="middle">SQLite + scheduler</text>
+  <line x1="825" y1="176" x2="825" y2="582" stroke="#39434f" stroke-width="1.2" stroke-dasharray="4 4"/>
+  <text x="1000" y="152" class="who" text-anchor="middle">claude session</text>
+  <text x="1000" y="166" class="where" text-anchor="middle">one process, in the container</text>
+  <line x1="1000" y1="176" x2="1000" y2="582" stroke="#39434f" stroke-width="1.2" stroke-dasharray="4 4"/>
+  <line x1="660" y1="212" x2="817" y2="212" stroke="#67b0f0" stroke-width="1.7" marker-end="url(#a-msg)"/>
+  <text x="664" y="205" class="edgem">sendMessage(body, interrupt: true)</text>
+  <rect x="787" y="232" width="196" height="52" rx="6" fill="#232b35" stroke="#4d5a6a" stroke-width="1"/>
+  <text x="799" y="250" class="mono">addMessage (turn_id = turn N)</text>
+  <text x="799" y="268" class="mono">enqueueTurn('human_message')</text>
+  <rect x="992" y="188" width="16" height="126" rx="3" fill="#2f4a63" stroke="#67b0f0" stroke-width="1"/>
+  <text x="984" y="202" class="mono" text-anchor="end">turn N</text>
+  <text x="984" y="218" class="mono" text-anchor="end">running</text>
+  <line x1="833" y1="312" x2="988" y2="312" stroke="#e0925a" stroke-width="1.7" marker-end="url(#a-cut)"/>
+  <text x="837" y="305" class="edgec">control_request: interrupt</text>
+  <text x="837" y="328" class="mono">SIGKILL 5s later if it is ignored</text>
+  <line x1="992" y1="360" x2="833" y2="360" stroke="#9fb0c4" stroke-width="1.7" marker-end="url(#a-plain)"/>
+  <text x="837" y="353" class="edge">result event, outcome.interrupted</text>
+  <line x1="833" y1="444" x2="988" y2="444" stroke="#67b0f0" stroke-width="1.7" marker-end="url(#a-msg)"/>
+  <text x="837" y="437" class="edgem">human_message prompt → stdin</text>
+  <text x="837" y="460" class="mono">"The human interrupted your turn…"</text>
+  <rect x="992" y="474" width="16" height="96" rx="3" fill="#2f4a63" stroke="#67b0f0" stroke-width="1"/>
+  <text x="984" y="488" class="mono" text-anchor="end">turn N+1 running</text>
+  <text x="984" y="504" class="mono" text-anchor="end">the prompt says work may be half-done</text>
+
+  <rect x="40" y="620" width="1100" height="72" rx="10" fill="#1b2129" stroke="#39434f" stroke-width="1.2"/>
+  <text x="58" y="644" class="foot">Two fallbacks keep the message from being lost. If nothing is streaming to inject into (a container still building, a task queued or blocked, no live</text>
+  <text x="58" y="662" class="foot">process after a restart), Send enqueues an ordinary human_message turn instead. If the session dies holding an injected message, the turn hands it</text>
+  <text x="58" y="680" class="foot">back unread and it is enqueued the same way. A message that loses the race with submit_for_review is refused, and the app keeps it in the box.</text>
+</svg>

@@ -8855,6 +8855,12 @@ tr.hunk.gap-only td {
   font-size: 11.5px;
   color: var(--muted);
 }
+/* The one hint that reports something rather than describing it: the send was
+   refused because the agent handed the request back, and the text is still in
+   the box. Warning colour, since the human has something to do about it. */
+.composer-hint.refused {
+  color: var(--status-warning);
+}
 .composer-hint + .composer-context {
   margin-top: 1px;
 }

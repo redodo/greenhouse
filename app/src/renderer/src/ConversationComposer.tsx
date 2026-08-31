@@ -2,9 +2,9 @@
 // questions while CLARIFYING, replying to a submission (which also sends any
 // pending review comments) while AWAITING_REVIEW, or, while the agent is busy
 // (QUEUED/WORKING/REBASING, paused or not), messaging it anyway: sent for
-// when its current turn ends, or delivered immediately by interrupting that
-// turn. Sending to a paused request resumes it (the orchestrator's rule; the
-// hint under the buttons says so).
+// its agent to read at its next tool call, or delivered by interrupting the
+// turn it is in. Sending to a paused request resumes it (the orchestrator's
+// rule; the hint under the buttons says so).
 //
 // It is its own component for one reason: the text is state, and state re-renders
 // whoever owns it. Owned by RequestDetail, every keystroke re-rendered the whole
@@ -79,12 +79,16 @@ export default function ConversationComposer({
 }): React.ReactElement {
   const [answer, setAnswer] = useState(() => loadComposerDraft(taskId));
   const [sending, setSending] = useState(false);
+  // Set when the send was refused because the agent handed the request back in
+  // the meantime (see below); cleared by the next send or edit.
+  const [handedBack, setHandedBack] = useState(false);
 
   // Written through on the edit rather than from an effect on `answer`: an
   // effect would still be holding the previous request's text on a switch and
   // would save it under the new request's key.
   const editAnswer = (md: string): void => {
     setAnswer(md);
+    setHandedBack(false);
     saveComposerDraft(taskId, md);
   };
 
@@ -98,6 +102,7 @@ export default function ConversationComposer({
   const send = async (interrupt = false): Promise<void> => {
     if (!canSend || sending) return;
     setSending(true);
+    setHandedBack(false);
     try {
       const body = attach.withAttachments(answer);
       if (mode === 'update') await window.api.sendMessage(taskId, body, interrupt);
@@ -107,6 +112,16 @@ export default function ConversationComposer({
       editAnswer('');
       attach.clear();
       onSent?.();
+    } catch (e) {
+      // The agent submitted for review (or asked its questions) between this
+      // pane's last render and the click, so the orchestrator refused the
+      // message rather than sending it into a request that has moved on
+      // (Orchestrator#sendMessage's HANDED_BACK_MESSAGE). Keep the text and the
+      // attachments exactly where they are: this pane is about to re-render as
+      // the review or answer composer, and the same words are what the human
+      // wants to send there.
+      if (!/handed the request back/.test(String(e))) throw e;
+      setHandedBack(true);
     } finally {
       setSending(false);
     }
@@ -115,13 +130,15 @@ export default function ConversationComposer({
   // The line that says when the message reaches the agent; the two buttons
   // differ only in that, so it sits directly under them rather than in each
   // title.
-  const hint = paused
-    ? 'The agent is paused; sending resumes it.'
-    : mode === 'update'
-      ? canInterrupt
-        ? 'The agent reads this when its current turn ends.'
-        : 'The agent reads this as soon as it is available.'
-      : null;
+  const hint = handedBack
+    ? 'Not sent: the agent finished and handed the request back. Your message is still here.'
+    : paused
+      ? 'The agent is paused; sending resumes it.'
+      : mode === 'update'
+        ? canInterrupt
+          ? 'The agent reads this at its next tool call, without stopping.'
+          : 'The agent reads this as soon as it is available.'
+        : null;
 
   return (
     <section className="convo-composer">
@@ -159,7 +176,7 @@ export default function ConversationComposer({
               disabled={sending || !canSend}
               title={
                 mode === 'update' && canInterrupt
-                  ? 'The agent reads this message when its current turn ends'
+                  ? 'The agent reads this message at its next tool call, without stopping its work'
                   : undefined
               }
             >
@@ -176,7 +193,7 @@ export default function ConversationComposer({
           </>
         }
       />
-      {hint && <p className="composer-hint">{hint}</p>}
+      {hint && <p className={handedBack ? 'composer-hint refused' : 'composer-hint'}>{hint}</p>}
       <AgentContextSize tokens={contextTokens} />
     </section>
   );

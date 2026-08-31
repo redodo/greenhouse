@@ -44,6 +44,14 @@ export const NUDGE_PROMPT = renderPrompt('nudge');
 // The side-question flavour of the same situation.
 export const SIDE_QUESTION_NUDGE = renderPrompt('side_question_nudge');
 
+// A human message written into a turn that is already running
+// (ClaudeSession#injectMessage). Not a turn reason and not under `reasons/`:
+// it is a second message inside someone else's turn, so it opens with none of
+// the framing a turn's first prompt needs.
+export function buildInjectedMessage(body: string) {
+  return env.render('injected_message.njk', { body }).trim();
+}
+
 // A side question is not a work request, so it skips the guardrails entirely —
 // prompts/reasons/side_question.njk says why.
 export function buildSideQuestionPrompt(

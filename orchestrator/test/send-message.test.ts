@@ -1,10 +1,14 @@
 // Messaging a busy agent (Orchestrator#sendMessage): the human's message lands
-// in the conversation at once and reaches the agent as a `human_message` turn:
-// queued for when the running turn ends, or immediately by interrupting that
-// turn (the same control-protocol interrupt a terminal signal uses). What's
-// pinned down here: which delivery each call produces, that an interrupt ends
-// the running turn as 'done' rather than FAILED (and without a nudge), and that
-// sending to a paused request resumes it.
+// in the conversation at once and reaches the agent by one of three
+// deliveries: injected into the turn that is already running, queued as a
+// `human_message` turn when there is nothing to inject into, or, with
+// `interrupt`, that same queued turn plus the control-protocol interrupt that
+// ends the running one. What's pinned down here: which delivery each call
+// produces, how a turn with an injected message ends under each of the CLI's
+// two ways of delivering it, that an injected message is re-queued rather than
+// lost when the session dies holding it, that an interrupt ends the running
+// turn as 'done' rather than FAILED (and without a nudge), and that sending to
+// a paused request resumes it.
 //
 // Run with:  node --experimental-sqlite --experimental-test-module-mocks --test
 //
@@ -71,9 +75,12 @@ const queuedTurn = (orch: Orchestrator, taskId: string) =>
     .prepare<TurnRow>(`SELECT * FROM turn WHERE task_id=? AND status='queued' ORDER BY enqueued_at DESC`)
     .get(taskId);
 
-test('a message to a working agent queues a human_message turn for when its turn ends', () => {
+test('with no live session to inject into, a message queues as a human_message turn', () => {
   const orch = makeOrch();
-  const before = seedTask(orch); // WORKING, run_state 'running': scheduler leaves the queued turn alone
+  // WORKING and marked running, but with no live claude process: the container
+  // is still building, or the orchestrator restarted since the session was
+  // spawned. run_state 'running' also keeps the scheduler off the queued turn.
+  const before = seedTask(orch);
 
   orch.sendMessage(before.id, 'also rename the flag while you are in there');
 
@@ -222,5 +229,136 @@ test('interrupting a live turn ends it done (not FAILED, no nudge) and leaves th
   assert.equal(patched.cache_read_tokens, 52000);
   assert.equal(patched.cost_usd, 0.25);
   assert.ok(patched.duration_ms >= 0);
+  orch.stop?.();
+});
+
+// A ClaudeSession with a turn in flight, ready to be injected into: what a task
+// looks like while its agent is actually working. `logFile: ''` skips the
+// per-turn stream log, which nothing here reads.
+function liveSession(orch: Orchestrator, taskId: string) {
+  const proc = fakeProc();
+  const session = new ClaudeSession(proc);
+  session.followOnGraceMs = 40; // the real 3s wait, shortened for the tests below
+  const ended = session.runTurn('do the thing', { onLine: () => {}, logFile: '' });
+  orch.liveSessions.set(taskId, session);
+  return { proc, session, ended };
+}
+
+test('a message to an agent mid-turn is written into that turn instead of queuing one', () => {
+  const orch = makeOrch();
+  const task = seedTask(orch);
+  const { proc, session } = liveSession(orch, task.id);
+
+  orch.sendMessage(task.id, 'also rename the flag while you are in there');
+
+  // The agent got the message on the session's stdin, wrapped in the framing
+  // that says nothing was interrupted, and got it now rather than next turn.
+  const written = proc.stdinData.trim().split('\n').map((l: string) => JSON.parse(l));
+  assert.equal(written.length, 2, 'the turn prompt, then the injected message');
+  assert.match(written[1].message.content, /while you are working/i);
+  assert.match(written[1].message.content, /also rename the flag while you are in there/);
+  assert.equal(queuedTurn(orch, task.id), undefined, 'nothing to queue: it has been delivered');
+
+  // The message reads as an ordinary conversation entry, tied to no turn: the
+  // turn it went into keeps running and ends with a message of its own.
+  const msg = orch.db.prepare<MessageRow>(`SELECT * FROM message WHERE task_id=?`).get(task.id)!;
+  assert.equal(msg.author, 'human');
+  assert.equal(msg.turn_id, null);
+  session.kill();
+  orch.stop?.();
+});
+
+test('a turn that had a message injected ends on its own result when nothing follows', async () => {
+  const orch = makeOrch();
+  const task = seedTask(orch);
+  const { proc, session, ended } = liveSession(orch, task.id);
+  orch.sendMessage(task.id, 'one more thing');
+
+  // The agent read the message inside the turn (Claude Code injects it at the
+  // next tool result), so the turn's own `result` is the end of everything.
+  proc.stdout.write(JSON.stringify({ type: 'result', subtype: 'success', total_cost_usd: 0.5 }) + '\n');
+  const outcome = await ended;
+  assert.equal(outcome.result.subtype, 'success');
+  assert.equal(outcome.unreadInjections, undefined, 'delivered, so nothing to re-queue');
+  session.kill();
+  orch.stop?.();
+});
+
+test('a turn stays open for the follow-on turn an unread injection starts', async () => {
+  const orch = makeOrch();
+  const task = seedTask(orch);
+  const { proc, session, ended } = liveSession(orch, task.id);
+  orch.sendMessage(task.id, 'one more thing');
+
+  // The other delivery: the agent made no further tool call, so the CLI ran the
+  // message as a turn of its own, which announces itself with a fresh `init`.
+  proc.stdout.write(JSON.stringify({ type: 'result', subtype: 'success', total_cost_usd: 0.5 }) + '\n');
+  proc.stdout.write(JSON.stringify({ type: 'system', subtype: 'init', model: 'claude-x' }) + '\n');
+  await new Promise((r) => setTimeout(r, 80)); // longer than followOnGraceMs
+  assert.ok(session.turnInFlight, 'the turn is still ours until the message it is answering is done');
+
+  proc.stdout.write(JSON.stringify({ type: 'result', subtype: 'success', total_cost_usd: 0.9 }) + '\n');
+  const outcome = await ended;
+  assert.equal(outcome.unreadInjections, undefined);
+  session.kill();
+  orch.stop?.();
+});
+
+test('a turn being ended by a terminal signal is not injected into', () => {
+  const orch = makeOrch();
+  const task = seedTask(orch);
+  const { proc, session } = liveSession(orch, task.id);
+  // What applySignal does the moment submit_for_review lands: the turn is on
+  // its way out, so a message written now would be cut off part-way through.
+  session.scheduleTurnEnd(50);
+  const before = proc.stdinData.length;
+
+  orch.sendMessage(task.id, 'wait, one more thing');
+
+  assert.equal(proc.stdinData.length, before, 'nothing was written into the ending turn');
+  assert.equal(queuedTurn(orch, task.id)!.reason, 'human_message', 'it fell back to a turn of its own');
+  session.kill();
+  orch.stop?.();
+});
+
+test('a message the session dies holding is re-queued as its own turn', async () => {
+  const orch = makeOrch();
+  const task = seedTask(orch, { run_state: 'idle' });
+  orch.updateTask(task.id, { container: 'c1' });
+  fs.mkdirSync(path.join(task.workspace_dir, 'repo'), { recursive: true });
+  (orch as any).ensureContainer = async () => 'c1';
+
+  const proc = fakeProc();
+  const session = new ClaudeSession(proc);
+  orch.liveSessions.set(task.id, session);
+  const turnId = orch.enqueueTurn(task.id, 'initial', 'do the thing');
+  const turn = orch.db.prepare<TurnRow>(`SELECT * FROM turn WHERE id=?`).get(turnId)!;
+  orch.updateTask(task.id, { run_state: 'running' });
+  const ran = orch.runTurn(turn);
+  while (!session.turnInFlight) await new Promise((r) => setTimeout(r, 5));
+
+  orch.sendMessage(task.id, 'do Y as well');
+  assert.equal(queuedTurn(orch, task.id), undefined, 'injected, so nothing queued yet');
+  orch.updateTask(task.id, { paused: 1 }); // keep the finally block's tick() from starting the re-queued turn
+
+  // The process dies before the agent could be shown to have read it (a crash,
+  // an OOM, a container stopped underneath it). The message must not die with it.
+  proc.emit('exit', 1);
+  await ran;
+
+  const requeued = queuedTurn(orch, task.id)!;
+  assert.equal(requeued.reason, 'human_message');
+  assert.match(requeued.prompt, /do Y as well/);
+  orch.stop?.();
+});
+
+test('a message loses the race with the agent handing the request back', () => {
+  const orch = makeOrch();
+  // The agent called submit_for_review between the pane's last render and the
+  // click: the app keeps the human's text and says so rather than sending it.
+  const task = seedTask(orch, { lifecycle: 'AWAITING_REVIEW' });
+  assert.throws(() => orch.sendMessage(task.id, 'wait, also do Y'), /handed the request back/);
+  assert.equal(queuedTurn(orch, task.id), undefined);
+  assert.equal(orch.db.prepare<MessageRow>(`SELECT * FROM message WHERE task_id=?`).get(task.id), undefined);
   orch.stop?.();
 });

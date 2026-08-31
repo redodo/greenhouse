@@ -6,7 +6,9 @@
 // offered) and the same request paused (the hint says sending resumes it).
 //
 // `window.__pick(id)` swaps which state is mounted; the capture script types a
-// message and shoots each one.
+// message and shoots each one. `window.__refuse()` makes the stubbed
+// sendMessage reject the way the orchestrator does when the agent handed the
+// request back first, for the third state: the message stays in the box.
 import React, { useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import RequestDetail from '../src/renderer/src/RequestDetail';
@@ -46,6 +48,9 @@ const ACTIVITY = [
   { kind: 'text' as const, text: 'Wiring the build feed into the conversation event stream.', ts: T0 + 63_000, turn: 'live1' },
 ];
 
+// Flipped by `window.__refuse()` below, read by the stubbed sendMessage.
+let refuse = false;
+
 installStubApi({
   getConversation: async (taskId: string) => ({
     messages: [
@@ -64,12 +69,18 @@ installStubApi({
   getActivity: async () => ({ items: ACTIVITY }),
   getConfig: async () => ({ accounts: [], settings: {} }) as unknown as Awaited<ReturnType<Window['api']['getConfig']>>,
   onEvent: () => () => {},
-  sendMessage: async () => undefined,
+  sendMessage: async () => {
+    if (refuse) throw new Error('the agent handed the request back before this was sent (AWAITING_REVIEW)');
+    return undefined;
+  },
 });
 
 function Harness(): React.ReactElement {
   const [id, setId] = useState<'working' | 'paused'>('working');
   (window as unknown as { __pick: (i: 'working' | 'paused') => void }).__pick = setId;
+  (window as unknown as { __refuse: () => void }).__refuse = () => {
+    refuse = true;
+  };
   return (
     <main className="detail">
       <RequestDetail key={id} task={TASKS[id]} />

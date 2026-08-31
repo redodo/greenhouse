@@ -1,8 +1,10 @@
 // The composer's third mode: messaging an agent that is busy (QUEUED/WORKING/
 // REBASING, paused or not). What's pinned down is the choice the two buttons
-// offer (queue for when the current turn ends vs interrupt it now), which
-// api call each one makes, that the interrupt option only exists while a turn
-// is actually running, and that a paused request says sending resumes it.
+// offer (let the agent read it at its next tool call vs interrupt it now),
+// which api call each one makes, that the interrupt option only exists while a
+// turn is actually running, that a paused request says sending resumes it, and
+// what the box does when the orchestrator refuses the message because the agent
+// handed the request back first.
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, render, screen } from '@testing-library/react';
@@ -65,7 +67,7 @@ describe('messaging a busy agent from the composer', () => {
     await userEvent.type(box(), 'also rename the flag');
     await userEvent.click(screen.getByRole('button', { name: 'Send' }));
     expect(api.sendMessage).toHaveBeenCalledWith('u1', 'also rename the flag', false);
-    expect(screen.getByText('The agent reads this when its current turn ends.')).toBeTruthy();
+    expect(screen.getByText('The agent reads this at its next tool call, without stopping.')).toBeTruthy();
 
     await userEvent.type(box(), 'stop, wrong file');
     await userEvent.click(screen.getByRole('button', { name: 'Interrupt & send' }));
@@ -98,6 +100,22 @@ describe('messaging a busy agent from the composer', () => {
     // Both options stay on offer: resume-and-wait vs resume-and-interrupt.
     expect(screen.getByRole('button', { name: 'Send' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Interrupt & send' })).toBeTruthy();
+  });
+
+  it('keeps the message in the box when the agent hands the request back first', async () => {
+    const api = installApi();
+    api.sendMessage.mockRejectedValue(
+      new Error('the agent handed the request back before this was sent (AWAITING_REVIEW)'),
+    );
+    await openRequest(makeTask({ id: 'u6', lifecycle: 'WORKING', run_state: 'running', head_commit: null }));
+
+    await userEvent.type(box(), 'wait, also do Y');
+    await userEvent.click(screen.getByRole('button', { name: 'Send' }));
+
+    expect(
+      screen.getByText('Not sent: the agent finished and handed the request back. Your message is still here.'),
+    ).toBeTruthy();
+    expect(box().textContent).toContain('wait, also do Y');
   });
 
   it('leaves the clarification composer as it was', async () => {

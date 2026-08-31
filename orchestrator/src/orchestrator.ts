@@ -37,7 +37,7 @@ import { SignalWatcher } from './signals.ts';
 import type { Signal, SignalPayloads, SignalType } from './signals.ts';
 import { ClaudeSession } from './claude-session.ts';
 import { LspManager } from './lsp.ts';
-import { buildPrompt, buildSideQuestionPrompt, NUDGE_PROMPT, SIDE_QUESTION_NUDGE } from './prompts.ts';
+import { buildInjectedMessage, buildPrompt, buildSideQuestionPrompt, NUDGE_PROMPT, SIDE_QUESTION_NUDGE } from './prompts.ts';
 import type { PromptExtra } from './prompts.ts';
 import {
   validateToken,
@@ -409,6 +409,12 @@ const TURN_TERMINAL_TOOLS = {
 // the grace shutdown/stale-process cleanup gives a process to die before
 // SIGKILL. See the kill site for why the terminal interrupt is SIGINT.
 const TERMINAL_SIGNAL_GRACE_MS = 5000;
+
+// What sendMessage throws when the agent handed the request back (submitted for
+// review, or asked its questions) before the message could be sent. Exported
+// because the app matches on it to keep the human's text in the compose box
+// instead of reporting a failure: see ConversationComposer.tsx.
+export const HANDED_BACK_MESSAGE = 'the agent handed the request back before this was sent';
 
 // The soonest after boot a container idle-stop may fire (resumeContainerIdleStops).
 // Most of a restart's containers are already past their timeout, so without a
@@ -2487,42 +2493,75 @@ export class Orchestrator extends EventEmitter {
   // review reply (submitReview) hands over a turn the agent asked for; this is
   // the remaining case: the agent is mid-turn, queued, blocked or paused, and
   // the human has something to tell it anyway. The message lands in the
-  // conversation now and reaches the agent as a `human_message` turn: queued
-  // behind the running turn by default (the agent reads it when that turn
-  // ends), or immediately with `interrupt`, which ends the running turn
-  // through the same control-protocol interrupt a terminal signal uses
-  // (ClaudeSession.interruptTurn); the process survives it, so the message
-  // turn reuses the warm session. On a paused request either form resumes it
-  // first: sending a message is asking the agent to act on it.
+  // conversation now and reaches the agent by whichever of three deliveries
+  // fits the state it is in:
+  //
+  //   injected  — the default while a turn is really streaming: the message is
+  //               written into that turn (ClaudeSession#injectMessage) and
+  //               Claude Code hands it to the agent at its next tool result,
+  //               without ending anything. No turn of its own, so nothing waits
+  //               for the current one to finish.
+  //   queued    — nothing is streaming to inject into (a container still
+  //               building, a task queued, blocked or paused mid-build, no live
+  //               process after a restart), so the message becomes a
+  //               `human_message` turn the scheduler starts when it can.
+  //   interrupt — the human asked for the running turn to end now, so it is
+  //               ended with the same control-protocol interrupt a terminal
+  //               signal uses (ClaudeSession#interruptTurn) and the message
+  //               goes out as a `human_message` turn against the still-warm
+  //               session.
+  //
+  // On a paused request all three resume it first: sending a message is asking
+  // the agent to act on it, and a paused container's claude is frozen and would
+  // not read anything written to it until thawed.
+  //
+  // design/intermediate-messages.md is the write-up, including the measured
+  // reason an injected message keeps the turn open for a few seconds after its
+  // `result`.
   sendMessage(taskId: string, body: string, { interrupt = false }: { interrupt?: boolean } = {}) {
     const task = this.requireTask(taskId);
-    if (!['QUEUED', 'CLARIFYING', 'WORKING', 'AWAITING_REVIEW', 'REBASING'].includes(task.lifecycle)) {
+    // The agent finished and handed the request back while this message was
+    // being written. Refusing is the point: the request now wants a review
+    // reply (or an answer to the questions), which is a different composer and
+    // a different turn, so the app keeps the text and says what happened rather
+    // than sending it somewhere the human did not aim it. HANDED_BACK_MESSAGE
+    // is what the renderer matches on (ConversationComposer.tsx).
+    if (['AWAITING_REVIEW', 'CLARIFYING'].includes(task.lifecycle)) {
+      throw new Error(`${HANDED_BACK_MESSAGE} (${task.lifecycle})`);
+    }
+    if (!['QUEUED', 'WORKING', 'REBASING'].includes(task.lifecycle)) {
       throw new Error(`this request's agent is not running (${task.lifecycle})`);
     }
-    // Only a turn actually streaming in a live process can be interrupted:
-    // a task that is merely marked running (building its container, between
-    // nudges), queued or blocked has nothing to cut short, so the message
-    // just queues and the turn machinery delivers it as soon as it can.
+    // Only a turn actually streaming in a live process can be injected into or
+    // interrupted: a task that is merely marked running (building its
+    // container, between nudges), queued or blocked has neither a reader nor
+    // anything to cut short, so the message queues and the turn machinery
+    // delivers it as soon as it can.
     const session = this.liveSessions.get(taskId);
-    const interrupting = interrupt && !!session?.alive && session.turnInFlight;
+    const inFlight = !!session?.alive && session.turnInFlight;
+    const interrupting = interrupt && inFlight;
     // An interrupting message records the interrupted turn as its turn_id:
     // that turn ends without a questions/submission message of its own, and
     // the timeline shows a finished turn's activity with the message that
     // references it (RequestDetail's grouping); without this the interrupted
-    // work's steps would drop out of the conversation at the next turn.
+    // work's steps would drop out of the conversation at the next turn. An
+    // injected message leaves turn_id null even though it also belongs to the
+    // running turn: that turn keeps running and ends with a message of its own,
+    // which is what claims its activity.
     this.addMessage(taskId, {
       author: 'human', kind: 'answer', body,
       turnId: interrupting ? this.runningTurnId(taskId) : null,
     });
-    this.enqueueTurn(
-      taskId,
-      'human_message',
-      this.turnPrompt('human_message', task, { body, interrupted: interrupting }),
-    );
     this.updateTask(taskId, { waiting_for: null, updated_at: now(), unread: 0 }); // turn-take: human -> ai
-    // Resume before interrupting: a paused container's claude is frozen and
-    // would not read the interrupt until thawed.
     this.resumeIfPaused(task);
+    const injected = !interrupt && inFlight && session!.injectMessage(buildInjectedMessage(body), body);
+    if (!injected) {
+      this.enqueueTurn(
+        taskId,
+        'human_message',
+        this.turnPrompt('human_message', task, { body, interrupted: interrupting }),
+      );
+    }
     if (interrupting) session!.interruptTurn(TERMINAL_SIGNAL_GRACE_MS);
     this.emitTask(taskId);
     this.tick();
@@ -5147,6 +5186,21 @@ export class Orchestrator extends EventEmitter {
         }
 
         outcome = await session.runTurn(promptForStdin, { onLine, logFile });
+
+        // A message the human injected into this turn (sendMessage) that the
+        // turn's end did not confirm as delivered: the process died holding it,
+        // or the turn ended on an error result. Give it the delivery it would
+        // have had if there had been nothing to inject into, so a message is
+        // never lost with the session that was holding it. Enqueued before
+        // classification, so a failed or rate-limited turn leaves it queued for
+        // whenever the task runs again.
+        for (const unread of outcome.unreadInjections ?? []) {
+          this.enqueueTurn(
+            task.id,
+            'human_message',
+            this.turnPrompt('human_message', this.requireTask(task.id), { body: unread }),
+          );
+        }
 
         // Self-heal: spawned fresh with --session-id but the session already
         // exists on disk (a failed earlier attempt created it) — the process

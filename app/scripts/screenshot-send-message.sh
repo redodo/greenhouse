@@ -5,9 +5,11 @@
 # harness-send-message.tsx (the REAL RequestDetail on a stubbed IPC layer),
 # type a message, and shoot the two states the feature adds:
 #
-#   <out>-working.png  a turn is running: "Send" queues for when it ends,
-#                      "Interrupt & send" ends it now
+#   <out>-working.png  a turn is running: "Send" hands the message to the agent
+#                      at its next tool call, "Interrupt & send" ends the turn now
 #   <out>-paused.png   the same request paused: the hint says sending resumes it
+#   <out>-handedback.png  the send the agent beat to it: refused, and the
+#                      message is still in the box
 #
 # <out> itself is a copy of the working state.
 #
@@ -49,6 +51,18 @@ await run(async (page) => {
   await page.wait(600);
   await page.shot(`${process.env.OUTBASE}-working.png`);
 
+  // The race the orchestrator refuses: the agent called submit_for_review
+  // between this pane's last render and the click, so the message is not sent
+  // and the text stays where the human typed it.
+  await page.evalJs(`(() => { window.__refuse(); return true })()`);
+  await page.clickSel('.convo-composer button.primary');
+  await page.waitFor(
+    `document.querySelector('.composer-hint.refused') !== null`,
+    { what: 'the refused hint' },
+  );
+  await page.wait(400);
+  await page.shot(`${process.env.OUTBASE}-handedback.png`);
+
   // The paused variant of the same request: both buttons stay, the hint says
   // sending resumes the agent.
   await page.evalJs(`(() => { window.__pick('paused'); return true })()`);
@@ -61,4 +75,4 @@ await run(async (page) => {
 EOF
 
 cp "${OUTBASE}-working.png" "$OUT"
-echo "wrote $OUT (+ ${OUTBASE}-working.png / ${OUTBASE}-paused.png)"
+echo "wrote $OUT (+ ${OUTBASE}-working.png / ${OUTBASE}-paused.png / ${OUTBASE}-handedback.png)"

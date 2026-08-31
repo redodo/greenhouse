@@ -376,13 +376,19 @@ Renderer (React, app/src/renderer)  ──ipcRenderer.invoke──►  Main (Ele
   *interrupt* the turn if it doesn't, keeping the process warm); the orchestrator
   then frees the concurrency slot. Non-terminal tools (`reply_to_comment`,
   `dispute_comment`, `add_comment`, `suggest_task`, `find_requests`) return immediately
-  within the same turn. A task waiting on a human still holds no concurrency slot
+  within the same turn. A message the human sends while a turn is running is
+  written to that same stdin *during* the turn (`sendMessage` →
+  `ClaudeSession#injectMessage`), which is how Claude Code hands it to the agent
+  at its next tool call without anything being interrupted; see
+  [`intermediate-messages.md`](./design/intermediate-messages.md) for the two
+  ways the CLI delivers it and what each does to the turn. A task waiting on a human still holds no concurrency slot
   (its container is frozen) — see [`mcp-contract.md`](./design/mcp-contract.md) §2 and
   `orchestrator/src/prompts.ts` for how each turn's prompt is built per `reason`.
   The prompt **text** is not in that file: it lives in `orchestrator/prompts/` as
   **nunjucks** templates (`.njk`, which is also what gets them highlighted), one
   per reason under `reasons/` plus the fragments they include (some of them
-  conditionally) under `subprompts/`. `prompts.ts` works out the values and holds
+  conditionally) under `subprompts/`, and `injected_message.njk` beside both for
+  the one prompt that is not a turn of its own. `prompts.ts` works out the values and holds
   the environment that renders them (`{{ var }}`,
   `{% include "subprompts/x.njk" %}`, `{% if var %}`, `{# note #}`, with
   `trimBlocks`/`lstripBlocks` on). A template is laid out the way the agent reads

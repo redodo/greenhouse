@@ -40,7 +40,11 @@ Each task runs **one long-lived `claude` process**, driven turn-by-turn: the
 orchestrator (`ClaudeSession` in `orchestrator/src/orchestrator.ts`) spawns
 `claude -p --input-format stream-json --output-format stream-json` once, then
 each turn writes a single stream-json user message to its stdin and reads until
-that turn's `result` event. The process **stays alive between turns** — frozen
+that turn's `result` event. Two things write a *second* message into a turn
+already running: the nudge a turn that stopped short gets, and a message the
+human sends while the agent works, which Claude Code delivers at the agent's
+next tool call ([`intermediate-messages.md`](./intermediate-messages.md)).
+The process **stays alive between turns** — frozen
 in place with `podman pause` (not `podman stop`) while a task waits — so the
 next turn reuses the warm prompt cache instead of paying `claude --resume`'s
 full-cache-rebuild (a per-resume regression from Claude Code v2.1.69+ that
