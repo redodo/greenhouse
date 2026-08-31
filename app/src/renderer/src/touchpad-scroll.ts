@@ -20,15 +20,26 @@
 import { isPinchZoomed, isTouchpad } from './wheel-device';
 
 // Nearest ancestor that can actually scroll along the needed axis.
-function scrollTarget(start: EventTarget | null, dx: number, dy: number): HTMLElement | null {
-  let el = start instanceof HTMLElement ? start : null;
+//
+// `Element`, not `HTMLElement`, because an SVG element is an Element but not an
+// HTMLElement and the wheel event's target is the innermost node under the
+// pointer. Over an inline `<svg>` (the asciinema player's control-bar buttons,
+// the overlay it draws block characters into, any icon we render) an
+// HTMLElement check starts the loop at null, so the function returned
+// `document.scrollingElement`, which does not scroll in this app: the caller
+// then called preventDefault and added the delta to a document that stays at
+// scrollTop 0, and the pane under the pointer did not move. `parentElement`
+// reaches the surrounding HTML from inside an SVG subtree on its own, and
+// getComputedStyle, scrollTop and scrollLeft are all defined on Element.
+function scrollTarget(start: EventTarget | null, dx: number, dy: number): Element | null {
+  let el = start instanceof Element ? start : null;
   for (; el; el = el.parentElement) {
     const s = getComputedStyle(el);
     const canY = dy !== 0 && /(auto|scroll)/.test(s.overflowY) && el.scrollHeight > el.clientHeight;
     const canX = dx !== 0 && /(auto|scroll)/.test(s.overflowX) && el.scrollWidth > el.clientWidth;
     if (canY || canX) return el;
   }
-  return (document.scrollingElement as HTMLElement) ?? null;
+  return document.scrollingElement;
 }
 
 export function installTouchpadScroll(): void {
