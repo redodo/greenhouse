@@ -5017,11 +5017,91 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
 }
 
 /* the reply box that hands the turn back to the agent */
-.convo-composer {
-  margin-bottom: 0;
+/* Pinned to the foot of the scrolling pane (.detail), so a conversation long
+   enough to scroll doesn't push the box you reply in off the bottom; the same
+   treatment .dd-compose gets in the deep-dive sheet. It keeps its place at the
+   end of the timeline in flow, which is what reserves the space it takes:
+   scrolled to the end it sits in that place and hides nothing, and above that it
+   is offset up onto the pane's bottom edge and the cards scroll behind it. Hence
+   the opaque --bg background, without which the part of the section that is not
+   the box (the buttons, the context footnote) would let them show through.
+
+   That background begins 8px BELOW the top of the box, not above it: the box
+   overhangs the section by its own border-radius, so a card scrolls up behind
+   the rounded corners and is clipped by the box itself rather than by a band of
+   pane background above it. The section is a flex column only to make that work.
+   Margins do not collapse through a flex container, and in normal flow the box's
+   negative top margin would collapse into the section's own and move the whole
+   section up instead of moving the box out of it.
+
+   The three 24px below are all the same number, .detail's own padding-bottom.
+   Chromium measures a bottom offset from the scroll container's CONTENT box, so
+   `bottom: 0` would pin the box 24px up from the pane's bottom edge and leave a
+   strip of that padding for the cards to scroll through under it, while
+   `bottom: -24px` puts its bottom edge on the edge of the pane. The negative
+   margin then takes that same padding out of the scrollable height, so the box's
+   place in flow ends level with the end of the scroll rather than 24px short of
+   it; without it the last 24px of scrolling unpins the box and slides it down
+   off the pane. The padding-bottom puts that spacing back inside the section,
+   where its own background covers it.
+
+   `section.convo-composer`, with the element name, only to outweigh
+   `.detail-body section`'s 20px bottom margin: the plain class this rule used to
+   be lost to it, so the box already had a margin nothing here asked for. */
+section.convo-composer {
+  position: sticky;
+  bottom: -24px;
+  z-index: 20; /* over the message cards (1); under the sticky header (40) */
+  display: flex;
+  flex-direction: column;
+  background: var(--bg);
+  padding-bottom: 24px;
+  /* The 8px gives the box's negative top margin back to the timeline, so at rest
+     the gap above the box is the timeline's own 14px and not 6px. It only adds
+     scrollable height while the box is pinned, where it shows as nothing. */
+  margin-top: 8px;
+  margin-bottom: -24px;
 }
-.convo-composer textarea {
-  margin-bottom: 0;
+.convo-composer .comment-box {
+  margin-top: -8px; /* == .comment-box's border-radius */
+}
+/* The reply box is the one compose box painted in front of other content, so it
+   takes a tone of its own: its field and its toolbar each step 0.03 of OKLCH
+   lightness further from the pane background than the same box takes elsewhere
+   (--panel2 and --panel), up in dark mode and down in light. That step is what
+   separates the box from the message cards behind it, which are --panel, and
+   stepping both surfaces by the same amount keeps the box's own two tones in the
+   relationship they have everywhere else. Relative colour rather than a token
+   apiece, so every theme steps off its own palette; --surface-hover was the
+   tempting existing token and is wrong for it, since five of the light themes
+   define it BETWEEN --panel and --panel2 rather than beyond it.
+
+   0.03 and not more because of contrast: scripts/check-contrast.sh --tokens
+   dumps all 28 theme/mode palettes, and over those, this step holds --text on
+   the field at 4.72:1 and --muted (the placeholder) at 4.70:1, both above the
+   4.5:1 the rest of the chrome is held to. 0.04 puts the placeholder at 4.48:1.
+   The field ends up 1.17:1 off the cards at worst, where --panel2 was 1.07:1. */
+.convo-composer .comment-box,
+.convo-composer .rich-input,
+.convo-composer .cb-preview {
+  background: oklch(from var(--panel2) calc(l + 0.03) c h);
+}
+.convo-composer .cb-bar {
+  background: oklch(from var(--panel) calc(l + 0.03) c h);
+}
+[data-mode='light'] .convo-composer .comment-box,
+[data-mode='light'] .convo-composer .rich-input,
+[data-mode='light'] .convo-composer .cb-preview {
+  background: oklch(from var(--panel2) calc(l - 0.03) c h);
+}
+[data-mode='light'] .convo-composer .cb-bar {
+  background: oklch(from var(--panel) calc(l - 0.03) c h);
+}
+/* Tighter than the 45vh the editor takes elsewhere: this one grows upward from a
+   fixed bottom edge, so every line it gains is a line of the conversation above
+   it that goes behind the box. */
+.convo-composer .rich-input {
+  max-height: 30vh;
 }
 
 /* Conversation: review threads as a timeline — one item is its file/line

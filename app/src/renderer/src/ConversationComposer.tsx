@@ -12,6 +12,12 @@
 // ReviewView's note box had before it was lifted out (scripts/bench-review-typing.sh).
 // Owned here, a keystroke re-renders the box and nothing else.
 //
+// The box is pinned to the bottom of the scrolling pane rather than sitting at
+// the end of the timeline (`position: sticky` in styles.css, on .convo-composer):
+// a conversation long enough to scroll would otherwise push the box you reply in
+// off screen. Nothing here participates in that; it is one CSS rule, and the
+// component renders the same either way.
+//
 // The unsent text is written through to composer-draft.ts, off the keystroke
 // itself, so an unmount (another request picked, the popout closed, the app
 // quit) can't take it with it. The attachment strip stays the caller's: a
