@@ -13,9 +13,11 @@
 // Owned here, a keystroke re-renders the box and nothing else.
 //
 // The box is pinned to the bottom of the scrolling pane rather than sitting at
-// the end of the timeline (`position: sticky` in styles.css, on .convo-composer):
-// a conversation long enough to scroll would otherwise push the box you reply in
-// off screen. Nothing here participates in that; it is one CSS rule, and the
+// the end of the timeline: a conversation long enough to scroll would otherwise
+// push the box you reply in off screen, and one too short to scroll would leave
+// it stranded above the pane's foot. Both are handled outside this component —
+// `position: sticky` on .convo-composer for the first, the .convo-fill item
+// RequestDetail renders above it for the second (styles.css has both) — and the
 // component renders the same either way.
 //
 // The unsent text is written through to composer-draft.ts, off the keystroke

@@ -5017,6 +5017,48 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
 }
 
 /* the reply box that hands the turn back to the agent */
+/* Sticky positioning alone only reaches the foot of the pane when there is
+   something to scroll: a conversation shorter than the pane left the box at the
+   end of the timeline with dead space under it, which is not where you look for
+   the box you type in. So the pane is made to fill the scroll container even
+   when its content doesn't, and the spare height is given to one empty flex item
+   (.convo-fill, rendered by RequestDetail immediately before the box) that
+   pushes the box down onto the bottom edge. With a conversation long enough to
+   scroll there is no spare height, .convo-fill measures 0, and what pins the box
+   is the sticky rule below, unchanged.
+
+   Every rule here is conditional on a composer being rendered, because filling
+   the pane is only right for this one layout: an integrated request has no reply
+   box, and neither has the diff, and both should keep ending where their content
+   ends. `flex: 1 0 auto` rather than a min-height in percent: the pane is not
+   .detail's only child (a server-crash banner sits above it), and flex takes the
+   banner's height off the pane's without arithmetic that would have to name it.
+
+   .convo-fill's negative bottom margin cancels the 14px .convo-timeline puts
+   between every pair of its children, so the gap above the box stays the 14px it
+   has when the item is not there at all. */
+.detail:has(.convo-composer) {
+  display: flex;
+  flex-direction: column;
+}
+.detail:has(.convo-composer) > .detail-pane {
+  flex: 1 0 auto;
+  display: flex;
+  flex-direction: column;
+}
+.detail:has(.convo-composer) .detail-body {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+}
+.detail:has(.convo-composer) .convo-timeline {
+  flex: 1;
+}
+.convo-fill {
+  flex: 1;
+  margin-bottom: -14px; /* == .convo-timeline's gap */
+}
+
 /* Pinned to the foot of the scrolling pane (.detail), so a conversation long
    enough to scroll doesn't push the box you reply in off the bottom; the same
    treatment .dd-compose gets in the deep-dive sheet. It keeps its place at the

@@ -1713,6 +1713,11 @@ export default function RequestDetail({
 
               {/* replying hands the turn back to the agent */}
               {!conversationLoading && composerMode && (
+                <>
+                {/* Takes whatever height the conversation leaves over, so the
+                    reply box below it ends at the foot of the pane instead of
+                    at the end of a short timeline (styles.css, .convo-fill). */}
+                <div className="convo-fill" aria-hidden />
                 <ConversationComposer
                   key={task.id}
                   taskId={task.id}
@@ -1723,6 +1728,7 @@ export default function RequestDetail({
                   paused={!!task.paused}
                   canInterrupt={running}
                 />
+                </>
               )}
             </div>
             </DrawingSinkProvider>

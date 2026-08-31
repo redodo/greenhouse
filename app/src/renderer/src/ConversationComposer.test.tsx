@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import RequestDetail from './RequestDetail';
-import { makeTask } from './test-fixtures';
+import { makeMessage, makeTask } from './test-fixtures';
 import type { Task } from './env';
 import { flushComposerDrafts } from './composer-draft';
 
@@ -115,5 +115,44 @@ describe('messaging a busy agent from the composer', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Send answers' }));
     expect(api.answerClarification).toHaveBeenCalledWith('u5', 'the second option');
     expect(api.sendMessage).not.toHaveBeenCalled();
+  });
+});
+
+// The empty item that takes the pane's leftover height so the box ends up at its
+// foot rather than at the end of a short conversation. The height itself is
+// CSS and jsdom has no layout, so what a test can hold is the DOM shape those
+// rules read: the item is inside the timeline, immediately before the box, and
+// exists only when the box does.
+describe('the fill item above the reply box', () => {
+  beforeEach(installDomStubs);
+  afterEach(() => {
+    cleanup();
+    vi.restoreAllMocks();
+    delete (window as any).api;
+  });
+
+  it('sits in the timeline directly before the box', async () => {
+    installApi();
+    render(<RequestDetail key="f1" task={makeTask({ id: 'f1', lifecycle: 'CLARIFYING', waiting_for: 'human' })} />);
+    await screen.findByLabelText(/Answer the agent/);
+
+    const fill = document.querySelector('.convo-timeline > .convo-fill');
+    expect(fill).toBeTruthy();
+    expect(fill!.nextElementSibling!.classList.contains('convo-composer')).toBe(true);
+  });
+
+  it('is not rendered for a request that has no box', async () => {
+    const api = installApi();
+    api.getConversation.mockResolvedValue({
+      messages: [makeMessage({ id: 'r', author: 'human', kind: 'request', body: 'the request' })],
+      widgets: [],
+      suggestions: [],
+    });
+    // FAILED: a conversation to read, nothing to reply to, and no review.
+    render(<RequestDetail key="f2" task={makeTask({ id: 'f2', lifecycle: 'FAILED', head_commit: null })} />);
+    await screen.findByText('the request');
+
+    expect(document.querySelector('.convo-composer')).toBeNull();
+    expect(document.querySelector('.convo-fill')).toBeNull();
   });
 });
