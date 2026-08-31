@@ -19,6 +19,10 @@ import { filesFrom } from './attachments';
 // Still a contentEditable rather than a <textarea>: it grows with its content,
 // takes a pasted/dropped file straight to `onFiles` (the attachment strip), and
 // every capture and test in the tree measures carets inside `.rich-input`.
+// Growing with its content is also the whole of its height: how few lines it may
+// shrink to and how many it may grow to are two CSS custom properties the box
+// around it sets (`--cb-rows`, `--cb-max` in styles.css), not a measurement in
+// here.
 //
 // This is the *field* only. The chrome around it — the Write/Preview tabs and
 // the format toolbar that drives the commands below — is comment-box.tsx, which
@@ -111,13 +115,12 @@ const RichTextArea = forwardRef<
     placeholder?: string;
     className?: string;
     autoFocus?: boolean;
-    minRows?: number;
     onFiles?: (files: File[]) => void;
     // Ctrl/Cmd-Enter submits (e.g. posting a comment) without adding a newline.
     onSubmit?: () => void;
   }
 >(function RichTextArea(
-  { value, onChange, placeholder, className = '', autoFocus, minRows = 1, onFiles, onSubmit },
+  { value, onChange, placeholder, className = '', autoFocus, onFiles, onSubmit },
   commands,
 ): React.ReactElement {
   const ref = useRef<HTMLDivElement>(null);
@@ -407,7 +410,6 @@ const RichTextArea = forwardRef<
     <div
       ref={ref}
       className={`rich-input ${className}`}
-      style={{ minHeight: `calc(${minRows} * 1.45em + 20px)` }}
       contentEditable
       role="textbox"
       aria-multiline="true"

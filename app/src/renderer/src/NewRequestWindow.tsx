@@ -242,6 +242,7 @@ export default function NewRequestWindow({
         placeholder="Describe the feature to implement… (drop a file or paste a screenshot to attach)"
         value={requestText}
         minRows={5}
+        unbounded
         attach={requestAttach}
         onChange={setRequestText}
         onSubmit={create}

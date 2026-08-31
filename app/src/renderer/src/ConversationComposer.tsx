@@ -121,7 +121,6 @@ export default function ConversationComposer({
   return (
     <section className="convo-composer">
       <CommentBox
-        minRows={3}
         placeholder={
           mode === 'answer'
             ? 'Answer the agent… (drop a file or paste a screenshot to attach)'

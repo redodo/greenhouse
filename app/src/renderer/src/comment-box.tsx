@@ -71,6 +71,7 @@ export default function CommentBox({
   className,
   autoFocus,
   minRows = 1,
+  unbounded,
   onSubmit,
   suggestBase,
   actions,
@@ -83,7 +84,19 @@ export default function CommentBox({
   /** Extra class for the editor itself (e.g. the review note's `note`). */
   className?: string;
   autoFocus?: boolean;
+  // The field's minimum height in lines. It is a minimum and not a size: the
+  // field is otherwise exactly as tall as the text in it, up to `--cb-max`
+  // (styles.css), so the default of one line means an empty box is one line
+  // tall and a box holding one line of text is the same height. Only a box that
+  // is a form field rather than a message asks for more, and only the request
+  // form does: its Description opens at five lines, because writing the request
+  // is what that form is for.
   minRows?: number;
+  // Remove the maximum height: the field is as tall as its text however long
+  // that gets, and never scrolls. For the request form's Description, which is
+  // one field of a form that scrolls as a whole, where a scrollbar inside the
+  // field would be a second scrolling region inside the first.
+  unbounded?: boolean;
   onSubmit?: () => void;
   // The commented range, when the caller has it (a review comment on code): its
   // current lines and the HTML they're highlighted as. The leftmost button then
@@ -193,7 +206,10 @@ export default function CommentBox({
 
   return (
     <>
-      <div className="comment-box">
+      <div
+        className={`comment-box${unbounded ? ' cb-unbounded' : ''}`}
+        style={{ '--cb-rows': minRows } as React.CSSProperties}
+      >
         {/* Triple-click a paragraph, keep the button down, drag up into the
             paragraph above it, and Chromium re-anchors the selection to run from
             the pointer to the end of the paragraph the gesture started in. It
@@ -221,12 +237,11 @@ export default function CommentBox({
           placeholder={placeholder}
           className={`${className ?? ''}${tab === 'preview' ? ' cb-hidden' : ''}`}
           autoFocus={autoFocus}
-          minRows={minRows}
           onFiles={attach.addFiles}
           onSubmit={onSubmit}
         />
         {tab === 'preview' && (
-          <div className="cb-preview msg-md" style={{ minHeight: `calc(${minRows} * 1.45em)` }}>
+          <div className="cb-preview msg-md">
             {value.trim() ? (
               <Markdown source={value} suggestBase={suggestBase ?? undefined} />
             ) : (

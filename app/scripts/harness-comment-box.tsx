@@ -45,6 +45,7 @@ function Box({
   caption: string;
   initial?: string;
   minRows?: number;
+  unbounded?: boolean;
   placeholder?: string;
   suggestBase?: typeof RANGE_BASE;
   actions?: React.ReactNode;
@@ -71,12 +72,14 @@ function Harness(): React.ReactElement {
       <div className="harness">
         <Box
           caption="A request description"
-          minRows={4}
+          minRows={5}
+          unbounded
           placeholder="Describe the feature to implement… (drop a file or paste a screenshot to attach)"
         />
         <Box
           caption="…the same text, previewing"
-          minRows={4}
+          minRows={5}
+          unbounded
           initial={
             '### What\n\nGive the comment box a **Write / Preview** split, like GitHub’s.\n\n' +
             '- the format buttons are icon-only, with tooltips\n' +
@@ -86,7 +89,6 @@ function Harness(): React.ReactElement {
         <div className="composer">
           <Box
             caption="A review comment on two lines — with Suggest change"
-            minRows={2}
             placeholder="Leave a comment"
             suggestBase={RANGE_BASE}
             actions={

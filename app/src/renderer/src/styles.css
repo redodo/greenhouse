@@ -5136,13 +5136,6 @@ section.convo-composer {
   --cb-field: oklch(from var(--panel2) calc(l - 0.03) c h);
   --cb-bar: oklch(from var(--panel) calc(l - 0.03) c h);
 }
-/* Tighter than the 45vh the editor takes elsewhere: this one grows upward from a
-   fixed bottom edge, so every line it gains is a line of the conversation above
-   it that goes behind the box. */
-.convo-composer .rich-input {
-  max-height: 30vh;
-}
-
 /* Conversation: review threads as a timeline — one item is its file/line
    header button fused onto the thread card below it, so it stacks as a single
    block in .msg-card-threads' 12px rhythm rather than spacing itself. */
@@ -6515,13 +6508,16 @@ section.convo-composer {
   font-weight: 600;
   margin-bottom: 8px;
 }
+/* A tighter box than the same one elsewhere: smaller type, and less padding
+   stated as the property the field's minimum height is computed from, so that an
+   empty note is still exactly one line tall. */
 .review-submit-pop .comment-box {
+  --cb-pad-y: 6px;
   margin: 0;
   font-size: 12px;
 }
 .review-submit-pop .rich-input.note {
-  padding: 6px 8px;
-  max-height: 30vh;
+  padding: var(--cb-pad-y) 8px;
 }
 .rsp-foot {
   display: flex;
@@ -8600,6 +8596,23 @@ tr.hunk.gap-only td {
      stands on shows as a step. */
   --cb-field: var(--panel2);
   --cb-bar: var(--panel);
+  /* The field's height is its content's: the editor is a contentEditable, so it
+     is exactly as tall as what has been typed into it, and these two properties
+     are the only bounds on that. --cb-rows is the minimum in lines, which
+     comment-box.tsx writes inline from its `minRows` (1 unless a caller asks for
+     more), and --cb-max is the maximum, at which the field starts scrolling
+     instead of growing. The maximum is a share of the window rather than a row
+     count because what it protects is the rest of the window: 0.618 of it is
+     the golden ratio, so a box grown to the limit leaves the same ratio of the
+     window to whatever it was written against. .cb-unbounded below takes the
+     maximum off for the one box that must not scroll at all.
+     --cb-pad-y is the field's own vertical padding, which the minimum has to add
+     back because box-sizing is border-box; it is a property so that a box with
+     tighter padding (the review note) states it once and still gets a minimum of
+     exactly --cb-rows lines. */
+  --cb-rows: 1;
+  --cb-pad-y: 9px;
+  --cb-max: 61.8vh;
   background: var(--cb-field);
   border: 1px solid var(--border);
   border-radius: 8px;
@@ -8748,8 +8761,7 @@ tr.hunk.gap-only td {
    approximation of the result — it is the result. Its own background is the
    box's, which is --cb-field already, so it needs none of its own. */
 .cb-preview {
-  padding: 9px 11px;
-  max-height: 45vh;
+  padding: var(--cb-pad-y) 11px;
   overflow-y: auto;
 }
 .cb-preview > :first-child {
@@ -8757,6 +8769,25 @@ tr.hunk.gap-only td {
 }
 .cb-preview > :last-child {
   margin-bottom: 0;
+}
+/* The editor and the preview are the two faces of one field, so they are bounded
+   alike: switching tabs on a box that has grown must not resize it. `1lh` is the
+   element's own line-height, so a box with smaller type (the review note, a deep
+   dive) gets a minimum of --cb-rows of *its* lines without restating a number. */
+.comment-box .rich-input,
+.cb-preview {
+  min-height: calc(var(--cb-rows) * 1lh + 2 * var(--cb-pad-y));
+  max-height: var(--cb-max);
+}
+/* The request form's Description: no maximum, so the field is as tall as the
+   text however long that gets and the form scrolls as a whole (comment-box.tsx's
+   `unbounded`). `flex: none` because .compose-window is a flex column of a
+   window's height, where an item that may shrink is shrunk to fit instead of
+   overflowing, and this box hides its own overflow, so it would be clipped
+   rather than scrolled. */
+.cb-unbounded {
+  --cb-max: none;
+  flex: none;
 }
 .rich-input.cb-hidden {
   display: none;
@@ -8770,10 +8801,9 @@ tr.hunk.gap-only td {
   border: 1px solid var(--border);
   color: var(--text);
   border-radius: 8px;
-  padding: 9px 11px;
+  padding: var(--cb-pad-y, 9px) 11px;
   font: inherit;
   margin-bottom: 10px;
-  max-height: 45vh;
   overflow-y: auto;
   white-space: pre-wrap;
   overflow-wrap: anywhere;

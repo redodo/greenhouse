@@ -3293,7 +3293,6 @@ function CommentComposer({
     <div className="composer">
       <CommentBox
         autoFocus
-        minRows={2}
         value={draft}
         attach={draftAttach}
         placeholder={placeholder}
@@ -3421,7 +3420,6 @@ function ReviewSubmitMenu({
           <CommentBox
             autoFocus
             className="note"
-            minRows={3}
             placeholder="Optional review note"
             value={note}
             attach={noteAttach}
@@ -3710,7 +3708,6 @@ export function ThreadCard({
           {composing ? (
             <>
               <CommentBox
-                minRows={1}
                 autoFocus
                 placeholder="Reply… (drop a file or paste a screenshot to attach)"
                 value={reply}

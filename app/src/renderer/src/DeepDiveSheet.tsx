@@ -175,7 +175,6 @@ export function DeepDivePanel({
       <div className="dd-compose">
         <CommentBox
           autoFocus
-          minRows={2}
           value={draft}
           attach={attach}
           placeholder={
