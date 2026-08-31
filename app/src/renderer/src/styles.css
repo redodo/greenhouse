@@ -8584,6 +8584,14 @@ tr.hunk.gap-only td {
 .comment-box .rich-input:focus {
   outline: none;
 }
+/* The zero-width space comment-box.tsx renders ahead of the editor, so that a
+   selection dragged in from above resolves its end here rather than inside the
+   editor, which would focus it (the comment there has the mechanism). Out of
+   flow, so it adds neither a flex line nor a line box; it paints nothing either
+   way. */
+.cb-selection-stop {
+  position: absolute;
+}
 /* The bar is the box's last row, under the field: the tabs, then the format
    buttons, then whatever the caller passed as `actions` pushed to the right end.
    Under the field and not over it because Tab follows the DOM, so a bar painted

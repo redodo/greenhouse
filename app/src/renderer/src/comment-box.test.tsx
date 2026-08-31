@@ -26,3 +26,26 @@ describe('the attach button', () => {
     click.mockRestore();
   });
 });
+
+// A selection dragged across the page must not be able to end inside the
+// editor: Chromium focuses an editing host it puts a selection endpoint in, and
+// the reply box under the conversation's newest message used to take the focus
+// mid-drag and collapse the selection into itself. What keeps Chromium from
+// resolving a selection end inside the field is a real, laid-out, non-editable
+// text node ahead of it (comment-box.tsx has the mechanism). jsdom has no such
+// resolution to drive, so this asserts that the node is there and still ahead of
+// the field: delete it and the drag breaks again with nothing else to notice.
+describe('the selection stop ahead of the editor', () => {
+  it('renders a zero-width space before the field, hidden from assistive tech', () => {
+    const { container } = render(<Box />);
+    const box = container.querySelector('.comment-box')!;
+    const stop = box.querySelector('.cb-selection-stop')!;
+    expect(stop).not.toBeNull();
+    expect(stop.textContent).toBe('​');
+    expect(stop.getAttribute('aria-hidden')).toBe('true');
+    // Ahead of the field, which is the only place it stops the walk.
+    expect(stop.compareDocumentPosition(box.querySelector('.rich-input')!)).toBe(
+      Node.DOCUMENT_POSITION_FOLLOWING,
+    );
+  });
+});

@@ -194,6 +194,26 @@ export default function CommentBox({
   return (
     <>
       <div className="comment-box">
+        {/* Triple-click a paragraph, keep the button down, drag up into the
+            paragraph above it, and Chromium re-anchors the selection to run from
+            the pointer to the end of the paragraph the gesture started in. It
+            resolves that end as the next visible position after the paragraph,
+            and when the paragraph is the last block of content before this box,
+            that position is inside the editor below. A selection endpoint inside
+            an editing host focuses the host, so the field took the focus in the
+            middle of the drag and the selection collapsed into it: the reply box
+            under the conversation's newest message did this on every such drag.
+
+            Chromium resolves the end at the first non-editable position instead
+            if there is one, and only a real laid-out text node counts as one:
+            `visibility: hidden`, `display: none`, `user-select: none` and a
+            `::before` character were each measured not to work. So this is one,
+            a zero-width space, hidden from assistive technology and positioned
+            out of flow so it changes no layout. Nothing resolves past it, so the
+            character is never part of what a drag selects or copies. */}
+        <span className="cb-selection-stop" aria-hidden="true">
+          {'\u200b'}
+        </span>
         <RichTextArea
           ref={editor}
           value={value}
