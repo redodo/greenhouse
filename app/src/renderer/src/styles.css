@@ -8916,12 +8916,19 @@ tr.hunk.gap-only td {
 
    The 4px gap is about a word space at 11px, and both notes take the same size
    and colour, so the pair reads as two sentences of the same small print rather
-   than as two separate labels. */
+   than as two separate labels.
+
+   The 12px inset puts the row on the same reading line as the box above it:
+   .comment-box's 1px border plus the 11px horizontal padding of the editor and
+   the preview inside it (.rich-input). Without it the notes started on the box's
+   outer edge, a column nothing else in the composer uses. It applies to both
+   ends, so the hint's ellipsis stops where the field's text stops. */
 .composer-notes {
   display: flex;
   align-items: center;
   gap: 4px;
   height: 24px;
+  padding: 0 12px;
 }
 /* Footnote under the reply box: the agent session's current context size.
    Deliberately the quietest thing in the composer — it's reference, not an
