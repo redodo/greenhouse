@@ -1,12 +1,13 @@
-// The nav rail's two per-project markers. An unselected project holding an
-// unread request gets a bold, full-strength label (App.tsx's `unreadProjects`)
-// and the selected one never does, however unread its own requests are. The
-// corner badge is about something else: how many requests an agent is working on
-// in that project right now (`runningCounts`), shown from two upwards on every
-// project, selected included.
+// The nav rail's per-project marks, on the compact icon-strip items (a disc of
+// initials, no label). The corner badge counts the requests an agent is working
+// on in that project right now (`runningCounts`), shown from two upwards on
+// every project, selected included. Since the item draws no name, its hover tip
+// is where the full name is stated, on every project. Selection's accent stripe
+// is a pseudo-element (styles.css .project-item.active::before), so it has no
+// DOM to assert on here; unread requests put no mark on the rail for now.
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, waitFor } from '@testing-library/react';
 import App from './App';
 import type { Project, Task } from './env';
 import { makeConfig, makeProject, makeSettings, makeTask } from './test-fixtures';
@@ -56,11 +57,10 @@ function installApi(tasks: Task[]) {
   return { emitEvent: (name: string, data: any) => act(() => emit?.({ name, data })) };
 }
 
-// The project names whose rail label is marked unread.
-const marked = () =>
-  Array.from(document.querySelectorAll<HTMLElement>('.rail-projects .project-item'))
-    .filter((el) => el.querySelector('.rail-label.unread'))
-    .map((el) => el.querySelector('.rail-label')?.textContent);
+// A rail item is addressed by its accessible name: the button shows two
+// initials and no label, so aria-label is where the project's name is.
+const railItem = (name: string) =>
+  document.querySelector<HTMLElement>(`.rail-projects .project-item[aria-label="${name}"]`);
 
 // The badge count each project's rail item shows, by project name. A project
 // with fewer than two running requests has no badge at all, so it is absent from
@@ -68,27 +68,16 @@ const marked = () =>
 const badges = () =>
   Object.fromEntries(
     Array.from(document.querySelectorAll<HTMLElement>('.rail-projects .project-item'))
-      .map(
-        (el) => [el.querySelector('.rail-label')?.textContent, el.querySelector('.rail-badge')?.textContent] as const,
-      )
+      .map((el) => [el.getAttribute('aria-label'), el.querySelector('.rail-badge')?.textContent] as const)
       .filter(([, n]) => n !== undefined),
   );
+
+const tipText = (): string | null => document.querySelector('.hover-tip')?.textContent ?? null;
 
 describe('nav rail project markers', () => {
   beforeEach(installDomStubs);
   afterEach(() => {
     localStorage.clear();
-  });
-
-  it('marks unselected projects holding an unread request, never the selected one', async () => {
-    installApi([
-      makeTask({ id: 't1', project_id: 'p1', unread: 1 }), // p1 is the selected project
-      makeTask({ id: 't2', project_id: 'p2', unread: 1 }),
-      makeTask({ id: 't3', project_id: 'p3', unread: 0 }),
-    ]);
-    render(<App />);
-    await waitFor(() => expect((screen.getByText('Project Three').closest('button') as HTMLElement)).toBeTruthy());
-    expect(marked()).toEqual(['Project Two']);
   });
 
   it('badges a project running two or more requests, the selected one included', async () => {
@@ -102,7 +91,7 @@ describe('nav rail project markers', () => {
       makeTask({ id: 't6', project_id: 'p3', unread: 1 }), // unread is not what the badge counts
     ]);
     render(<App />);
-    await waitFor(() => expect((screen.getByText('Project Three').closest('button') as HTMLElement)).toBeTruthy());
+    await waitFor(() => expect(railItem('Project Three')).toBeTruthy());
     expect(badges()).toEqual({ 'Project One': '2' });
   });
 
@@ -111,7 +100,7 @@ describe('nav rail project markers', () => {
       Array.from({ length: 100 }, (_, i) => makeTask({ id: `t${i}`, project_id: 'p2', run_state: 'running' })),
     );
     render(<App />);
-    await waitFor(() => expect((screen.getByText('Project Three').closest('button') as HTMLElement)).toBeTruthy());
+    await waitFor(() => expect(railItem('Project Three')).toBeTruthy());
     expect(badges()).toEqual({ 'Project Two': '99+' });
   });
 
@@ -126,12 +115,45 @@ describe('nav rail project markers', () => {
     await waitFor(() => expect(badges()).toEqual({}));
   });
 
-  it('marks a project as soon as one of its requests comes back unread', async () => {
-    const { emitEvent } = installApi([makeTask({ id: 't3', project_id: 'p3', unread: 0 })]);
+  it('derives each project a stable tint hue from its name', async () => {
+    installApi([]);
     render(<App />);
-    await waitFor(() => expect((screen.getByText('Project Three').closest('button') as HTMLElement)).toBeTruthy());
-    expect(marked()).toEqual([]);
-    emitEvent('task:updated', makeTask({ id: 't3', project_id: 'p3', unread: 1 }));
-    await waitFor(() => expect(marked()).toEqual(['Project Three']));
+    await waitFor(() => expect(railItem('Project Three')).toBeTruthy());
+    const hues = PROJECTS.map((p) => railItem(p.name)!.style.getPropertyValue('--tint-hue'));
+    for (const h of hues) expect(h).toMatch(/^\d+$/);
+    // Three names, three hues: the avalanche mix spreads even shared-prefix
+    // names, so identical values here would mean the hash is not being fed
+    // the name at all.
+    expect(new Set(hues).size).toBe(3);
+  });
+});
+
+describe('nav rail project name tip', () => {
+  beforeEach(installDomStubs);
+  afterEach(() => {
+    localStorage.clear();
+  });
+
+  it('states the full name on hover: the icon-only item draws it nowhere else', async () => {
+    installApi([]);
+    render(<App />);
+    await waitFor(() => expect(railItem('Project Three')).toBeTruthy());
+
+    fireEvent.mouseEnter(railItem('Project Two')!);
+    expect(tipText()).toBe('Project Two');
+    fireEvent.mouseLeave(railItem('Project Two')!);
+    expect(tipText()).toBe(null);
+  });
+
+  it('is dismissed by any press, so it never sits over a drag or the context menu', async () => {
+    installApi([]);
+    render(<App />);
+    await waitFor(() => expect(railItem('Project Three')).toBeTruthy());
+
+    const item = railItem('Project Two')!;
+    fireEvent.mouseEnter(item);
+    expect(tipText()).toBe('Project Two');
+    fireEvent.mouseDown(item);
+    expect(tipText()).toBe(null);
   });
 });

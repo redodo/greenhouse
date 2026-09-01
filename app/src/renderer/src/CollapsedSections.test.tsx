@@ -61,10 +61,10 @@ describe('the request list', () => {
     fireEvent.click(screen.getByText('Done'));
     await waitFor(() => expect(isCollapsed('Done')).toBe(true));
 
-    fireEvent.click(screen.getByText('Two').closest('button') as HTMLElement);
+    fireEvent.click(screen.getByLabelText('Two') as HTMLElement);
     await waitFor(() => expect(isCollapsed('Done')).toBe(false));
 
-    fireEvent.click(screen.getByText('One').closest('button') as HTMLElement);
+    fireEvent.click(screen.getByLabelText('One') as HTMLElement);
     await waitFor(() => expect(isCollapsed('Done')).toBe(true));
   });
 

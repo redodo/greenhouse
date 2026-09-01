@@ -9,8 +9,8 @@
 // which of the industry layouts (two-line labels, middle ellipsis, an icon-only
 // strip, a wide list) reads best at this density is not something a description
 // settles. So it draws the same 14 mock projects twice, side by side: the rail
-// as it ships on the left, the picked option beside it, both reacting live to
-// the identity-tint toggle. The numbers under each rail are measured from the
+// as it shipped before the compact strip landed (64px, labelled) on the left,
+// the picked option beside it, both reacting live to the identity-tint toggle. The numbers under each rail are measured from the
 // DOM it just drew, not stated.
 //
 // The mock reproduces every mark the real rail makes per project (selection,
@@ -113,7 +113,7 @@ const VARIANTS: Variant[] = [
     pattern: 'icon rails: Discord, Slack, VS Code',
     width: 56,
     note:
-      'The label goes away, the disc grows to 30px, the strip narrows to 56px, and the pitch drops from about 64px to about 44px, so half again as many projects fit before the rail scrolls. Identity rests on the tint, the initials and position, with the instant hover tip stating the name; unread moves from a bold label to a pill on the left edge, the way Discord marks it.',
+      'The label goes away, the disc grows to 30px, the strip narrows to 56px, and the pitch drops from about 64px to about 44px, so half again as many projects fit before the rail scrolls. Identity rests on the tint, the initials and position, with the instant hover tip stating the name. The selected project pairs its fill with the accent stripe on its left edge, the bar the request list\'s selected row draws; unread puts no mark on the strip for now.',
   },
   {
     key: 'list',
@@ -156,7 +156,7 @@ function hueOf(name: string): number {
   for (let i = 0; i < name.length; i++) h = ((h << 5) + h + name.charCodeAt(i)) >>> 0;
   h ^= h >>> 16;
   h = Math.imul(h, 2246822507) >>> 0;
-  h ^= h >>> 13;
+  h = (h ^ (h >>> 13)) >>> 0;
   return h % 360;
 }
 
@@ -198,7 +198,7 @@ function compactItem(p: MockProject): HTMLElement {
   item.append(disc(p, 30));
   const b = badge(p);
   if (b) item.append(b);
-  if (p.unread) item.append(el('span', 'updot'));
+  if (p.selected) item.append(el('span', 'selstripe'));
   item.classList.add('cut'); // no label at rest, so the tip applies to every item
   return item;
 }
@@ -331,7 +331,7 @@ const head = el('div', 'head');
 const title = el('div', 'title');
 title.append(
   el('strong', '', 'The project rail at 14 projects'),
-  el('span', 'sub', ' · pick an option to stand it beside today’s rail · hover a cut-off label for its name'),
+  el('span', 'sub', ' · pick an option to stand it beside the old 64px rail · hover a cut-off label for its name'),
 );
 head.append(title);
 
@@ -342,7 +342,7 @@ function draw(): void {
   stages.length = 0;
   main.textContent = '';
 
-  main.append(stage('Today', 'current', 64));
+  main.append(stage('Before', 'current', 64));
   const v = VARIANTS.find((x) => x.key === picked)!;
   main.append(stage(v.name, v.key, v.width));
 
@@ -376,7 +376,7 @@ function draw(): void {
     el(
       'p',
       'legend',
-      'In the mock: Greenhouse is selected, agents are working in Ephemera Dashboard (3 running, hence the badge) and Inkwell CMS, Cartography Data and Almanac are unread. The working disc really morphs in the app; here it pulses.',
+      'In the mock: Greenhouse is selected, agents are working in Ephemera Dashboard (3 running, hence the badge) and Inkwell CMS, Cartography Data and Almanac are unread (a bold label in the labelled layouts; the compact strip has no unread mark for now). The working disc really morphs in the app; here it pulses.',
     ),
   );
   main.append(side);
@@ -481,9 +481,9 @@ style.textContent = `
     position: static; box-shadow: none; margin-left: auto;
     min-width: 14px; height: 13px; font-size: 8px; line-height: 13px;
   }
-  .updot {
-    position: absolute; left: -4px; top: 50%; transform: translateY(-50%);
-    width: 3px; height: 14px; border-radius: 2px; background: ${skin.text};
+  .selstripe {
+    position: absolute; left: -4px; top: 6px; bottom: 6px;
+    width: 3px; border-radius: 999px; background: ${skin.accent};
   }
 
   /* The shipped hover tip (styles.css .hover-tip), shown for items whose

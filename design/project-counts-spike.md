@@ -116,6 +116,9 @@ shows **from two upwards**, because at one the loader already says everything a
 count keeps the rail quiet for the common case.
 
 The unread signal keeps the bold `.rail-label` on an unselected project, which is
-what it was before the badge existed, and `unreadProjects` is a set again. Both
-markers are captured together by
-`app/scripts/screenshot-unread-projects.sh`.
+what it was before the badge existed, and `unreadProjects` is a set again.
+
+*Since amended:* the rail became a compact icon strip with no project labels,
+which removed the bold-label unread mark; a replacement unread mark is still to
+be designed, while the badge remains and is captured with the other rail
+markers by `app/scripts/screenshot-rail-markers.sh`.

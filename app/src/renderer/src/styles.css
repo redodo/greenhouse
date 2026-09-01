@@ -1254,10 +1254,15 @@ samp {
      than dark triangles. */
   background: var(--nav-rail);
 }
-/* narrow vertical nav rail: logo + section items (extensible) */
+/* narrow vertical nav rail: logo + section items (extensible). 56px: the
+   compact-icon-strip width (Discord/Slack/VS Code's rail pattern) — projects
+   are a 30px disc each with no label under it (the name is the item's hover
+   tip), so the strip needs only the disc plus gutters, and the width saved
+   goes back to the content. The bottom cluster's items keep their 9px labels:
+   those are four fixed names that all fit this width. */
 .nav-rail {
-  flex: 0 0 64px;
-  width: 64px;
+  flex: 0 0 56px;
+  width: 56px;
   background: var(--nav-rail); /* slightly lighter than the sidebar (--panel) */
   /* No right border/divider: .workspace's rail-colored left border abuts the
      rail seamlessly to read as one surface, so a divider here would just draw
@@ -1349,13 +1354,27 @@ samp {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-/* An unselected project with unread requests: the label alone goes bold and to
-   full-strength --text (the avatar keeps its own resting look, so the rail's
-   icon column stays even). Same signal the sidebar's unread request titles use,
-   one level up. */
-.rail-label.unread {
-  font-weight: 700;
-  color: var(--text);
+/* Selection indicator: the accent stripe on the selected project's left edge,
+   paired with the item's --rail-active fill — the same 3px rounded bar the
+   request list's selected row and the tab strips draw
+   (.task-item.active::before, .project-tab::after, .req-tab::after), with the
+   row bar's own gutter arithmetic (2px of bare rail, then the 3px stripe),
+   sitting in .rail-projects' 6px padding so it never collides with the item's
+   fills. Like the row's, the bar is always present and transparent, so
+   selecting a project only recolors it: no layout shift, and it can fade
+   rather than snap. Unread requests put no mark on the rail for now. */
+.project-item::before {
+  content: '';
+  position: absolute;
+  left: -4px;
+  top: 6px;
+  bottom: 6px;
+  width: 3px;
+  border-radius: 999px;
+  background: transparent;
+}
+.project-item.active::before {
+  background: var(--accent);
 }
 /* How many requests a project has an agent working on right now, as a badge in
    the item's top-right corner (App.tsx's `runningCounts`) — the number the
@@ -1558,13 +1577,33 @@ html.project-dragging body {
   user-select: none;
 }
 
+/* A project item is the compact strip's unit: a disc with no label under it
+   (the full name is the item's instant hover tip), so the row shrinks to the
+   disc plus breathing room — 4px padding on a 30px disc is a ~44px pitch
+   against the old labelled row's ~64px, half again as many projects per
+   screen. */
+.project-item {
+  padding: 4px 2px;
+}
 .rail-avatar {
   position: relative;
   z-index: 0;
-  width: 28px;
-  height: 28px;
+  width: 30px;
+  height: 30px;
   border-radius: 50%;
-  background: var(--panel2);
+  /* Identity tint: each project's disc takes a fixed hue hashed from its name
+     (App.tsx sets --tint-hue on the item — the letter-avatar convention of
+     Slack, Teams and GitLab), built from the theme's own raised surface so it
+     adapts per theme and mode from one rule: lightness is --panel2's pulled
+     toward the middle (dark themes lighten, light themes darken, so the hue
+     is visible on both), chroma is fixed so every disc is equally quiet.
+     Initials sit in --text rather than the item's --muted for contrast on the
+     tinted fill; scripts/check-contrast.sh grades that pair across a hue sweep
+     on every theme x mode. --tint-hue falls back to 0 for the one .rail-avatar
+     that is not a project, the Add disc, whose own rules repaint it anyway
+     (.rail-avatar-add below). */
+  background: oklch(from var(--panel2) calc(l * 0.55 + 0.26) 0.1 var(--tint-hue, 0));
+  color: var(--text);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1600,10 +1639,13 @@ html:not([data-project-icon-anim='off']) .rail-avatar.working::before {
   inset: 0;
   z-index: -1;
   color: var(--accent);
-  background: var(--panel2);
+  /* the disc's own identity tint (see .rail-avatar), so a working project keeps
+     its colour whether the morph is on or off — --tint-hue inherits into the
+     pseudo-element from the item */
+  background: oklch(from var(--panel2) calc(l * 0.55 + 0.26) 0.1 var(--tint-hue, 0));
   clip-path: circle(50%);
   /* baseline for the fallbacks below (pulse leaves `scale` untouched → exact
-     28px circle); the morph animation drives it up to 1.2 via m3-scale. */
+     30px circle); the morph animation drives it up to 1.2 via m3-scale. */
   scale: 1;
   animation:
     m3-morph 4.2s var(--m3-emphasized) infinite,
@@ -1614,7 +1656,7 @@ html:not([data-project-icon-anim='off']) .project-item.active .rail-avatar.worki
   color: var(--bg);
 }
 /* Match .spinner's fallbacks: the breathing-dot indicator and reduced-motion
-   both drop the morph for a gently pulsing disc (kept at the exact 28px size —
+   both drop the morph for a gently pulsing disc (kept at the exact 30px size —
    a circle contains the letters without the up-scale the morph needs). */
 html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-avatar.working::before {
   clip-path: circle(50%);
@@ -1880,7 +1922,7 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   border-radius: 2px;
 }
 /* Detail popover: portaled to <body> (position: fixed against the viewport,
-   like lsp-peek's hover box) so it isn't clipped by the 64px-wide nav rail. */
+   like lsp-peek's hover box) so it isn't clipped by the 56px-wide nav rail. */
 .usage-popover {
   position: fixed;
   z-index: 50;

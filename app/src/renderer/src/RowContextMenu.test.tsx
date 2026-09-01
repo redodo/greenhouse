@@ -118,7 +118,7 @@ function installApi(tasks: Task[], opts: { liveRevision?: boolean } = {}) {
 const rightClickProject = async (name: string) => {
   const item = await waitFor(() => {
     const found = Array.from(document.querySelectorAll('.rail-projects .project-item')).find(
-      (el) => el.querySelector('.rail-label')?.textContent === name,
+      (el) => el.getAttribute('aria-label') === name,
     );
     if (!found) throw new Error(`no rail item for ${name}`);
     return found as HTMLElement;

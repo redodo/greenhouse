@@ -62,7 +62,7 @@ await run(async (page) => {
   const say = (t) => page.evalJs(`window.__say(${JSON.stringify(t)})`);
 
   const railItem = (name) => `[...document.querySelectorAll('.rail-projects .project-item')]
-    .find((n) => n.querySelector('.rail-label')?.textContent === ${JSON.stringify(name)})`;
+    .find((n) => n.getAttribute('aria-label') === ${JSON.stringify(name)})`;
   const openMenu = async (name) => {
     const at = JSON.parse(
       await page.evalJs(`(() => {
@@ -80,7 +80,7 @@ await run(async (page) => {
     // menu belongs to (styles.css), which is the thing to wait on.
     await page.waitFor(
       `!!document.querySelector('.ctx-menu-pop') &&
-       !!document.querySelector('.rail-projects .project-item.ctx-target .rail-label')
+       !!document.querySelector('.rail-projects .project-item.ctx-target')
          ?.textContent?.includes(${JSON.stringify(name)})`,
       { what: `${name}'s own menu` },
     );

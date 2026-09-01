@@ -45,7 +45,7 @@ describe('nav rail scrolling', () => {
 
   it('scrolls the projects and leaves Add project outside that scroller', async () => {
     render(<App />);
-    await waitFor(() => expect((screen.getByText('Project Three').closest('button') as HTMLElement)).toBeTruthy());
+    await waitFor(() => expect((screen.getByLabelText('Project Three') as HTMLElement)).toBeTruthy());
 
     const scroller = document.querySelector('.rail-scroll')!;
     const add = document.querySelector('.rail-add')!;
@@ -63,11 +63,11 @@ describe('nav rail scrolling', () => {
 
   it('brings a newly selected project back into view', async () => {
     render(<App />);
-    await waitFor(() => expect((screen.getByText('Project Three').closest('button') as HTMLElement)).toBeTruthy());
+    await waitFor(() => expect((screen.getByLabelText('Project Three') as HTMLElement)).toBeTruthy());
     const into = vi.mocked(Element.prototype.scrollIntoView);
     into.mockClear();
 
-    await act(async () => (screen.getByText('Project Three').closest('button') as HTMLElement).click());
+    await act(async () => (screen.getByLabelText('Project Three') as HTMLElement).click());
     expect(into.mock.instances.some((el) => (el as unknown as HTMLElement).dataset.flipKey === 'p3')).toBe(true);
   });
 });

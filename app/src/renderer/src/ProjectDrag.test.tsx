@@ -209,7 +209,7 @@ function takeOverFrames(): { run: (ms: number) => void } {
 
 const railItem = (name: string) =>
   Array.from(document.querySelectorAll<HTMLElement>('.rail-projects .project-item')).find(
-    (el) => el.querySelector('.rail-label')?.textContent === name,
+    (el) => el.getAttribute('aria-label') === name,
   ) as HTMLElement;
 const railItems = () =>
   Array.from(document.querySelectorAll<HTMLElement>('.rail-projects [data-flip-key]'));
@@ -250,7 +250,7 @@ describe('nav rail drag-and-drop reordering', () => {
   it('drops a project at the slot it was dragged over, shifting the ones it passed', async () => {
     const { api } = installApi(PROJECTS);
     render(<App />);
-    await screen.findByText('Project Four');
+    await screen.findByLabelText('Project Four');
 
     const el = railItem('Project One');
     fireEvent.mouseDown(el, { button: 0, clientY: 0 });
@@ -273,7 +273,7 @@ describe('nav rail drag-and-drop reordering', () => {
   it('moves a project aside as soon as the dragged one is half on top of it', async () => {
     installApi(PROJECTS);
     render(<App />);
-    await screen.findByText('Project Four');
+    await screen.findByLabelText('Project Four');
 
     // The rows are ROW_ITEM tall on a ROW_H pitch, so One's bottom edge reaches
     // Two's midpoint after ROW_H - ROW_ITEM / 2 = 22px — the point where the two
@@ -288,7 +288,7 @@ describe('nav rail drag-and-drop reordering', () => {
   it('moves a project aside at half overlap when dragged upwards too', async () => {
     installApi(PROJECTS);
     render(<App />);
-    await screen.findByText('Project Four');
+    await screen.findByLabelText('Project Four');
 
     // Same half-overlap the other way, where the leading edge is the dragged
     // item's top rather than its bottom.
@@ -302,7 +302,7 @@ describe('nav rail drag-and-drop reordering', () => {
   it('tethers a drag at the end of the project list, past the Add button', async () => {
     const { api } = installApi(PROJECTS);
     render(<App />);
-    await screen.findByText('Project Four');
+    await screen.findByLabelText('Project Four');
 
     // Way past the bottom of the rail: the last project's slot is as far as it
     // goes (the Add button below it is not part of the list), and even 900px of
@@ -318,7 +318,7 @@ describe('nav rail drag-and-drop reordering', () => {
   it('tethers a drag at the start of the project list', async () => {
     const { api } = installApi(PROJECTS);
     render(<App />);
-    await screen.findByText('Project Four');
+    await screen.findByLabelText('Project Four');
 
     fireEvent.mouseDown(railItem('Project Four'), { button: 0, clientY: 0 });
     fireEvent.mouseMove(window, { clientY: -900 });
@@ -331,7 +331,7 @@ describe('nav rail drag-and-drop reordering', () => {
   it('keeps the item moving past the end of the list, with rising friction', async () => {
     installApi(PROJECTS);
     render(<App />);
-    await screen.findByText('Project Four');
+    await screen.findByLabelText('Project Four');
 
     // Past the last slot (3 * ROW_H of travel) the pointer keeps moving the item:
     // every further step still shows up on screen, each smaller than the last,
@@ -361,7 +361,7 @@ describe('nav rail drag-and-drop reordering', () => {
   it('keeps a plain click selecting, and a drag not selecting', async () => {
     const { api } = installApi(PROJECTS);
     render(<App />);
-    await screen.findByText('Project Four');
+    await screen.findByLabelText('Project Four');
     const title = () => document.querySelector('.side-head-title .brand')?.textContent;
     expect(title()).toBe('Project One');
 
@@ -383,7 +383,7 @@ describe('nav rail drag-and-drop reordering', () => {
   it('takes the pointer off the page for the length of a drag', async () => {
     installApi(PROJECTS);
     render(<App />);
-    await screen.findByText('Project Four');
+    await screen.findByLabelText('Project Four');
     const dragging = () => document.documentElement.classList.contains('project-dragging');
 
     // A press below the threshold is still a click, so the page stays live.
@@ -403,7 +403,7 @@ describe('nav rail drag-and-drop reordering', () => {
     const animated = watchAnimations();
     const { emitEvent } = installApi(PROJECTS);
     render(<App />);
-    await screen.findByText('Project Four');
+    await screen.findByLabelText('Project Four');
 
     const one = railItem('Project One');
     fireEvent.mouseDown(one, { button: 0, clientY: 0 });
@@ -464,7 +464,7 @@ describe('nav rail drag-and-drop reordering', () => {
     const animated = watchAnimations();
     installApi(PROJECTS);
     render(<App />);
-    await screen.findByText('Project Four');
+    await screen.findByLabelText('Project Four');
 
     drag('Project One', 95);
     animated.length = 0;
@@ -488,7 +488,7 @@ describe('nav rail drag-and-drop reordering', () => {
     const flights = holdAnimations();
     installApi(PROJECTS);
     render(<App />);
-    await screen.findByText('Project Four');
+    await screen.findByLabelText('Project Four');
 
     const standIn = () => document.querySelector<HTMLElement>('.rail-projects > [aria-hidden="true"]');
     const one = railItem('Project One');
@@ -534,7 +534,7 @@ describe('nav rail drag-and-drop reordering', () => {
     const flights = holdAnimations();
     installApi(PROJECTS);
     render(<App />);
-    await screen.findByText('Project Four');
+    await screen.findByLabelText('Project Four');
 
     const one = railItem('Project One');
     drag('Project One', 95);
@@ -560,7 +560,7 @@ describe('nav rail drag-and-drop reordering', () => {
     const many = Array.from({ length: 8 }, (_, i) => makeProject(`q${i}`, `Project ${i}`, i));
     installApi(many);
     render(<App />);
-    await screen.findByText('Project 7');
+    await screen.findByLabelText('Project 7');
     // A window 80px tall: the first two slots are in view, the rest are not.
     const box = installScrollBox(80, 320);
     const frames = takeOverFrames();
@@ -617,7 +617,7 @@ describe('nav rail drag-and-drop reordering', () => {
     const many = Array.from({ length: 8 }, (_, i) => makeProject(`q${i}`, `Project ${i}`, i));
     const { api } = installApi(many);
     render(<App />);
-    await screen.findByText('Project 7');
+    await screen.findByLabelText('Project 7');
     // Eight slots on a 40px pitch in a window 80px tall: two of them are in view,
     // and the other six are places the pointer cannot reach on its own.
     const box = installScrollBox(80, 320);
@@ -651,7 +651,7 @@ describe('nav rail drag-and-drop reordering', () => {
   it('abandons a drag when the rail changes underneath it', async () => {
     const { emitEvent } = installApi(PROJECTS);
     render(<App />);
-    await screen.findByText('Project Four');
+    await screen.findByLabelText('Project Four');
 
     // Half-way through a drag, a project is created in another window: every slot
     // this gesture measured is stale, so it is dropped — and the rail has to be
@@ -662,7 +662,7 @@ describe('nav rail drag-and-drop reordering', () => {
     expect(offsetOf('Project Two')).toBe('0 -40px');
     emitEvent('project:created', makeProject('p5', 'Project Five', 4));
 
-    await screen.findByText('Project Five');
+    await screen.findByLabelText('Project Five');
     for (const el of railItems()) expect(el.style.translate).toBe('');
     expect(railItem('Project One').className).not.toMatch(/dragging/);
     // ...and the rail is draggable again, not stuck behind a gesture that never

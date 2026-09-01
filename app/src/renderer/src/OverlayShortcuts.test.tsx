@@ -52,7 +52,7 @@ function installApi() {
 }
 
 const activeProject = (): string | null | undefined =>
-  document.querySelector('.project-item.active .rail-label')?.textContent;
+  document.querySelector('.project-item.active')?.getAttribute('aria-label');
 
 describe('global shortcuts while an overlay is up', () => {
   let api: ReturnType<typeof installApi>;

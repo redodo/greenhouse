@@ -60,11 +60,27 @@
         ['sidebar', 'selected fill vs panel', 'var(--row-selected)', 'var(--panel)', 1.38, 'is a selected row visible at all'],
         ['sidebar', 'selected fill vs hover fill', 'var(--row-selected)', 'var(--row-hover)', 1.18, 'selected vs merely hovered'],
         // ---- sidebar: the nav rail -----------------------------------------
-        ['nav rail', 'project/section label', 'var(--muted)', 'var(--nav-rail)', 4.5, '.rail-item (9px)'],
+        ['nav rail', 'section label', 'var(--muted)', 'var(--nav-rail)', 4.5, '.rail-item (9px, bottom cluster)'],
         ['nav rail', 'label, hovered', 'var(--text)', 'var(--panel2)', 4.5, '.rail-item:hover'],
-        ['nav rail', 'project label, hovered', 'var(--muted)', 'var(--rail-hover)', 4.5, '.project-item:hover'],
-        ['nav rail', 'unread project label', 'var(--text)', 'var(--nav-rail)', 4.5, '.rail-label.unread'],
-        ['nav rail', 'label, active', 'var(--text)', 'var(--panel2)', 4.5, '.rail-item.active'],
+        // A project item is icon-only: the marks to grade are the initials on
+        // the tinted disc (whose hue is per project, hashed from its name in
+        // App.tsx, so the pair is swept across the wheel and the worst hue
+        // governs; the formula is .rail-avatar's own, byte for byte), the
+        // initials on the selected project's accent disc, and the selection
+        // stripe against the rail it sits on. The initials take the 3:1 non-text
+        // floor, like the Add plus above, not the 4.5 text floor: they are a
+        // recognition mark, the project's name is stated by the item's
+        // aria-label and its hover tip, and the themes with deliberately
+        // muted --text (solarized, onedark) bottom out at 3.34 against any
+        // mid-lightness fill a hue can be seen on. Before the tint the
+        // initials sat unmeasured on --panel2.
+        ...[0, 45, 90, 135, 180, 225, 270, 315].map((h) => [
+          'nav rail', `initials on tinted disc, hue ${h}`, 'var(--text)',
+          `oklch(from var(--panel2) calc(l * 0.55 + 0.26) 0.1 ${h})`, 3, '.project-item .rail-avatar',
+        ]),
+        ['nav rail', 'initials, selected project', 'var(--bg)', 'var(--accent)', 4.5, '.project-item.active .rail-avatar'],
+        ['nav rail', 'selection stripe', 'var(--accent)', 'var(--nav-rail)', 3, '.project-item.active::before (non-text)'],
+        ['nav rail', 'tinted disc vs rail', 'oklch(from var(--panel2) calc(l * 0.55 + 0.26) 0.1 0)', 'var(--nav-rail)', 0, '.rail-avatar fill'],
         ['nav rail', 'add-project plus', 'var(--muted)', 'var(--panel2)', 3, '.rail-avatar-add (non-text icon)'],
         ['nav rail', 'add-project plus, hovered', 'var(--text)', 'var(--surface-hover)', 3, '.rail-add:hover .rail-avatar-add'],
         // Reported, not graded: the Add disc is the same --panel2 step off the

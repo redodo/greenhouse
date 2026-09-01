@@ -164,11 +164,101 @@ function initials(name: string): string {
 }
 
 // What a project's running-request badge reads. Capped so the badge stays a
-// badge: three glyphs is the most that fits inside a 52px rail item without
-// pushing the label, and the difference between 100 and 400 running requests
-// isn't a difference anyone acts on.
+// badge: three glyphs is the most that fits inside a 44px rail item, and the
+// difference between 100 and 400 running requests isn't a difference anyone
+// acts on.
 function runningBadge(n: number): string {
   return n > 99 ? '99+' : String(n);
+}
+
+// The hue of a project's identity tint, from its name alone: djb2 over the
+// characters, then an avalanche mix so names that differ only in their tail
+// ('Payments API' / 'Payments Site') still land far apart on the wheel. Same
+// name, same hue, on every install, forever: the letter-avatar convention of
+// Slack, Teams and GitLab. Only the hue is computed here; styles.css's
+// .rail-avatar builds the colour from it and the theme's own --panel2, which
+// is what keeps the tint in step with every theme and mode.
+function tintHue(name: string): number {
+  let h = 5381;
+  for (let i = 0; i < name.length; i++) h = ((h << 5) + h + name.charCodeAt(i)) >>> 0;
+  h ^= h >>> 16;
+  h = Math.imul(h, 2246822507) >>> 0;
+  h = (h ^ (h >>> 13)) >>> 0;
+  return h % 360;
+}
+
+// One project in the nav rail: icon-only, a 30px disc of initials on the
+// project's tint (the compact icon strip: the name is deliberately not drawn,
+// so the strip holds half again as many projects per screen than the old
+// labelled layout did). That makes the hover tip the one place the rail
+// states the full name: instant, anchored on the disc like Add project's,
+// and hidden on any press so it does not sit over a drag, the context menu,
+// or whatever a click opens. A component of its own for that hook.
+// Selection is the item's fill plus the accent stripe on its left edge
+// (styles.css's .project-item.active::before); unread requests put no mark
+// on the rail for now.
+function RailProject({
+  project,
+  active,
+  dragging,
+  ctxTarget,
+  running,
+  onMouseDown,
+  onClick,
+  onAuxClick,
+  onContextMenu,
+}: {
+  project: Project;
+  active: boolean;
+  dragging: boolean;
+  ctxTarget: boolean;
+  running: number;
+  onMouseDown: (e: React.MouseEvent<HTMLButtonElement>) => void;
+  onClick: (e: React.MouseEvent<HTMLButtonElement>) => void;
+  onAuxClick: (e: React.MouseEvent<HTMLButtonElement>) => void;
+  onContextMenu: (e: React.MouseEvent<HTMLButtonElement>) => void;
+}): React.ReactElement {
+  const tip = useHoverTip(project.name);
+  return (
+    <button
+      {...tip.triggerProps}
+      data-flip-key={project.id}
+      // The accessible name: the button's only text is two initials, and the
+      // tests and capture scripts address a project by this rather than by a
+      // label that no longer exists.
+      aria-label={project.name}
+      style={{ '--tint-hue': tintHue(project.name) } as React.CSSProperties}
+      className={`rail-item project-item ${active ? 'active' : ''}${dragging ? ' dragging' : ''}${
+        ctxTarget ? ' ctx-target' : ''
+      }`}
+      onMouseDown={(e) => {
+        tip.hide();
+        onMouseDown(e);
+      }}
+      onClick={(e) => {
+        tip.hide();
+        onClick(e);
+      }}
+      onAuxClick={(e) => {
+        tip.hide();
+        onAuxClick(e);
+      }}
+      onContextMenu={(e) => {
+        tip.hide();
+        onContextMenu(e);
+      }}
+    >
+      <span className={`rail-avatar ${running > 0 ? 'working' : ''}`} ref={tip.anchorRef}>
+        {initials(project.name)}
+      </span>
+      {running > 1 && (
+        <span className="rail-badge" title={`${running} requests running`}>
+          {runningBadge(running)}
+        </span>
+      )}
+      {tip.tip}
+    </button>
+  );
 }
 
 // Active requests first, adopted/merged ones below them, given-up ones last of
@@ -1346,18 +1436,6 @@ export default function App({ projectId }: { projectId?: string }): React.ReactE
     }
     return m;
   }, [tasks]);
-  // Which projects hold an unread request: what makes an unselected project's
-  // label go bold and full-strength, so a project that wants attention is
-  // visible without switching to it. Only meaningful while unselected — the
-  // selected project's own label is already at full strength, and its rows are
-  // right there to read.
-  const unreadProjects = useMemo(() => {
-    const s = new Set<string>();
-    for (const t of Object.values(tasks)) {
-      if (t.unread) s.add(t.project_id);
-    }
-    return s;
-  }, [tasks]);
   // How many requests each project holds, for the sentence its delete
   // confirmation puts the cost in. Same filter as `list` below — an untouched
   // draft was never shown in the sidebar, so it isn't a request the human would
@@ -1954,12 +2032,13 @@ export default function App({ projectId }: { projectId?: string }): React.ReactE
             <div className="rail-scroll" ref={railScrollRef}>
               <div className="rail-projects" ref={railProjectsRef}>
                 {projectList.map((p) => (
-                  <button
+                  <RailProject
                     key={p.id}
-                    data-flip-key={p.id}
-                    className={`rail-item project-item ${selectedProject === p.id ? 'active' : ''}${
-                      projectDrag.dragging === p.id ? ' dragging' : ''
-                    }${projectMenu?.projectId === p.id ? ' ctx-target' : ''}`}
+                    project={p}
+                    active={selectedProject === p.id}
+                    dragging={projectDrag.dragging === p.id}
+                    ctxTarget={projectMenu?.projectId === p.id}
+                    running={runningCounts.get(p.id) ?? 0}
                     onMouseDown={(e) => {
                       if (e.button === 1) e.preventDefault(); // no middle-click autoscroll
                       projectDrag.onMouseDown(e, p.id);
@@ -1978,23 +2057,7 @@ export default function App({ projectId }: { projectId?: string }): React.ReactE
                       e.preventDefault(); // and so the main process's native menu stays away
                       setProjectMenu({ projectId: p.id, x: e.clientX, y: e.clientY });
                     }}
-                  >
-                    <span className={`rail-avatar ${runningCounts.has(p.id) ? 'working' : ''}`}>
-                      {initials(p.name)}
-                    </span>
-                    {(runningCounts.get(p.id) ?? 0) > 1 && (
-                      <span className="rail-badge" title={`${runningCounts.get(p.id)} requests running`}>
-                        {runningBadge(runningCounts.get(p.id)!)}
-                      </span>
-                    )}
-                    <span
-                      className={`rail-label${
-                        selectedProject !== p.id && unreadProjects.has(p.id) ? ' unread' : ''
-                      }`}
-                    >
-                      {p.name}
-                    </span>
-                  </button>
+                  />
                 ))}
               </div>
             </div>

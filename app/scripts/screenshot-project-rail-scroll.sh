@@ -61,12 +61,11 @@ await run(async (page) => {
     await sleep(250);
   }
   await page.waitFor(
-    `[...document.querySelectorAll('.rail-label')].some((el) => el.textContent === 'Junction')`,
+    `!!document.querySelector('.rail-projects [aria-label="Junction"]')`,
     { what: 'the last project' },
   );
-  // The rail's buttons carry no name attribute — a project's name is in its label
-  // text and nowhere else — so click the label rather than the button.
-  await page.click(await page.centerOfText('.rail-projects', 'Beacon'), 'the Beacon project');
+  // A rail item is icon-only; its accessible name is where the project's name is.
+  await page.click(await page.centerOf('.rail-projects [aria-label="Beacon"]'), 'the Beacon project');
   // Through the real setting, not by poking data-mode: main.tsx reapplies the
   // attribute from the config on every config:updated, so a poked one is undone.
   await page.evalJs(`window.api.saveSettings({ mode: ${JSON.stringify(process.env.MODE)} })`);

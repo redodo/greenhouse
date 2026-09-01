@@ -219,7 +219,7 @@ await run(async (page) => {
       .map((p) => ({ p, d: Math.abs(p.getBoundingClientRect().top + p.offsetHeight / 2 - mid) }))
       .sort((a, b) => a.d - b.d)[0].p;
     el.id = 'subject';
-    return el.querySelector('.rail-label').textContent;
+    return el.getAttribute('aria-label');
   })()`);
 
   // A still of the rail at rest, nudged so that one project's disc sits under the
@@ -405,7 +405,7 @@ await run(async (page) => {
   const after = await state();
   console.log(`scroller once everything has landed — hidden: ${after.hidden}px, fades: ${after.top}/${after.bottom}`);
   const order = await page.evalJs(
-    `[...document.querySelectorAll('.rail-projects .rail-label')].map((el) => el.textContent).join(', ')`,
+    `[...document.querySelectorAll('.rail-projects .project-item')].map((el) => el.getAttribute('aria-label')).join(', ')`,
   );
   console.log(`rail is now: ${order}`);
 

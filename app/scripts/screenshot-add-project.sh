@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Headless capture of the nav rail's Add project button (.rail-add in
 # styles.css) and its hover tip (hover-tip.tsx) in the same Xvfb + Electron + CDP
-# way scripts/screenshot-unread-projects.sh drives the REAL app and the real
+# way scripts/screenshot-rail-markers.sh drives the REAL app and the real
 # orchestrator behind it, because the thing being judged is how the button reads
 # *next to real project items*, which needs real projects in the rail.
 #

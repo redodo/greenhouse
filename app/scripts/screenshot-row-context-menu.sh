@@ -2,7 +2,7 @@
 # Headless still of the request row's right-click menu, and of the nav rail
 # project's (App.tsx's `rowMenu`/`projectMenu` +
 # context-menu.tsx): the real app, driven the same Xvfb + Electron + CDP way as
-# scripts/screenshot-unread-projects.sh, because the menu's items are a
+# scripts/screenshot-rail-markers.sh, because the menu's items are a
 # function of the task row the orchestrator serves (read → "Mark as unread",
 # unread → "Mark as read"; Abandon only while there's something to abandon) and
 # no static harness holds that. It also captures Abandon's and Delete's
@@ -53,7 +53,7 @@ await run(async (page) => {
   // By its label rather than by a title attribute: the rail item lost that
   // tooltip in d258094, which left this wait unsatisfiable.
   await page.waitFor(
-    `[...document.querySelectorAll('.project-item .rail-label')].some((e) => e.textContent === 'Greenhouse')`,
+    `!!document.querySelector('.rail-projects [aria-label="Greenhouse"]')`,
     { what: 'the project' },
   );
   await page.evalJs(`(async () => {

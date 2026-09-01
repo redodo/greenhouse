@@ -53,7 +53,7 @@ await run(async (page) => {
   const projectSel = async (name) => {
     const nth = await page.evalJs(
       `[...document.querySelectorAll('.rail-projects .project-item')]` +
-        `.findIndex((el) => el.querySelector('.rail-label')?.textContent === ${JSON.stringify(name)}) + 1`,
+        `.findIndex((el) => el.getAttribute('aria-label') === ${JSON.stringify(name)}) + 1`,
     );
     if (!nth) throw new Error(`no project named ${name} in the rail`);
     return `.rail-projects .project-item:nth-of-type(${nth})`;
@@ -68,7 +68,7 @@ await run(async (page) => {
     await sleep(400);
   }
   await page.waitFor(
-    `[...document.querySelectorAll('.rail-label')].some((el) => el.textContent === 'Cartography')`,
+    `!!document.querySelector('.rail-projects [aria-label="Cartography"]')`,
     { what: 'the fifth project' },
   );
   // Beacon is the selected project throughout, and never the one dragged: the
@@ -135,7 +135,7 @@ await run(async (page) => {
   await cast.stop();
 
   const rail = await page.evalJs(
-    `[...document.querySelectorAll('.rail-projects .rail-label')].map((el) => el.textContent).join(', ')`,
+    `[...document.querySelectorAll('.rail-projects .project-item')].map((el) => el.getAttribute('aria-label')).join(', ')`,
   );
   const selected = await page.evalJs(`document.querySelector('.side-head-title .brand')?.textContent`);
   console.log(`rail is now: ${rail}`);

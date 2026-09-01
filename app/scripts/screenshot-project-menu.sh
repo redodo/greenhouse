@@ -55,7 +55,7 @@ await run(async (page) => {
   const say = (t) => page.evalJs(`window.__say(${JSON.stringify(t)})`);
 
   const railItem = (name) => `[...document.querySelectorAll('.rail-projects .project-item')]
-    .find((n) => n.querySelector('.rail-label')?.textContent === ${JSON.stringify(name)})`;
+    .find((n) => n.getAttribute('aria-label') === ${JSON.stringify(name)})`;
   const openMenu = async (name) => {
     const at = JSON.parse(
       await page.evalJs(`(() => {
