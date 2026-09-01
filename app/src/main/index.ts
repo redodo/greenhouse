@@ -35,6 +35,12 @@ import { defaultTerminalCommand, launchTerminal, projectShellArgv } from './term
 import { isAllowedExternalUrl, previewOrigin } from './external-url';
 import { enableExternalLinks } from './external-links';
 import {
+  openWindowState,
+  type MainWindowState,
+  type WindowKind,
+  type WindowStateStore,
+} from './window-state';
+import {
   installNarration,
   narrationStatus,
   removeNarrationVoice,
@@ -562,15 +568,6 @@ function checkDir(p: string): { dir?: string; error?: string } {
 
 let mainWin: BrowserWindow | null = null;
 
-interface MainWindowState {
-  x?: number;
-  y?: number;
-  width: number;
-  height: number;
-  isMaximized: boolean;
-  isMinimized: boolean;
-}
-
 // Every window gets these. `spellcheck: false` keeps Chromium from marking up
 // prose typed into a request, a comment or any other field with red squiggles
 // (paired with the empty spellchecker language list set in whenReady, below).
@@ -580,50 +577,83 @@ const WEB_PREFERENCES: Electron.WebPreferences = {
   spellcheck: false,
 };
 
-const mainWindowStateFile = (): string => path.join(app.getPath('userData'), 'window-state.json');
+// No window may open smaller than this, whether the size comes from a default
+// below, from what the human last dragged a window of that kind to, or from the
+// clamp to the display in spawnWindow.
+const MIN_WIDTH = 600;
+const MIN_HEIGHT = 300;
 
-// Best-effort: a missing/corrupt file (first launch, or an older app version)
-// just falls back to the built-in default size below.
+// window-state.json, read on first use and written back through the same store
+// by everything that remembers geometry (see window-state.ts). `app.getPath`
+// answers a different directory before `app.setName` has run, hence the lazy
+// open rather than a module-level constant.
+let windowStateStore: WindowStateStore | null = null;
+const windowState = (): WindowStateStore =>
+  (windowStateStore ??= openWindowState(path.join(app.getPath('userData'), 'window-state.json')));
+
 function loadMainWindowState(): MainWindowState | null {
-  try {
-    const state = JSON.parse(fs.readFileSync(mainWindowStateFile(), 'utf-8')) as Partial<MainWindowState>;
-    if (typeof state.width !== 'number' || typeof state.height !== 'number') return null;
-    // Discard a saved position that no longer lands on any connected display
-    // (e.g. a monitor was unplugged) so Electron falls back to centering it.
-    if (typeof state.x === 'number' && typeof state.y === 'number') {
-      const onScreen = screen.getAllDisplays().some((d) => {
-        const b = d.bounds;
-        return state.x! >= b.x && state.y! >= b.y && state.x! < b.x + b.width && state.y! < b.y + b.height;
-      });
-      if (!onScreen) {
-        delete state.x;
-        delete state.y;
-      }
+  const state = windowState().mainWindow();
+  if (!state) return null;
+  // Discard a saved position that no longer lands on any connected display
+  // (e.g. a monitor was unplugged) so Electron falls back to centering it.
+  if (typeof state.x === 'number' && typeof state.y === 'number') {
+    const onScreen = screen.getAllDisplays().some((d) => {
+      const b = d.bounds;
+      return state.x! >= b.x && state.y! >= b.y && state.x! < b.x + b.width && state.y! < b.y + b.height;
+    });
+    if (!onScreen) {
+      delete state.x;
+      delete state.y;
     }
-    return { width: state.width, height: state.height, x: state.x, y: state.y, isMaximized: !!state.isMaximized, isMinimized: !!state.isMinimized };
-  } catch {
-    return null;
   }
+  return state;
 }
 
 function saveMainWindowState(win: BrowserWindow): void {
   // getNormalBounds() gives the restored (non-maximized/minimized) geometry
   // even while the window is currently maximized or minimized.
   const bounds = win.getNormalBounds();
-  const state: MainWindowState = {
+  windowState().rememberMainWindow({
     x: bounds.x,
     y: bounds.y,
     width: bounds.width,
     height: bounds.height,
     isMaximized: win.isMaximized(),
     isMinimized: win.isMinimized(),
-  };
-  try {
-    fs.mkdirSync(path.dirname(mainWindowStateFile()), { recursive: true });
-    fs.writeFileSync(mainWindowStateFile(), JSON.stringify(state));
-  } catch {
-    // best-effort: losing the saved window state isn't worth surfacing an error for
-  }
+  });
+  windowState().persist();
+}
+
+// A secondary window's size is remembered per kind (window-state.ts), and it is
+// recorded while the human is still dragging: a window opened before they let go
+// of the edge should already open at the new size. `resize` fires for every
+// frame of that drag, so the store is updated on each one and the write to disk
+// is left on a timer, restarted per event and per kind.
+const SIZE_WRITE_DELAY_MS = 400;
+const pendingSizeWrites = new Map<WindowKind, ReturnType<typeof setTimeout>>();
+
+function rememberWindowSize(kind: WindowKind, win: BrowserWindow): void {
+  if (win.isDestroyed()) return;
+  // getNormalBounds() again, so maximizing a popout doesn't make every later
+  // window of its kind open at the size of the screen.
+  const { width, height } = win.getNormalBounds();
+  if (!windowState().rememberSize(kind, { width, height })) return;
+  const pending = pendingSizeWrites.get(kind);
+  if (pending) clearTimeout(pending);
+  pendingSizeWrites.set(kind, setTimeout(() => flushWindowSize(kind), SIZE_WRITE_DELAY_MS));
+}
+
+// Write a size that changed inside the last SIZE_WRITE_DELAY_MS when the window
+// is closing (or the app quitting, which closes every window) before its timer
+// fires. Only a pending write is flushed: a window that is merely being closed
+// has no size of its own to contribute, so quitting with two popouts open can't
+// have the untouched one overwrite the size the human just gave the other.
+function flushWindowSize(kind: WindowKind): void {
+  const pending = pendingSizeWrites.get(kind);
+  if (!pending) return;
+  clearTimeout(pending);
+  pendingSizeWrites.delete(kind);
+  windowState().persist();
 }
 
 function createWindow(): void {
@@ -633,8 +663,8 @@ function createWindow(): void {
     y: saved?.y,
     width: saved?.width ?? 1100,
     height: saved?.height ?? 780,
-    minWidth: 600,
-    minHeight: 300,
+    minWidth: MIN_WIDTH,
+    minHeight: MIN_HEIGHT,
     title: 'Greenhouse',
     icon,
     webPreferences: WEB_PREFERENCES,
@@ -662,7 +692,12 @@ function createWindow(): void {
 // initial position — the user can move it afterward); `contentSize` makes
 // width/height describe the web content area rather than the outer frame, so
 // callers can size a window to fit specific content regardless of OS chrome.
+//
+// `kind` is which remembered size this window opens at and which one it updates
+// when the human resizes it (window-state.ts). The width/height a caller passes
+// are only the default for a kind nothing has been dragged to yet.
 function spawnWindow(
+  kind: WindowKind,
   width: number,
   height: number,
   title: string,
@@ -670,21 +705,37 @@ function spawnWindow(
   opts: { centerOnMain?: boolean; contentSize?: boolean } = {},
 ): BrowserWindow {
   const parent = BrowserWindow.getFocusedWindow();
+  const remembered = windowState().size(kind);
+  // Clamp to the display this window is about to open on: the one it is being
+  // positioned against rather than the primary one, which on a second monitor
+  // is a different size. Both a remembered size, which may come from a larger
+  // monitor that is no longer attached, and a default bigger than a small
+  // screen would otherwise open a window with its own header off the bottom.
+  const near = (opts.centerOnMain ? mainWin : parent) ?? mainWin ?? parent;
+  const area = (near ? screen.getDisplayMatching(near.getBounds()) : screen.getPrimaryDisplay())
+    .workAreaSize;
+  const fit = (want: number, min: number, available: number): number =>
+    Math.max(min, Math.min(want, available - 60));
+  const w = fit(remembered?.width ?? width, MIN_WIDTH, area.width);
+  const h = fit(remembered?.height ?? height, MIN_HEIGHT, area.height);
   const winOpts: Electron.BrowserWindowConstructorOptions = {
-    width,
-    height,
-    minWidth: 600,
-    minHeight: 300,
+    width: w,
+    height: h,
+    minWidth: MIN_WIDTH,
+    minHeight: MIN_HEIGHT,
     title,
     show: false,
     icon,
-    useContentSize: opts.contentSize,
+    // A remembered size is the outer size the human dragged the window to, so
+    // it must not be read as a content size: that would add the frame back on
+    // every reopen and the window would creep larger each time.
+    useContentSize: remembered ? false : opts.contentSize,
     webPreferences: WEB_PREFERENCES,
   };
   if (opts.centerOnMain && mainWin) {
     const b = mainWin.getBounds();
-    winOpts.x = Math.round(b.x + (b.width - width) / 2);
-    winOpts.y = Math.round(b.y + (b.height - height) / 2);
+    winOpts.x = Math.round(b.x + (b.width - w) / 2);
+    winOpts.y = Math.round(b.y + (b.height - h) / 2);
   } else if (parent) {
     const b = parent.getBounds();
     winOpts.x = b.x + 40;
@@ -699,6 +750,8 @@ function spawnWindow(
   enableForceReload(win);
   enableCrashRecovery(win);
   enableExternalLinks(win);
+  win.on('resize', () => rememberWindowSize(kind, win));
+  win.on('close', () => flushWindowSize(kind));
   win.once('ready-to-show', () => {
     win.show();
     win.focus();
@@ -709,20 +762,20 @@ function spawnWindow(
 
 // Slack-style popout: a standalone window showing just one task (no sidebar).
 function openTaskWindow(taskId: string): void {
-  spawnWindow(920, 800, 'Request', `task=${taskId}`);
+  spawnWindow('other', 920, 800, 'Request', `task=${taskId}`);
 }
 
 // The same popout for a GitHub pull request, off the PRs list's rows. Wider than
 // a request's, since a PR window is all diff and has no conversation column.
 function openPrWindow(projectId: string, number: number): void {
-  spawnWindow(1100, 800, `#${number}`, `pr=${projectId}:${number}`);
+  spawnWindow('other', 1100, 800, `#${number}`, `pr=${projectId}:${number}`);
 }
 
 // A whole project in its own window (ctrl/middle-click its nav-rail item):
 // the same App, scoped to that project and without the rail. Sized like the
 // main window, minus the rail it doesn't have.
 function openProjectWindow(projectId: string, name: string): void {
-  spawnWindow(1020, 780, name || 'Project', `project=${projectId}`);
+  spawnWindow('other', 1020, 780, name || 'Project', `project=${projectId}`);
 }
 
 // Compose a new request in its own window, scoped to the given project (the
@@ -731,7 +784,10 @@ function openProjectWindow(projectId: string, name: string): void {
 // request form without scrollbars, and centered over the main window. The
 // base size fits the form at zoom level 0; scale it by the current zoom
 // factor (shared across windows via Electron's per-origin zoom) so a zoomed-in
-// user doesn't get a window too small for its own (zoomed) content.
+// user doesn't get a window too small for its own (zoomed) content. Both the
+// content sizing and the zoom scaling apply only until the human resizes a
+// compose window: after that spawnWindow opens the next one at the outer size
+// they picked, zoom included, since they chose it at their own zoom level.
 // `prefill` fills the form's title/text in — what the review's "ask an agent to
 // set this up" affordances open with (the peek's language-server help). It rides
 // in the hash so the compose window stays one route with no extra IPC.
@@ -740,23 +796,27 @@ function openNewRequestWindow(projectId: string, prefill?: { title?: string; tex
   const q = new URLSearchParams({ project: projectId });
   if (prefill?.title) q.set('title', prefill.title);
   if (prefill?.text) q.set('text', prefill.text);
-  spawnWindow(Math.round(640 * zoomFactor), Math.round(620 * zoomFactor), 'New request', `new?${q}`, {
-    centerOnMain: true,
-    contentSize: true,
-  });
+  spawnWindow(
+    'request-form',
+    Math.round(640 * zoomFactor),
+    Math.round(620 * zoomFactor),
+    'New request',
+    `new?${q}`,
+    { centerOnMain: true, contentSize: true },
+  );
 }
 
 // Configuration modal, popped out into its own window (ctrl/middle-click on
 // the nav-rail button).
 function openConfigWindow(): void {
-  spawnWindow(600, 520, 'Configuration', 'config');
+  spawnWindow('config', 600, 520, 'Configuration', 'config');
 }
 
 // A Live Revision, in the window that builds and then frames it
 // (design/live-revision-spike.md §5.3 — LiveRevisionWindow.tsx does the launch).
 // Bigger than the other popouts because what it frames is a whole application
-// rather than a view of ours, and clamped to the display so a large default
-// can't open a window with its own header off the bottom of the screen.
+// rather than a view of ours (spawnWindow clamps that to the display, so a
+// small screen still gets a window whose header is on it).
 //
 // One window per revision, reopened by focusing rather than by spawning a
 // second: two windows on one revision would both be framing the same container,
@@ -771,15 +831,10 @@ function openLiveRevisionWindow(source: unknown, label: string): void {
     existing.focus();
     return;
   }
-  // The display this window is about to open on (spawnWindow puts it beside the
-  // window it was asked from), not the primary one, which on a second monitor is
-  // a different size.
-  const from = BrowserWindow.getFocusedWindow();
-  const area = (from ? screen.getDisplayMatching(from.getBounds()) : screen.getPrimaryDisplay())
-    .workAreaSize;
   const win = spawnWindow(
-    Math.min(1280, area.width - 60),
-    Math.min(900, area.height - 60),
+    'other',
+    1280,
+    900,
     `Live Revision — ${label}`,
     `live?${new URLSearchParams({ source: key, label })}`,
   );
