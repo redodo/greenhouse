@@ -8738,8 +8738,20 @@ tr.hunk.gap-only td {
    toolbar and the buttons together the buttons wrap as a unit and stay
    right-aligned on their own line rather than splitting across two. A step
    smaller than a button elsewhere in the app, so the bar's height stays the
-   tabs' and the buttons read as toolbar-sized next to them. */
+   tabs' and the buttons read as toolbar-sized next to them.
+
+   That last part is why the button's height is set rather than left to its text
+   and padding: at 30px it was 3px taller than a tab, which made the bar 3px
+   taller than the tabs too, and the active tab paints the field's background
+   over only its own height — so the bar's own background showed under it as a
+   strip the full width of the tabs. --cb-tab-h is the height a tab occupies in
+   the bar (its own 34px less the 1px it overlaps the border by), and the group
+   fills exactly that: 3px of padding above and below, which keeps the buttons
+   inset from the field and from the box's bottom border, and the button takes
+   what is left. Both are 12px text, so the two sides stay the same height when
+   that size changes. */
 .cb-actions {
+  --cb-tab-h: 33px;
   display: flex;
   align-self: center;
   align-items: center;
@@ -8748,8 +8760,9 @@ tr.hunk.gap-only td {
   padding: 3px 0;
 }
 .cb-actions button {
+  height: calc(var(--cb-tab-h) - 6px);
   font-size: 12px;
-  padding: 5px 12px;
+  padding: 0 12px;
   margin: 0;
 }
 /* The paperclip's file dialog is opened from the toolbar button, so its input is
