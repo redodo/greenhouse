@@ -8822,12 +8822,20 @@ tr.hunk.gap-only td {
   overflow-wrap: anywhere;
   cursor: text;
 }
-/* …minus the parts the box around it now owns. */
+/* …minus the parts the box around it now owns, plus the monospace face. Write
+   holds Markdown *source* — the markers are characters the human types and
+   edits, not formatting — so it is set in --font-mono for the same reason a diff
+   and a path are: a fixed pitch keeps a fence's backticks, a table's pipes and
+   an indented list column-aligned while they are being typed. Preview renders
+   that source and keeps the interface face, so the two tabs differ in type the
+   way source and result differ. */
 .comment-box .rich-input {
   background: var(--cb-field);
   border: none;
   border-radius: 0;
   margin: 0;
+  font-family: var(--font-mono);
+  font-variant-ligatures: var(--mono-ligatures);
 }
 .rich-input:empty::before {
   content: attr(data-placeholder);
