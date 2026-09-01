@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { forwardRef, useImperativeHandle, useRef, useState } from 'react';
 import RichTextArea, { ORDERED_MARKER } from './richtext';
 import type { RichTextCommands } from './richtext';
 import { AttachmentStrip, useComposerDrawing } from './attachments';
@@ -63,61 +63,82 @@ type Tool =
       run: () => void;
     };
 
-export default function CommentBox({
-  value,
-  onChange,
-  attach,
-  placeholder,
-  className,
-  autoFocus,
-  minRows = 1,
-  unbounded,
-  onSubmit,
-  suggestBase,
-  actions,
-}: {
-  value: string;
-  onChange: (md: string) => void;
-  /** This box's attachments — the strip below it, and where a drawing lands. */
-  attach: Attachments;
-  placeholder?: string;
-  /** Extra class for the editor itself (e.g. the review note's `note`). */
-  className?: string;
-  autoFocus?: boolean;
-  // The field's minimum height in lines. It is a minimum and not a size: the
-  // field is otherwise exactly as tall as the text in it, up to `--cb-max`
-  // (styles.css), so the default of one line means an empty box is one line
-  // tall and a box holding one line of text is the same height. Only a box that
-  // is a form field rather than a message asks for more, and only the request
-  // form does: its Description opens at five lines, because writing the request
-  // is what that form is for.
-  minRows?: number;
-  // Remove the maximum height: the field is as tall as its text however long
-  // that gets, and never scrolls. For the request form's Description, which is
-  // one field of a form that scrolls as a whole, where a scrollbar inside the
-  // field would be a second scrolling region inside the first.
-  unbounded?: boolean;
-  onSubmit?: () => void;
-  // The commented range, when the caller has it (a review comment on code): its
-  // current lines and the HTML they're highlighted as. The leftmost button then
-  // offers a ```suggestion block pre-filled with those lines, so the human edits
-  // them instead of retyping, and Preview renders such a block the way a posted
-  // comment will — as a diff *against* these lines (suggestion.ts). Absent or
-  // empty hides the button, which is every box that isn't on a range.
-  suggestBase?: SuggestionBase | null;
-  // This box's own buttons, rendered at the right end of the bar. Written last
-  // in the bar so Tab reaches them after the field and the toolbar, which is
-  // also the order they read in. The caller keeps every decision about them
-  // (labels, disabled state, what a click does), and a caller that passes
-  // nothing gets a bar of just the tabs and the toolbar.
-  actions?: React.ReactNode;
-}): React.ReactElement {
+// What a caller can do to the box from outside it: focus the field, the way
+// the conversation's `\` shortcut does (ConversationComposer.tsx).
+export type CommentBoxCommands = {
+  focus: () => void;
+};
+
+const CommentBox = forwardRef<
+  CommentBoxCommands,
+  {
+    value: string;
+    onChange: (md: string) => void;
+    /** This box's attachments — the strip below it, and where a drawing lands. */
+    attach: Attachments;
+    placeholder?: string;
+    /** Extra class for the editor itself (e.g. the review note's `note`). */
+    className?: string;
+    autoFocus?: boolean;
+    // The field's minimum height in lines. It is a minimum and not a size: the
+    // field is otherwise exactly as tall as the text in it, up to `--cb-max`
+    // (styles.css), so the default of one line means an empty box is one line
+    // tall and a box holding one line of text is the same height. Only a box that
+    // is a form field rather than a message asks for more, and only the request
+    // form does: its Description opens at five lines, because writing the request
+    // is what that form is for.
+    minRows?: number;
+    // Remove the maximum height: the field is as tall as its text however long
+    // that gets, and never scrolls. For the request form's Description, which is
+    // one field of a form that scrolls as a whole, where a scrollbar inside the
+    // field would be a second scrolling region inside the first.
+    unbounded?: boolean;
+    onSubmit?: () => void;
+    // The commented range, when the caller has it (a review comment on code): its
+    // current lines and the HTML they're highlighted as. The leftmost button then
+    // offers a ```suggestion block pre-filled with those lines, so the human edits
+    // them instead of retyping, and Preview renders such a block the way a posted
+    // comment will — as a diff *against* these lines (suggestion.ts). Absent or
+    // empty hides the button, which is every box that isn't on a range.
+    suggestBase?: SuggestionBase | null;
+    // This box's own buttons, rendered at the right end of the bar. Written last
+    // in the bar so Tab reaches them after the field and the toolbar, which is
+    // also the order they read in. The caller keeps every decision about them
+    // (labels, disabled state, what a click does), and a caller that passes
+    // nothing gets a bar of just the tabs and the toolbar.
+    actions?: React.ReactNode;
+  }
+>(function CommentBox(
+  {
+    value,
+    onChange,
+    attach,
+    placeholder,
+    className,
+    autoFocus,
+    minRows = 1,
+    unbounded,
+    onSubmit,
+    suggestBase,
+    actions,
+  },
+  commands,
+): React.ReactElement {
   const [tab, setTab] = useState<'write' | 'preview'>('write');
   const editor = useRef<RichTextCommands | null>(null);
   const drawing = useComposerDrawing(attach);
   // The paperclip's file dialog: a hidden input the button clicks, so picking a
   // file goes through the same addFiles a drop or a paste does.
   const picker = useRef<HTMLInputElement | null>(null);
+
+  // Focusing the box from outside also leaves Preview, since a caller asking for
+  // the field means the human is about to type into it.
+  useImperativeHandle(commands, () => ({
+    focus: () => {
+      setTab('write');
+      editor.current?.focus();
+    },
+  }));
 
   const tools: Tool[] = [
     ...(suggestBase?.lines.length
@@ -320,4 +341,6 @@ export default function CommentBox({
       {drawing.modal}
     </>
   );
-}
+});
+
+export default CommentBox;

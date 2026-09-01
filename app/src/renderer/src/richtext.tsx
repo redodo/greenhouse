@@ -135,8 +135,11 @@ const RichTextArea = forwardRef<
     last.current = value;
   }, [value]);
 
-  useLayoutEffect(() => {
-    if (!autoFocus) return;
+  // Focus the field and put the caret after whatever text is already in it,
+  // which is where someone returning to a half-written message types next.
+  // Used both for `autoFocus` at mount and for the imperative focus() below,
+  // so a box focused by a keyboard shortcut behaves like one focused at mount.
+  const focusEnd = (): void => {
     const el = ref.current;
     if (!el) return;
     el.focus();
@@ -148,6 +151,10 @@ const RichTextArea = forwardRef<
       sel.removeAllRanges();
       sel.addRange(r);
     }
+  };
+
+  useLayoutEffect(() => {
+    if (autoFocus) focusEnd();
   }, []);
 
   const emit = () => {
@@ -359,7 +366,7 @@ const RichTextArea = forwardRef<
     inline,
     linePrefix,
     link,
-    focus: () => ref.current?.focus(),
+    focus: focusEnd,
   }));
 
   // The chords the toolbar buttons double — and the two Chromium would otherwise

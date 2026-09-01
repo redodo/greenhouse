@@ -14,7 +14,8 @@
 //   - global / project / main tabs .. App.tsx's keydown effects
 //   - window-level (zoom, reload, fullscreen, DevTools) .. src/main/index.ts's
 //     before-input-event handlers
-//   - requests list .. App.tsx; request page tabs .. RequestDetail.tsx
+//   - requests list .. App.tsx; request page tabs .. RequestDetail.tsx, and
+//     the reply box's own focus key .. ConversationComposer.tsx
 //   - context menu .. context-menu.tsx, which takes the keyboard in the capture
 //     phase for as long as a menu is open
 //   - files changed .. ReviewView.tsx; codebase .. CodebaseTree/CodebaseSearch/
@@ -119,6 +120,7 @@ export const SHORTKEY_SECTIONS: ShortkeySection[] = [
     keys: [
       { chords: ['L', 'Mod+→'], what: 'Next tab' },
       { chords: ['H', 'Mod+←'], what: 'Previous tab' },
+      { chords: ['\\'], what: 'Focus the reply box', note: 'Conversation' },
     ],
   },
   {

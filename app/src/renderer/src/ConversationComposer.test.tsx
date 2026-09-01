@@ -174,3 +174,47 @@ describe('the fill item above the reply box', () => {
     expect(document.querySelector('.convo-fill')).toBeNull();
   });
 });
+
+// The bare `\` that focuses the box, so a reply can be started from the
+// keyboard. It is only bound while the composer is mounted, which is only on
+// the Conversation tab, and it must never eat a backslash someone is typing.
+describe('the \\ focus key', () => {
+  beforeEach(installDomStubs);
+  afterEach(() => {
+    cleanup();
+    vi.restoreAllMocks();
+    delete (window as any).api;
+    flushComposerDrafts();
+    localStorage.clear();
+  });
+
+  it('focuses the box from elsewhere in the page, and says so in the placeholder', async () => {
+    installApi();
+    await openRequest(makeTask({ id: 'k1', lifecycle: 'WORKING', run_state: 'running', head_commit: null }));
+
+    expect(box().getAttribute('aria-label')).toContain('\\ to focus');
+    expect(document.activeElement).not.toBe(box());
+    await userEvent.keyboard('\\');
+    expect(document.activeElement).toBe(box());
+  });
+
+  it('writes a backslash instead of re-focusing while the box is being typed in', async () => {
+    installApi();
+    await openRequest(makeTask({ id: 'k2', lifecycle: 'WORKING', run_state: 'running', head_commit: null }));
+
+    await userEvent.type(box(), 'the regex \\d');
+    expect(box().textContent).toContain('the regex \\d');
+  });
+
+  it('brings a box left on Preview back to Write', async () => {
+    installApi();
+    await openRequest(makeTask({ id: 'k3', lifecycle: 'WORKING', run_state: 'running', head_commit: null }));
+
+    await userEvent.click(screen.getByRole('tab', { name: 'Preview' }));
+    expect(screen.getByRole('tab', { name: 'Preview' }).getAttribute('aria-selected')).toBe('true');
+
+    await userEvent.keyboard('\\');
+    expect(screen.getByRole('tab', { name: 'Write' }).getAttribute('aria-selected')).toBe('true');
+    expect(document.activeElement).toBe(box());
+  });
+});

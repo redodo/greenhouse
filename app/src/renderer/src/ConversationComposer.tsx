@@ -24,12 +24,14 @@
 // itself, so an unmount (another request picked, the popout closed, the app
 // quit) can't take it with it. The attachment strip stays the caller's: a
 // drawing copied out of the editor lands in it, which needs a sink above this.
-import React, { useState } from 'react';
-import CommentBox from './comment-box';
+import React, { useEffect, useRef, useState } from 'react';
+import CommentBox, { type CommentBoxCommands } from './comment-box';
 import { fmtTokens } from './ActivityPane';
 import type { Attachments } from './attachments';
 import { loadComposerDraft, saveComposerDraft } from './composer-draft';
 import { playActionSound } from './sounds';
+import { isTypingTarget } from './typing-target';
+import { overlayHoldsKeyboard } from './overlay-escape';
 
 export type ComposerMode = 'answer' | 'review' | 'update';
 
@@ -77,11 +79,29 @@ export default function ConversationComposer({
    *  conversation to the foot: what was just sent is then what is on screen. */
   onSent?: () => void;
 }): React.ReactElement {
+  const box = useRef<CommentBoxCommands | null>(null);
   const [answer, setAnswer] = useState(() => loadComposerDraft(taskId));
   const [sending, setSending] = useState(false);
   // Set when the send was refused because the agent handed the request back in
   // the meantime (see below); cleared by the next send or edit.
   const [handedBack, setHandedBack] = useState(false);
+
+  // Backslash focuses the field, so replying to the agent needs no mouse. A
+  // bare key can do this because the composer is only mounted on the
+  // Conversation tab and `\` is not a shortcut anywhere else; it stands down
+  // while the target is already a text field (typing a backslash must write one)
+  // and while an overlay holds the keyboard, which is the same pair of
+  // conditions the pane's h/l tab stepping checks.
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== '\\' || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return;
+      if (isTypingTarget(e) || overlayHoldsKeyboard()) return;
+      e.preventDefault();
+      box.current?.focus();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
 
   // Written through on the edit rather than from an effect on `answer`: an
   // effect would still be holding the previous request's text on a switch and
@@ -143,12 +163,13 @@ export default function ConversationComposer({
   return (
     <section className="convo-composer">
       <CommentBox
+        ref={box}
         placeholder={
           mode === 'answer'
-            ? 'Answer the agent… (drop a file or paste a screenshot to attach)'
+            ? 'Answer the agent… (\\ to focus, drop a file or paste a screenshot to attach)'
             : mode === 'update'
-              ? 'Message the agent… (drop a file or paste a screenshot to attach)'
-              : 'Reply to the agent… sends any pending review comments and hands it the turn'
+              ? 'Message the agent… (\\ to focus, drop a file or paste a screenshot to attach)'
+              : 'Reply to the agent… (\\ to focus) sends any pending review comments and hands it the turn'
         }
         value={answer}
         attach={attach}
