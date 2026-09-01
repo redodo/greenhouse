@@ -3581,6 +3581,12 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   background: var(--panel2);
   color: var(--text);
 }
+/* The `model:` badge, whose hover tip names the exact model id. `help` is the
+   cursor for text that explains itself on hover, and it is the only affordance
+   the badge has: the row's other badges are plain text. */
+.model-badge {
+  cursor: help;
+}
 /* Inline base-branch editor (subhead): compact autocomplete input in place of
    the `base:` badge. Fixed width so it doesn't stretch the subhead badge row;
    its suggestion dropdown is portaled and tracks the input's width (below). */

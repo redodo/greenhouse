@@ -45,6 +45,7 @@ import ConfirmDialog from './confirm-dialog';
 import { overlayHoldsKeyboard } from './overlay-escape';
 import { useActionError, type ActionError } from './action-error';
 import { defaultAccount, hasAccountChoice } from './accounts';
+import { useHoverTip } from './hover-tip';
 
 // The task's linear conversation: backfills from getConversation, then appends
 // 'message:added' events and applies 'message:updated' ones in place (e.g. a
@@ -567,6 +568,27 @@ export function CommitsAction({
 }
 
 const CONTEXT_POPOVER_CLOSE_MS = 100;
+
+// The subhead's `model:` badge. Its text is the alias the human picked
+// ('opus', 'fable'), which says nothing about the version that actually ran, so
+// hovering it shows the exact model id Claude Code reported for this session
+// (`resolved_model`, recorded by Orchestrator#recordModelInfo). A request whose
+// agent process has never started has no resolved id yet; the badge then
+// renders plain, with nothing to hover.
+function ModelBadge({ task }: { task: Task }): React.ReactElement {
+  const resolved = task.resolved_model;
+  const tip = useHoverTip<HTMLSpanElement>(`exact model: ${resolved ?? ''}`, {
+    placement: 'below',
+    align: 'center',
+  });
+  if (!resolved) return <span className="base">model: {task.model}</span>;
+  return (
+    <span className="base model-badge" {...tip.triggerProps}>
+      model: {task.model}
+      {tip.tip}
+    </span>
+  );
+}
 
 // Hover popover for the header's "context: N dir(s)" badge, listing the
 // actual dirs. Portaled to <body> and positioned from the trigger's live
@@ -1552,7 +1574,7 @@ export default function RequestDetail({
               tip: {task.tip}
             </span>
           )}
-          {task.model && <span className="base">model: {task.model}</span>}
+          {task.model && <ModelBadge task={task} />}
           {task.effort && <span className="base">effort: {task.effort}</span>}
           {accountLabel && <span className="base">account: {accountLabel}</span>}
           {contextDirs.length > 0 && <ContextDirsBadge dirs={contextDirs} />}
