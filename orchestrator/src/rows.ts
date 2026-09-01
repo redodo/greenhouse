@@ -104,7 +104,7 @@ export type TaskRow = {
   created_at: number;
   updated_at: number;
   scroll_top: number | null; // review-pane scrollTop, this task (renamed from scroll_gap — was bottom-anchored, now top-anchored, see orchestrator.md)
-  tip: string | null; // Human dismissed this follow-up suggestion without filing it — still
+  tip: string | null; // optional fork point: existing branch/commit to rework; null = fork off base_branch
 };
 
 export type TurnRow = {

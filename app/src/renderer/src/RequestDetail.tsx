@@ -1547,6 +1547,11 @@ export default function RequestDetail({
               base: {task.base_branch}
             </span>
           )}
+          {task.tip && (
+            <span className="base" title="Fork point: the existing branch this request reworks">
+              tip: {task.tip}
+            </span>
+          )}
           {task.model && <span className="base">model: {task.model}</span>}
           {task.effort && <span className="base">effort: {task.effort}</span>}
           {accountLabel && <span className="base">account: {accountLabel}</span>}
