@@ -7,7 +7,7 @@
 // handed the request back first.
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, render, screen } from '@testing-library/react';
+import { act, cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import RequestDetail from './RequestDetail';
 import { makeMessage, makeTask } from './test-fixtures';
@@ -266,5 +266,65 @@ describe('the footnote row under the reply box', () => {
     const notes = document.querySelector('.convo-composer .composer-notes')!;
     expect(notes).toBeTruthy();
     expect(notes.children.length).toBe(0);
+  });
+});
+
+// The shadow the box casts up over the conversation. jsdom paints nothing, so
+// what a test can hold is the number CSS scales that shadow by: --fade-bottom on
+// the section, which is how much of the .detail scroller is still hidden under
+// the box, clamped to the 16px ramp and normalised to 0..1.
+describe('the reply box scroll shadow', () => {
+  beforeEach(installDomStubs);
+  afterEach(() => {
+    cleanup();
+    vi.restoreAllMocks();
+    delete (window as any).api;
+  });
+
+  // jsdom lays nothing out, so the pane's scroll geometry is stubbed on it.
+  async function openInPane(content: number, size = 400): Promise<HTMLElement> {
+    installApi();
+    render(
+      <div className="detail" data-testid="pane">
+        <RequestDetail key="s1" task={makeTask({ id: 's1', lifecycle: 'CLARIFYING', waiting_for: 'human' })} />
+      </div>,
+    );
+    await screen.findByLabelText(/Answer the agent/);
+    const pane = screen.getByTestId('pane');
+    Object.defineProperty(pane, 'clientHeight', { value: size, configurable: true });
+    Object.defineProperty(pane, 'scrollHeight', { value: content, configurable: true });
+    return pane;
+  }
+
+  const scrollTo = async (pane: HTMLElement, top: number): Promise<void> => {
+    pane.scrollTop = top;
+    await act(async () => {
+      pane.dispatchEvent(new Event('scroll'));
+      await new Promise((r) => requestAnimationFrame(r));
+    });
+  };
+
+  const fade = (): string =>
+    (document.querySelector('.convo-composer') as HTMLElement).style.getPropertyValue('--fade-bottom');
+
+  it('is at full strength while the conversation runs on, and gone at the foot of it', async () => {
+    const pane = await openInPane(1200);
+
+    await scrollTo(pane, 0);
+    expect(fade()).toBe('1.000');
+
+    // The last of the scroll: the box is displaced above its place in flow by
+    // exactly what is left, so half the ramp hidden is half a shadow.
+    await scrollTo(pane, 800 - 10);
+    expect(fade()).toBe('0.500');
+
+    await scrollTo(pane, 800);
+    expect(fade()).toBe('0.000');
+  });
+
+  it('casts nothing at all when the conversation fits the pane', async () => {
+    const pane = await openInPane(400);
+    await scrollTo(pane, 0);
+    expect(fade()).toBe('0.000');
   });
 });

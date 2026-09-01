@@ -5137,6 +5137,45 @@ section.convo-composer {
   --cb-field: oklch(from var(--panel2) calc(l - 0.03) c h);
   --cb-bar: oklch(from var(--panel) calc(l - 0.03) c h);
 }
+/* The scroll shadow, cast upward over the conversation and nowhere else. The
+   box is painted in front of the timeline whenever it is pinned, so its top
+   edge wants the same "there is more past this" signal the request header casts
+   down at the other end of this scroller (.req-tabs above), while its bottom
+   and its sides stand on the section's own --bg and on the pane beside it,
+   where a shadow would read as the box floating rather than as content passing
+   underneath it.
+
+   A box-shadow on the box itself, because a box-shadow's silhouette is the
+   box's own rounded rect: it follows the two 8px top corners round instead of
+   being cut square across them. That matters more here than it usually would,
+   since the box overhangs its section by exactly that radius and the timeline
+   scrolls up through the corners rather than being covered by a band of pane
+   background above them.
+
+   The three lengths keep it to the top edge. The -6px spread pulls the shadow's
+   rect 6px inside the box on all four sides; the 12px blur then reaches at most
+   6px back out, so nothing of it crosses the left or right edge; and the -12px
+   offset lifts what is left, putting the shadow's full strength on the top edge
+   itself and fading it out 12px above that. The rect's own bottom edge ends up
+   18px above the box's, so the blur never reaches the bottom edge either.
+   Chromium clips an outer box-shadow to outside the border box, so the half of
+   it that falls behind the box costs nothing; the corner notches are outside
+   that clip, which is what wraps the shadow round the arcs.
+
+   The ink is --scroll-shadow's, which is the one token that says which way a
+   shadow has to go in this palette: the two high-contrast themes lighten rather
+   than darken, since black over a black panel is nothing. The strength is not
+   that token's, though. Its 0.16 moved a message card's pixels by 3/255, which
+   is invisible, so this takes .req-tabs' own 0.35, being that shadow's twin.
+   That alpha is then scaled by --fade-bottom, the 0..1 ramp
+   ConversationComposer measures off the pane's remaining scroll
+   (scroll-shadow.ts), so the shadow is a function of how much conversation is
+   actually hidden under the box: no transition of its own, and nothing at all
+   at the foot of the scroll, where the box sits in flow and covers nothing. */
+.convo-composer .comment-box {
+  --cb-scroll-shadow: 0 -12px 12px -6px
+    rgb(from var(--scroll-shadow) r g b / calc(0.35 * var(--fade-bottom, 0)));
+}
 /* Conversation: review threads as a timeline — one item is its file/line
    header button fused onto the thread card below it, so it stacks as a single
    block in .msg-card-threads' 12px rhythm rather than spacing itself. */
@@ -8614,6 +8653,14 @@ tr.hunk.gap-only td {
   --cb-rows: 1;
   --cb-pad-y: 9px;
   --cb-max: 61.8vh;
+  /* A shadow layer that is a caller's to light up: zero-sized and transparent
+     here, and the conversation's reply box replaces it with the one it casts up
+     over the timeline (see .convo-composer .comment-box above). It has to be a
+     property rather than a rule of that caller's own, because a box-shadow list
+     replaces rather than adds, so the :focus-within rule below would otherwise
+     drop the caller's shadow for as long as the box is focused, which for the
+     reply box is most of the time. */
+  --cb-scroll-shadow: 0 0 0 0 transparent;
   background: var(--cb-field);
   border: 1px solid var(--border);
   border-radius: 8px;
@@ -8621,6 +8668,7 @@ tr.hunk.gap-only td {
   overflow: hidden;
   display: flex;
   flex-direction: column;
+  box-shadow: var(--cb-scroll-shadow);
 }
 /* Focus thickens the edge to 2px without resizing anything: the border stays
    1px and a spread-only shadow lays a second accent pixel just outside it. A
@@ -8633,7 +8681,7 @@ tr.hunk.gap-only td {
    backgrounds over anything inside the padding box. */
 .comment-box:focus-within {
   border-color: var(--accent);
-  box-shadow: 0 0 0 1px var(--accent);
+  box-shadow: 0 0 0 1px var(--accent), var(--cb-scroll-shadow);
 }
 /* The box shows the focus, so the editor inside it doesn't need the UA's ring
    too — same split as the codebase search field above. */

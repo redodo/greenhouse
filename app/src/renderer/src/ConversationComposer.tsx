@@ -24,16 +24,24 @@
 // itself, so an unmount (another request picked, the popout closed, the app
 // quit) can't take it with it. The attachment strip stays the caller's: a
 // drawing copied out of the editor lands in it, which needs a sink above this.
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import CommentBox, { type CommentBoxCommands } from './comment-box';
 import { fmtTokens } from './ActivityPane';
 import type { Attachments } from './attachments';
 import { loadComposerDraft, saveComposerDraft } from './composer-draft';
+import { useScrollFade } from './scroll-shadow';
 import { playActionSound } from './sounds';
 import { isTypingTarget } from './typing-target';
 import { overlayHoldsKeyboard } from './overlay-escape';
 
 export type ComposerMode = 'answer' | 'review' | 'update';
+
+// How much conversation has to be hidden under the box before the shadow it
+// casts upward is at full strength; below that the shadow thins out, and at the
+// end of the scroll, where the box covers nothing, there is none. Small, because
+// the box only has to be covering a line of text before its top edge should
+// read as an edge. See styles.css, `.convo-composer .comment-box`.
+const SHADOW_RAMP_PX = 16;
 
 // Footnote under the reply box: how much context the task's Claude Code session
 // is holding right now — what the agent will resume the next turn with, so a
@@ -80,11 +88,28 @@ export default function ConversationComposer({
   onSent?: () => void;
 }): React.ReactElement {
   const box = useRef<CommentBoxCommands | null>(null);
+  const section = useRef<HTMLElement>(null);
   const [answer, setAnswer] = useState(() => loadComposerDraft(taskId));
   const [sending, setSending] = useState(false);
   // Set when the send was refused because the agent handed the request back in
   // the meantime (see below); cleared by the next send or edit.
   const [handedBack, setHandedBack] = useState(false);
+
+  // The box is painted over the conversation while it is pinned, so its top edge
+  // gets the shadow the sidebar's scrollable lists get at theirs. What it has to
+  // know is how much of the timeline it is covering, and because it is `position:
+  // sticky` at the foot of the .detail scroller that is the same number as the
+  // distance that scroller has left to run, which useScrollFade already measures
+  // as --fade-bottom. styles.css scales the shadow's alpha by it.
+  //
+  // The scroller is found from the section rather than passed in, the way
+  // sticky-head.ts finds it, and in a layout effect so the ref holds it before
+  // useScrollFade's own effect reads it.
+  const scroller = useRef<HTMLElement | null>(null);
+  useLayoutEffect(() => {
+    scroller.current = section.current?.closest('.detail') ?? null;
+  }, []);
+  useScrollFade(scroller, section, SHADOW_RAMP_PX);
 
   // Backslash focuses the field, so replying to the agent needs no mouse. A
   // bare key can do this because the composer is only mounted on the
@@ -161,7 +186,7 @@ export default function ConversationComposer({
         : null;
 
   return (
-    <section className="convo-composer">
+    <section className="convo-composer" ref={section}>
       <CommentBox
         ref={box}
         placeholder={

@@ -15,11 +15,16 @@
 //     as `data-shadow-top`/`data-shadow-bottom` ('on'/'off'), CSS painting only
 //     the edge it is told about (styles.css, `.task-list, .tree`). A step, with
 //     a short transition either way.
-//   useScrollFade — the nav rail's project list: how *far* each edge is from the
-//     end of the scroll, as a 0..1 ramp CSS scales its fade by. No transition —
-//     the size is a function of the scroll offset, so it follows the scroll
-//     exactly rather than animating on a timer of its own, and it thins out to
-//     nothing as the list reaches either end.
+//   useScrollFade — the nav rail's project list, and the conversation's reply
+//     box: how *far* each edge is from the end of the scroll, as a 0..1 ramp
+//     CSS scales its fade by. No transition, because the size is a function of
+//     the scroll offset: it follows the scroll exactly rather than animating on
+//     a timer of its own, and thins out to nothing as the list reaches either
+//     end. The reply box is not itself a scroller. It is `position: sticky` at
+//     the foot of one, so the distance it is displaced above its place in flow,
+//     which is the height of the conversation it covers, is the same number as
+//     the distance that scroller has left to run, and --fade-bottom is what
+//     scales the shadow it casts upward (ConversationComposer.tsx).
 //
 // Measuring is cheap (three layout reads, coalesced into a frame) and runs on
 // scroll, on a resize of the container, and on any DOM change inside it — rows
@@ -91,9 +96,11 @@ export function useScrollShadow(ref: RefObject<HTMLElement | null>, mountKey?: u
 }
 
 // The continuous variant. `host` is where the two ramps are written
-// (`--fade-top`/`--fade-bottom`, unitless 0..1): the fades are painted by the
-// scroller's *parent*, since they have to sit over the content rather than
-// scroll with it, and a custom property inherits down and not up. `ramp` is how
+// (`--fade-top`/`--fade-bottom`, unitless 0..1), and it is never the scroller
+// itself, because a custom property inherits down and not up: the nav rail's
+// fades are written on the scroller's *parent*, since they have to sit over the
+// content rather than scroll with it, and the conversation's reply box is a
+// sticky descendant that is painted over that content already. `ramp` is how
 // much hidden content either end must have for its fade to be at full size —
 // the further it shrinks below that, the shorter the fade, and the whole of the
 // "there is more here" signal is that size (CSS owns it; nothing here knows how
