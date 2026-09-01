@@ -66,7 +66,7 @@ import {
   hostGitAuthor,
   adopt,
   mergeToBase,
-  forceApplyToBase,
+  forceApplyToBranch,
   preserveTaskRevision,
   MergeConflictError,
   migrateLine,
@@ -4410,24 +4410,33 @@ export class Orchestrator extends EventEmitter {
     return result;
   }
 
-  // Force apply to base: force-overwrite the host repo's base branch to point
-  // at the task's work as-is (no rebase, no fast-forward requirement), then
+  // Force apply: force-overwrite one of the host repo's branches to point at
+  // the task's work as-is (no rebase, no fast-forward requirement), then
   // destroy the task. Unlike Merge to base, this is NOT gated by mergeability —
-  // the point is to let a rework that diverged from base *become* base,
-  // discarding whatever is currently on base. Lands as the same MERGED
-  // lifecycle (base advanced to this work), just via an overwrite.
-  async forceApplyTask(taskId: string) {
+  // the point is to let a rework that diverged from where it started *become*
+  // that branch, discarding whatever is currently on it. Lands as the same
+  // MERGED lifecycle either way, just via an overwrite.
+  //
+  // `target` picks which branch: 'base' is the task's base branch, 'tip' is the
+  // branch the request was forked off to rework (task.tip). A tip that names
+  // something other than a local branch of the host repo — a commit, a
+  // `refs/remotes/*` ref — has no ref to overwrite, and forceApplyToBranch
+  // rejects it by name.
+  async forceApplyTask(taskId: string, target: 'base' | 'tip' = 'base') {
     const task = this.getTask(taskId);
     if (!task) throw new Error('no such task');
+    const branch = target === 'tip' ? task.tip : task.base_branch;
+    if (!branch) throw new Error('this request has no tip branch to apply to');
     const cloneDir = this.cloneRepoDir(task);
     const baseSha =
       resolveBaseTip(this.hostRepoDir(task), cloneDir, task.base_branch) ||
       git(cloneDir, ['rev-parse', resolveRef(cloneDir, task.base_branch)]).out ||
       null;
-    const result = forceApplyToBase({
+    const result = forceApplyToBranch({
       hostRepoDir: this.hostRepoDir(task),
       cloneRepoDir: this.cloneRepoDir(task),
       taskBranch: `task/${task.id}`,
+      branch,
       base: task.base_branch,
     });
     this.addMessage(taskId, {

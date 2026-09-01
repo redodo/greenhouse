@@ -832,7 +832,9 @@ export default function ReviewView({
   // and both report a failure in the review's own bar (action-error.tsx)
   // rather than through `window.alert`, so the answer and the outcome both stay
   // in the review.
-  const [confirmingIntegration, setConfirmingIntegration] = useState<'merge' | 'force' | null>(null);
+  const [confirmingIntegration, setConfirmingIntegration] = useState<
+    'merge' | 'force' | 'force-tip' | null
+  >(null);
   const failure = useActionError();
   // Ctrl-F in-diff search: `searchOpen` toggles the search bar; the bar reads
   // the rendered diff DOM through `diffElRef` and Ctrl-F refocuses its input
@@ -1480,11 +1482,11 @@ export default function ReviewView({
       setBusy('');
     }
   };
-  const forceApply = async () => {
+  const forceApply = async (target: 'base' | 'tip') => {
     setConfirmingIntegration(null);
     setBusy('force-applying');
     try {
-      await window.api.forceApplyTask(taskId);
+      await window.api.forceApplyTask(taskId, target);
     } catch (e) {
       failure.report('Force apply', e);
     } finally {
@@ -1686,11 +1688,13 @@ export default function ReviewView({
             />
             <MergeMenu
               base={base}
+              tip={task?.tip ?? null}
               busy={busy}
               working={working}
               mergeConflicts={review.mergeability === 'CONFLICTS'}
               onMerge={() => setConfirmingIntegration('merge')}
               onForceApply={() => setConfirmingIntegration('force')}
+              onForceApplyTip={() => setConfirmingIntegration('force-tip')}
               onAdopt={() => setAdoptBranch(`feature/${slug(task?.title ?? '')}`)}
             />
           </>
@@ -1754,7 +1758,7 @@ export default function ReviewView({
           confirmLabel="Force apply"
           busy={busy === 'force-applying'}
           busyLabel="Applying…"
-          onConfirm={forceApply}
+          onConfirm={() => forceApply('base')}
           onCancel={() => setConfirmingIntegration(null)}
         >
           <p>
@@ -1762,6 +1766,25 @@ export default function ReviewView({
             aren&rsquo;t part of this work are discarded. This is not a merge.
           </p>
           <p>Use it when the agent was told to rework {base} itself.</p>
+        </ConfirmDialog>
+      )}
+      {confirmingIntegration === 'force-tip' && (
+        <ConfirmDialog
+          title={`Force apply this work to ${task?.tip}?`}
+          confirmLabel="Force apply"
+          busy={busy === 'force-applying'}
+          busyLabel="Applying…"
+          onConfirm={() => forceApply('tip')}
+          onCancel={() => setConfirmingIntegration(null)}
+        >
+          <p>
+            <code>{task?.tip}</code> is the branch this request was forked off to rework. It is
+            reset to exactly this work, so any commits currently on it that aren&rsquo;t part of
+            this work are discarded. This is not a merge.
+          </p>
+          <p>
+            <code>{base}</code> is not touched.
+          </p>
         </ConfirmDialog>
       )}
 
@@ -1863,25 +1886,34 @@ export default function ReviewView({
 // this doubles as the "control it from the files-changed view" affordance the
 // config modal also exposes.
 // Split button: primary "Merge to {base}" plus a caret opening extra apply
-// options (Adopt as branch, Force apply) to save header space. Neither is
+// options (Adopt as branch, Force apply) to save header space. None of them is
 // gated by mergeability — Adopt targets a new branch, not {base}, and Force
 // apply's whole point is applying a rework that diverged from base — so the
 // caret stays enabled even when the primary Merge is disabled on conflicts.
+//
+// A request forked off a tip branch (`task.tip`, the branch the agent was told
+// to rework) gets a second Force apply, targeting that branch rather than base:
+// overwriting base is exactly what such a request must not do, and the work is
+// usually not a descendant of the tip either, so Merge and Adopt don't fit it.
 function MergeMenu({
   base,
+  tip,
   busy,
   working,
   mergeConflicts,
   onMerge,
   onForceApply,
+  onForceApplyTip,
   onAdopt,
 }: {
   base: string;
+  tip: string | null;
   busy: string;
   working: boolean;
   mergeConflicts: boolean;
   onMerge: () => void;
   onForceApply: () => void;
+  onForceApplyTip: () => void;
   onAdopt: () => void;
 }): React.ReactElement {
   const busyAny = !!busy || working;
@@ -1908,6 +1940,15 @@ function MergeMenu({
           desc: `Overwrite ${base} with this work, discarding what's there`,
           onClick: onForceApply,
         },
+        ...(tip
+          ? [
+              {
+                title: `Force apply to ${tip}`,
+                desc: `Overwrite ${tip}, the branch this work was forked off to rework`,
+                onClick: onForceApplyTip,
+              },
+            ]
+          : []),
       ]}
     />
   );

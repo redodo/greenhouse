@@ -978,7 +978,11 @@ declare global {
       }): Promise<{ questionId: string; turnId: string }>;
       adoptTask(taskId: string, branch?: string): Promise<{ branch: string; sha: string }>;
       mergeTask(taskId: string): Promise<{ branch: string; baseSha: string; taskSha: string }>;
-      forceApplyTask(taskId: string): Promise<{ branch: string; baseSha: string; taskSha: string }>;
+      /** `target` picks the branch overwritten: the base branch, or the request's tip. */
+      forceApplyTask(
+        taskId: string,
+        target?: 'base' | 'tip',
+      ): Promise<{ branch: string; previousSha: string; taskSha: string }>;
       liveRevisionAvailability(source: LiveRevisionSource): Promise<LiveRevisionStatus>;
       launchLiveRevision(source: LiveRevisionSource): Promise<{ url: string; hostPort: number }>;
       closeLiveRevision(source: LiveRevisionSource): Promise<{ key: string }>;

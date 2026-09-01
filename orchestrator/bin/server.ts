@@ -193,7 +193,8 @@ const handlers = {
   askSideQuestion: (args: Parameters<Orchestrator['askSideQuestion']>[0]) => orch.askSideQuestion(args),
   adoptTask: ({ taskId, branch }: { taskId: string; branch: string }) => orch.adoptTask(taskId, branch),
   mergeTask: ({ taskId }: { taskId: string }) => orch.mergeTask(taskId),
-  forceApplyTask: ({ taskId }: { taskId: string }) => orch.forceApplyTask(taskId),
+  forceApplyTask: ({ taskId, target }: { taskId: string; target?: 'base' | 'tip' }) =>
+    orch.forceApplyTask(taskId, target),
   createTaskFromSuggestion: ({ suggestionId }: { suggestionId: string }) => orch.createTaskFromSuggestion(suggestionId),
   setTaskSuggestionDismissed: ({ suggestionId, dismissed }: { suggestionId: string; dismissed: boolean }) =>
     orch.setTaskSuggestionDismissed(suggestionId, dismissed),

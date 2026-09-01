@@ -433,8 +433,8 @@ const api = {
   adoptTask: (taskId: string, branch?: string) =>
     ipcRenderer.invoke('orchestrator:cmd', 'adoptTask', { taskId, branch }),
   mergeTask: (taskId: string) => ipcRenderer.invoke('orchestrator:cmd', 'mergeTask', { taskId }),
-  forceApplyTask: (taskId: string) =>
-    ipcRenderer.invoke('orchestrator:cmd', 'forceApplyTask', { taskId }),
+  forceApplyTask: (taskId: string, target?: 'base' | 'tip') =>
+    ipcRenderer.invoke('orchestrator:cmd', 'forceApplyTask', { taskId, target }),
   // Live Revisions (design/live-revision-spike.md): the whole revision, built from
   // the `.greenhouse/live-revision/Containerfile` the project commits and served
   // on one port. Keyed on a source — a request, a revision of the codebase, a
