@@ -218,3 +218,53 @@ describe('the \\ focus key', () => {
     expect(document.activeElement).toBe(box());
   });
 });
+
+// The two footnotes under the box (when the message reaches the agent, and the
+// session's context size) share one row, which is the gap the composer keeps
+// between the box and the foot of the pane. jsdom has no layout, so what a test
+// can hold is that both notes are in that row and that the row is there even
+// when neither note is.
+describe('the footnote row under the reply box', () => {
+  beforeEach(installDomStubs);
+  afterEach(() => {
+    cleanup();
+    vi.restoreAllMocks();
+    delete (window as any).api;
+  });
+
+  it('holds both notes side by side', async () => {
+    installApi();
+    await openRequest(
+      makeTask({
+        id: 'n1',
+        lifecycle: 'WORKING',
+        run_state: 'running',
+        context_tokens: 74_318,
+        head_commit: null,
+      }),
+    );
+
+    const notes = document.querySelector('.convo-composer .composer-notes')!;
+    expect(notes.querySelector('.composer-hint')?.textContent).toBe(
+      'The agent reads this at its next tool call, without stopping.',
+    );
+    expect(notes.querySelector('.composer-context')?.textContent).toBe(
+      'Current agent context size: 74k tokens',
+    );
+  });
+
+  it('is rendered even with no note to put in it', async () => {
+    installApi();
+    render(
+      <RequestDetail
+        key="n2"
+        task={makeTask({ id: 'n2', lifecycle: 'CLARIFYING', waiting_for: 'human', context_tokens: 0 })}
+      />,
+    );
+    await screen.findByLabelText(/Answer the agent/);
+
+    const notes = document.querySelector('.convo-composer .composer-notes')!;
+    expect(notes).toBeTruthy();
+    expect(notes.children.length).toBe(0);
+  });
+});

@@ -5084,8 +5084,10 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
    margin then takes that same padding out of the scrollable height, so the box's
    place in flow ends level with the end of the scroll rather than 24px short of
    it; without it the last 24px of scrolling unpins the box and slides it down
-   off the pane. The padding-bottom puts that spacing back inside the section,
-   where its own background covers it.
+   off the pane. The third is .composer-notes' height rather than a padding: that
+   row is what puts the spacing back inside the section, where its own background
+   covers it, and it holds the two footnotes instead of leaving them to add their
+   own height under the box.
 
    `section.convo-composer`, with the element name, only to outweigh
    `.detail-body section`'s 20px bottom margin: the plain class this rule used to
@@ -5097,7 +5099,6 @@ section.convo-composer {
   display: flex;
   flex-direction: column;
   background: var(--bg);
-  padding-bottom: 24px;
   /* The 8px gives the box's negative top margin back to the timeline, so at rest
      the gap above the box is the timeline's own 14px and not 6px. It only adds
      scrollable height while the box is pinned, where it shows as nothing. */
@@ -8858,11 +8859,30 @@ tr.hunk.gap-only td {
 .convo-composer .comment-box {
   margin-bottom: 0;
 }
+/* The strip between the reply box and the foot of the pane, holding both
+   footnotes. Its 24px height is the gap the composer used to keep as padding,
+   and equals .detail's own left/right padding, so the box clears the bottom edge
+   by exactly what it clears the sidebar by. The notes read inside that gap
+   rather than adding height of their own, which is why the row is rendered even
+   when it holds nothing.
+
+   The 4px gap is about a word space at 11px, and both notes take the same size
+   and colour, so the pair reads as two sentences of the same small print rather
+   than as two separate labels. */
+.composer-notes {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 24px;
+}
 /* Footnote under the reply box: the agent session's current context size.
    Deliberately the quietest thing in the composer — it's reference, not an
-   action, so it sits below the send button in muted 11px. */
+   action, so it sits below the send button in muted 11px. `flex: none` so the
+   hint beside it is the one that truncates when the row runs out of width; this
+   sentence is the same length whatever the request is doing. */
 .composer-context {
-  margin: 6px 0 0;
+  margin: 0;
+  flex: none;
   font-size: 11px;
   color: var(--muted);
 }
@@ -8870,10 +8890,16 @@ tr.hunk.gap-only td {
    the agent (queued for the turn's end / read once available / sending resumes a
    paused agent). The one fact that separates the two buttons. It reads as small
    print rather than as part of the button row now, so it takes the same shape as
-   the context-size line under it and the two stack as one block. */
+   the context-size sentence beside it and the two read as one line. It is also
+   the one that truncates when the row is too narrow for both, since its text
+   changes with the request's state; its full text stays in a title attribute. */
 .composer-hint {
-  margin: 6px 0 0;
-  font-size: 11.5px;
+  margin: 0;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: 11px;
   color: var(--muted);
 }
 /* The one hint that reports something rather than describing it: the send was
@@ -8881,9 +8907,6 @@ tr.hunk.gap-only td {
    the box. Warning colour, since the human has something to do about it. */
 .composer-hint.refused {
   color: var(--status-warning);
-}
-.composer-hint + .composer-context {
-  margin-top: 1px;
 }
 
 /* Slack-style attachment previews, inside the compose box between the field and

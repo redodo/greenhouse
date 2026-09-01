@@ -214,8 +214,18 @@ export default function ConversationComposer({
           </>
         }
       />
-      {hint && <p className={handedBack ? 'composer-hint refused' : 'composer-hint'}>{hint}</p>}
-      <AgentContextSize tokens={contextTokens} />
+      {/* Both footnotes on one line, one sentence after the other, inside the
+          24px the section keeps between the box and the foot of the pane
+          (styles.css). Always rendered, even when it holds neither note,
+          because that row is that spacing. */}
+      <div className="composer-notes">
+        {hint && (
+          <p className={handedBack ? 'composer-hint refused' : 'composer-hint'} title={hint}>
+            {hint}
+          </p>
+        )}
+        <AgentContextSize tokens={contextTokens} />
+      </div>
     </section>
   );
 }
