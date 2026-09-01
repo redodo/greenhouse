@@ -308,7 +308,9 @@ Applied as each line lands in `signals.jsonl` (envelope from [`mcp-contract.md`]
 `classify_exit` inspects the stream-json error events + exit code:
 
 - **Rate-limited** (Claude reports usage limit): `run_state='blocked'`,
-  `blocked_until = now + backoff` (exponential, capped), keep the `turn` row for
+  `blocked_until` = the reset time the CLI's own message states, plus a minute so
+  the replay does not land on the boundary itself; a message stating no reset time
+  we can read gets a flat 15-minute backoff instead. Keep the `turn` row for
   replay. Surface `BLOCKED` in the inbox with the wake time. Scheduler requeues
   when `blocked_until` elapses. The slot is freed meanwhile — other tasks proceed.
 - **Clean completion with a terminal signal**: `turn.status='done'`; lifecycle

@@ -199,6 +199,63 @@ export function sessionContext(ev: UsageEvent) {
   return context > 0 ? context : null;
 }
 
+// How long to wait before replaying a rate-limited turn whose message states no
+// reset time we can read. Short on purpose: it is a guess, and the common case
+// is the stated reset time below rather than this.
+const RATE_LIMIT_DEFAULT_BACKOFF_MS = 15 * 60 * 1000;
+
+// How far past a stated reset time to schedule the replay. Resuming on the exact
+// second the window ends can be refused again by a server whose clock or
+// accounting rounds the other way, and that second refusal restates the same
+// reset time, which parseResetClock then reads as tomorrow's: a one-second
+// disagreement would block the request for a further day.
+const RATE_LIMIT_RESET_MARGIN_MS = 60 * 1000;
+
+// Classify a `result` event as rate-limited (api_error_status 429 / "session
+// limit"), answering {resetAt, message}, or not (null). The turn hands us the
+// result event in memory (ClaudeSession tracks the last one seen), so there's no
+// log re-read and no flush race. Only an errored result is considered: the
+// /limit/i fallback is tested against whatever the agent last wrote, and a turn
+// that ended fine after a reply mentioning a limit must not be requeued as
+// though the account were blocked.
+export function rateLimitFromResult(ev: StreamEvent, at = now()) {
+  if (!ev || ev.type !== 'result' || !ev.is_error) return null;
+  const msg = String(ev.result || '');
+  const isRl = (ev as { api_error_status?: number }).api_error_status === 429 || /limit/i.test(msg);
+  if (!isRl) return null;
+  const stated = parseResetClock(msg, at);
+  const resetAt = stated === null ? at + RATE_LIMIT_DEFAULT_BACKOFF_MS : stated + RATE_LIMIT_RESET_MARGIN_MS;
+  return { resetAt, message: msg || 'rate limited' };
+}
+
+// The reset time a rate-limit message states, as epoch ms, or null if it states
+// none we can read. Claude Code writes the clock with minutes ("resets 4:30pm
+// (UTC)") and, when they are zero, without them ("You're out of usage credits ·
+// resets 6pm (UTC)"). Only the first form used to parse, so the second fell back
+// to the 15-minute backoff and relaunched the agent every 15 minutes into a
+// window that had two hours left on it. An hour written with neither minutes nor
+// a meridiem ("resets 6") is genuinely ambiguous, so it returns null and the
+// caller backs off rather than guessing 6am. The clock is UTC and the answer is
+// its next occurrence.
+export function parseResetClock(msg: string, at = now()) {
+  const m = msg.match(/resets\s+(?:at\s+)?(\d{1,2})(?::(\d{2}))?\s*(am|pm)?/i);
+  if (!m) return null;
+  const [, hh, mm, ap] = m;
+  if (mm === undefined && ap === undefined) return null;
+  let h = Number(hh);
+  const min = mm === undefined ? 0 : Number(mm);
+  if (ap) {
+    const pm = ap.toLowerCase() === 'pm';
+    if (pm && h < 12) h += 12;
+    if (!pm && h === 12) h = 0;
+  }
+  if (h > 23 || min > 59) return null;
+  const d = new Date(at);
+  d.setUTCHours(h, min, 0, 0);
+  const t = d.getTime();
+  return t <= at ? t + 24 * 60 * 60 * 1000 : t; // already passed today → tomorrow
+}
+
 // The task-row columns that make a `task:updated` fat, and that a genuine update
 // (a commit, a lifecycle move, a mergeability recompute) almost never touches:
 // the human's request — long-form prose with code snippets in it, and on any row
@@ -5254,7 +5311,7 @@ export class Orchestrator extends EventEmitter {
         // Classify off the in-memory result event (present on a normal turn end
         // and carried over from just before a process death) — no log re-read,
         // no flush race.
-        const rl = this.rateLimitFromResult(outcome.result);
+        const rl = rateLimitFromResult(outcome.result);
         if (sawTerminal) {
           this.updateTurn(turn.id, { status: 'done', ended_at: now() });
           // The turn's `result` event has now been through onLine/addUsage (the
@@ -5725,40 +5782,6 @@ export class Orchestrator extends EventEmitter {
     if (s?.alive) s.scheduleTurnEnd(TERMINAL_SIGNAL_GRACE_MS);
   }
 
-  // Classify a `result` event as rate-limited (api_error_status 429 / "session
-  // limit") — {resetAt, message} — or not (null). The turn hands us the result
-  // event in memory (ClaudeSession tracks the last one seen), so there's no log
-  // re-read and no flush race.
-  rateLimitFromResult(ev: StreamEvent) {
-    if (!ev || ev.type !== 'result') return null;
-    const msg = String(ev.result || '');
-    const isRl = (ev as { api_error_status?: number }).api_error_status === 429 || /limit/i.test(msg);
-    if (!isRl) return null;
-    // default backoff 15 min; try to honor an explicit reset time in the msg.
-    let resetAt = now() + 15 * 60 * 1000;
-    const m = msg.match(/resets\s+(\d{1,2}):(\d{2})\s*(am|pm)?/i);
-    if (m) {
-      const parsed = this.parseResetClock(m);
-      if (parsed) resetAt = parsed;
-    }
-    return { resetAt, message: msg || 'rate limited' };
-  }
-
-  // "resets 4:30pm (UTC)" -> epoch ms (next occurrence of that UTC wall-clock).
-  parseResetClock([, hh, mm, ap]: any[]) {
-    let h = Number(hh);
-    const min = Number(mm);
-    if (ap) {
-      const pm = ap.toLowerCase() === 'pm';
-      if (pm && h < 12) h += 12;
-      if (!pm && h === 12) h = 0;
-    }
-    const d = new Date();
-    d.setUTCHours(h, min, 0, 0);
-    let t = d.getTime();
-    if (t <= now()) t += 24 * 60 * 60 * 1000; // already passed today → tomorrow
-    return t;
-  }
 
   // Can this loopback port be bound right now? The pool below only bars our
   // own allocators from each other — the host is free to have handed any port
