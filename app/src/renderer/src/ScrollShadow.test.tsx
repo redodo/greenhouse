@@ -73,6 +73,27 @@ describe('scroll shadows', () => {
     await frame();
     expect(el.dataset.shadowBottom).toBe('on');
   });
+
+  // Both hooks write into the subtree their own MutationObserver is watching, so
+  // a write that says nothing new still wakes the observer, which schedules the
+  // next measure, which writes again: one row arriving used to leave a
+  // requestAnimationFrame running for the life of the element.
+  it('stops writing once the answer settles', async () => {
+    const { getByTestId } = render(<Scroller size={100} content={300} />);
+    const el = getByTestId('list');
+    await act(async () => {
+      el.appendChild(document.createElement('div'));
+    });
+
+    let writes = 0;
+    const spy = new MutationObserver((records) => {
+      writes += records.length;
+    });
+    spy.observe(el, { attributes: true });
+    for (let i = 0; i < 6; i++) await frame();
+    spy.disconnect();
+    expect(writes).toBe(0);
+  });
 });
 
 // The nav rail's variant: the same measurement expressed as a 0..1 ramp per

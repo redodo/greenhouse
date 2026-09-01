@@ -32,6 +32,21 @@ import { useEffect, type RefObject } from 'react';
 // a shadow showing with nothing to scroll to.
 const EDGE_SLACK = 2;
 
+// Both hooks answer by writing an attribute (`dataset` and `style` are both
+// setAttribute underneath), and both write it somewhere the MutationObserver in
+// `watch` is watching. setAttribute queues a mutation record whether or not the
+// value moved, so writing unconditionally handed that observer its own output:
+// one mutation anywhere inside a watched scroller started a
+// requestAnimationFrame that then re-armed itself every frame for the life of
+// the element. Writing only what changed is what ends that round trip.
+function markEdge(el: HTMLElement, edge: 'shadowTop' | 'shadowBottom', on: boolean): void {
+  const state = on ? 'on' : 'off';
+  if (el.dataset[edge] !== state) el.dataset[edge] = state;
+}
+function writeRamp(el: HTMLElement, prop: string, value: string): void {
+  if (el.style.getPropertyValue(prop) !== value) el.style.setProperty(prop, value);
+}
+
 // Run `measure` now and on everything that can move a scroller's edges. Answers
 // with the teardown.
 function watch(el: HTMLElement, measure: () => void): () => void {
@@ -69,8 +84,8 @@ export function useScrollShadow(ref: RefObject<HTMLElement | null>, mountKey?: u
     if (!el) return;
     return watch(el, () => {
       const hidden = el.scrollHeight - el.clientHeight;
-      el.dataset.shadowTop = el.scrollTop > EDGE_SLACK ? 'on' : 'off';
-      el.dataset.shadowBottom = hidden - el.scrollTop > EDGE_SLACK ? 'on' : 'off';
+      markEdge(el, 'shadowTop', el.scrollTop > EDGE_SLACK);
+      markEdge(el, 'shadowBottom', hidden - el.scrollTop > EDGE_SLACK);
     });
   }, [ref, mountKey]);
 }
@@ -96,8 +111,8 @@ export function useScrollFade(
       const hidden = el.scrollHeight - el.clientHeight;
       const at = (past: number): string =>
         (Math.min(1, Math.max(0, past - EDGE_SLACK) / ramp) || 0).toFixed(3);
-      box.style.setProperty('--fade-top', at(el.scrollTop));
-      box.style.setProperty('--fade-bottom', at(hidden - el.scrollTop));
+      writeRamp(box, '--fade-top', at(el.scrollTop));
+      writeRamp(box, '--fade-bottom', at(hidden - el.scrollTop));
     });
   }, [ref, host, ramp]);
 }
