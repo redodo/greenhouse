@@ -63,6 +63,13 @@ export function isImageIcon(icon: string | null | undefined): boolean {
 // ghost of the picture under a no-drop cursor. `draggable={false}` turns that
 // native drag off, so a press on the picture reorders like a press on initials
 // or an emoji, neither of which the browser offers to drag.
+//
+// The picture gets a wrapper of its own because the wrapper is what holds the
+// clip: a circle at rest, and the loading indicator's morphing shape while the
+// project has an agent working (styles.css's .project-glyph-shape). The two
+// cannot be the same element, because that shape rotates and an <img> that
+// rotates rotates the picture with it. The wrapper turns, and the picture
+// inside it turns back by the same angle.
 export function ProjectGlyph({
   name,
   icon,
@@ -71,7 +78,11 @@ export function ProjectGlyph({
   icon: string | null | undefined;
 }): React.ReactElement {
   if (isImageIcon(icon))
-    return <img className="project-glyph-img" src={icon as string} alt="" draggable={false} />;
+    return (
+      <span className="project-glyph-shape">
+        <img className="project-glyph-img" src={icon as string} alt="" draggable={false} />
+      </span>
+    );
   if (icon) return <span className="project-glyph-emoji">{icon}</span>;
   return <>{initials(name)}</>;
 }

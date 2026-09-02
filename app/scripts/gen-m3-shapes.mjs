@@ -76,20 +76,49 @@ function poly(fn) {
 }
 
 const steps = ORDER.length
-// Rotation is baked into the same keyframes as the morph (not a separate
-// linear spin) so it rides the exact same per-segment easing: the shape turns
-// a fixed step each time it changes shape, snapping and settling in lockstep
-// with the morph. TURNS full turns per cycle; steps*(360*TURNS/steps) lands on
-// a multiple of 360 so the loop is seamless.
+// Three keyframe blocks over one set of offsets: the shapes in m3-morph, the
+// turn in m3-spin, and that same turn negated in m3-counter-rotate. The first
+// two are listed together (same duration, same easing, same offsets) wherever
+// the indicator is a filled shape, which is identical to having baked the
+// rotation into the morph: each segment gets the same per-segment easing either
+// way, so the shape still turns a fixed step each time it changes shape,
+// snapping and settling in lockstep with the morph.
+//
+// They are separate because of how Chromium runs them. An animation that only
+// moves a transform runs on the compositor thread; one that also animates
+// clip-path has to run on the main thread. The nav rail's project picture is
+// clipped BY this shape (styles.css's .project-glyph-shape) and turns back with
+// m3-counter-rotate to stay upright, so the two rotations have to keep step
+// with each other: with the turn inside m3-morph one of them was composited and
+// the other was not, and a busy main thread pulled them apart far enough to see
+// the picture rotate. Split out, both are transform-only and both are
+// composited. TURNS full turns per cycle; steps*(360*TURNS/steps) lands on a
+// multiple of 360 so the loop is seamless.
 const TURNS = 1
-const rot = (i) => `${((i * 360 * TURNS) / steps).toFixed(4).replace(/\.?0+$/, '')}deg`
+const deg = (v) => `${v.toFixed(4).replace(/\.?0+$/, '')}deg`
+const rotAt = (i) => (i * 360 * TURNS) / steps
+const pctAt = (i) => ((i / steps) * 100).toFixed(4).replace(/\.?0+$/, '')
 let out = '@keyframes m3-morph {\n'
 ORDER.forEach((name, i) => {
-  const pct = ((i / steps) * 100).toFixed(4).replace(/\.?0+$/, '')
-  out += `  ${pct}% { clip-path: ${poly(SHAPES[name])}; rotate: ${rot(i)}; }\n`
+  out += `  ${pctAt(i)}% { clip-path: ${poly(SHAPES[name])}; }\n`
 })
-// close the loop back to the first shape (and a whole number of turns)
-out += `  100% { clip-path: ${poly(SHAPES[ORDER[0]])}; rotate: ${rot(steps)}; }\n`
+// close the loop back to the first shape
+out += `  100% { clip-path: ${poly(SHAPES[ORDER[0]])}; }\n`
+out += '}\n'
+
+out += '\n@keyframes m3-spin {\n'
+ORDER.forEach((_, i) => {
+  out += `  ${pctAt(i)}% { rotate: ${deg(rotAt(i))}; }\n`
+})
+// ...and a whole number of turns, so the loop is seamless there too
+out += `  100% { rotate: ${deg(rotAt(steps))}; }\n`
+out += '}\n'
+
+out += '\n@keyframes m3-counter-rotate {\n'
+ORDER.forEach((_, i) => {
+  out += `  ${pctAt(i)}% { rotate: ${deg(-rotAt(i))}; }\n`
+})
+out += `  100% { rotate: ${deg(-rotAt(steps))}; }\n`
 out += '}\n'
 
 // --- M3 "Emphasized" easing (md.sys.motion.easing.emphasized) ---
