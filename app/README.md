@@ -240,11 +240,11 @@ on a hung shutdown; this path takes ~2 seconds.
 
 `screenshot-shortkeys.sh` boots the real app the same way, rather than mounting
 the component standalone the way the harnesses further down do: what it captures
-is *where in `App.tsx`'s nav rail* the Shortkeys item sits, and only the shipped
-rail can settle that.
+is *where in `App.tsx`'s status bar* the Shortkeys item sits, and only the
+shipped bar can settle that.
 
 ```sh
-bash scripts/screenshot-shortkeys.sh out.png   # + out-rail.png (the rail at 3x), out-mac.png and out.gif (hold Ctrl+/ → release)
+bash scripts/screenshot-shortkeys.sh out.png   # + out-bar.png (the status bar at 3x), out-mac.png and out.gif (hold Ctrl+/ → release)
 ```
 
 `out-mac.png` is the same modal with `navigator.platform` overridden to a Mac's
@@ -889,7 +889,7 @@ off the app. `scripts/check-external-link.ts` is its Electron half.
 
 ## Claude login (subscription auth)
 
-The nav rail's **⚙ Config** item opens Configuration on its first section,
+The status bar's **⚙ Config** item opens Configuration on its first section,
 **Claude login** — where accounts are added and removed. A banner also nags if
 none is set (and the gear itself wears a warning dot), both of which open the
 same section:

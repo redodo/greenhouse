@@ -197,7 +197,7 @@ awk -v a="$FADED" -v b="$CLEAR" 'BEGIN { exit !(a < 0.8 * b) }' ||
 # Cropped to the rail plus a sliver of the sidebar (the rail is the whole
 # subject), then scaled up — a 64px-wide strip needs it. The whole strip has to
 # fit, both fades included, which is why the default screen is short enough for
-# the rail's bottom cluster to sit inside the crop.
+# the whole strip, "Add project" included, to sit inside the crop.
 ffmpeg -y -loglevel error -f concat -safe 0 -i "$FRAMEDIR/list.txt" \
   -vf "fps=13,crop=232:580:0:10,scale=348:-1:flags=lanczos,split[a][b];[a]palettegen=max_colors=64[p];[b][p]paletteuse=dither=none" \
   -loop 0 "$OUT"

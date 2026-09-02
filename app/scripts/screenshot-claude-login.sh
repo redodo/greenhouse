@@ -5,9 +5,9 @@
 # driving the REAL app so the shots are of the shipped UI, not a harness.
 #
 # Three frames:
-#   <out>-rail.png   the rail's bottom cluster with no account configured — the
-#                    Config gear wearing the missing-token warning the Token
-#                    item used to carry (tinted icon + dot), zoomed 3x
+#   <out>-bar.png    the status bar with no account configured: the Config gear
+#                    wearing the missing-token warning the Token item used to
+#                    show (tinted icon + dot), zoomed 3x
 #   <out>.png        Configuration open on Claude login, one account listed
 #   <out>-bottom.png the same section scrolled to its end, cropped to the card's
 #                    lower half — where the card's bottom padding used to sit
@@ -39,7 +39,7 @@ import { run } from './scripts/lib/cdp.mjs';
 
 await run(async (page) => {
   const out = process.env.OUT_PATH;
-  const railOut = out.replace(/\.png$/, '-rail.png');
+  const barOut = out.replace(/\.png$/, '-bar.png');
 
   async function waitFor(sel, timeout = 8000) {
     for (let i = 0; i < timeout / 100; i++) {
@@ -59,10 +59,10 @@ await run(async (page) => {
   await page.wait(400);
 
   // 1. No account yet: the warning state the Token rail item used to show.
-  await page.shot(railOut, {
+  await page.shot(barOut, {
     clip: await page.clipOfAll(['.rail-claude-update', '.rail-config'], { pad: 8, scale: 3 }),
   });
-  console.log('wrote', railOut);
+  console.log('wrote', barOut);
 
   // 2. One (dummy) account, Configuration open on Claude login.
   await page.evalJs(

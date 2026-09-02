@@ -71,15 +71,21 @@
   --scroll-shadow: rgba(0, 0, 0, 0.16); /* top/bottom fade on scrollable sidebar lists — kept faint (echoes the request-header shrink shadow); a dark shadow reads on both dark and light panels, so it needs no per-mode override */
   /* The unfilled part of the usage widget's bars (UsageBars.tsx). A translucent
      ink rather than a palette colour, because those bars are drawn on four
-     different surfaces (the rail, the rail item's hover and active fills, the
-     popover's panel) and one scrim keeps the same step off all of them. It was
-     --border, which is tuned as a divider on --panel and says nothing about the
-     rail: in gruvbox light the two are the same byte, so the track vanished and
-     the fill read as a dash floating in the rail. Every dark theme shares this
-     value (and every light theme the black one in [data-mode='light']) rather
-     than carrying a literal apiece, since the direction a track has to step is
-     a property of the mode, not of the palette. */
-  --usage-track: rgba(255, 255, 255, 0.2);
+     different surfaces (the status bar's card, the item's hover and active
+     fills, the popover's panel) and one scrim keeps the same step off all of
+     them. It was --border, which is tuned as a divider on --panel and said
+     nothing about the surface these sit on: in gruvbox light the two were the
+     same byte, so the track vanished and the fill read as a dash floating in
+     the rail. Every dark theme shares this value (and every light theme the
+     black one in [data-mode='light']) rather than carrying a literal apiece,
+     since the direction a track has to step is a property of the mode, not of
+     the palette.
+     0.16 rather than the 0.2 it was while the widget sat directly on the rail:
+     a white scrim lightens, and on the card's lighter --panel2 the old value
+     lifted the track close enough to the fill in front of it that five dark
+     palettes fell under the 2.5:1 those two are graded at
+     (scripts/check-contrast.sh). */
+  --usage-track: rgba(255, 255, 255, 0.16);
   --muted-tint: #9683b8; /* low-contrast purple — de-emphasized rows (e.g. done tasks), not a gray */
   --muted-tint-dim: #5c4a73; /* darker still — secondary line on done rows, so the title stays the most prominent thing */
   --code-bg: #09041f; /* deepest surface: code / diff body */
@@ -208,6 +214,20 @@
      guaranteed >= 4.5:1 against every surface, so pulling most of the way
      there lands past 3:1 in every palette. */
   --control-border: color-mix(in oklab, var(--muted) 72%, var(--panel2));
+
+  /* The status bar's geometry, not a colour: the height of the card at the foot
+     of the rail and sidebar and the gap it keeps from the window's edges. Both
+     are read by the rail and the sidebar, which reserve exactly that much room
+     under themselves, so the three can never disagree. The width is the one
+     part that isn't here: it follows the resizable sidebar, so App.tsx sets it
+     inline. */
+  --status-bar-h: 46px;
+  --status-bar-inset: 6px;
+  /* The rail-coloured frame .workspace draws around the sidebar + detail. Named
+     because the status bar is positioned against the window while the sidebar's
+     lists are inside that frame, so working out how much of a list the card
+     covers means subtracting this. */
+  --workspace-frame: 4px;
 }
 /* Non-purple themes — a hue rotation of the purple palette. The saturation and
    lightness of each stop are lifted straight from the purple values above (so
@@ -1247,6 +1267,8 @@ samp {
   display: flex;
   height: 100vh;
   overflow: hidden;
+  /* The status bar below is positioned against this box. */
+  position: relative;
   /* The nav-rail color paints the whole window so it shows through as the
      frame wrapping the sidebar+detail (.workspace's border, below, is the same
      color): this bg fills the rounded-corner notches that border leaves, so
@@ -1258,8 +1280,7 @@ samp {
    compact-icon-strip width (Discord/Slack/VS Code's rail pattern) — projects
    are a 30px disc each with no label under it (the name is the item's hover
    tip), so the strip needs only the disc plus gutters, and the width saved
-   goes back to the content. The bottom cluster's items keep their 9px labels:
-   those are four fixed names that all fit this width. */
+   goes back to the content. */
 .nav-rail {
   flex: 0 0 56px;
   width: 56px;
@@ -1270,7 +1291,10 @@ samp {
   display: flex;
   flex-direction: column;
   align-items: stretch;
-  padding: 10px 6px;
+  /* The bottom padding is the status bar's own height plus the inset it keeps
+     above and below itself: the bar is positioned, so this is what stops the
+     project list from running underneath it. */
+  padding: 10px 6px calc(var(--status-bar-h) + 2 * var(--status-bar-inset)) 6px;
   gap: 4px;
 }
 .rail-logo {
@@ -1427,8 +1451,8 @@ samp {
   box-shadow: 0 0 0 2px var(--rail-hover);
 }
 /* The projects scroll when there are more of them than the rail has room for,
-   so the rail's fixed furniture (logo, "Add project", the bottom cluster) keeps
-   its place however long the list gets. Only the scroller is allowed below its
+   so the rail's fixed furniture (its logo and "Add project") keeps its place
+   however long the list gets. Only the scroller is allowed below its
    content height (`min-height: 0` defeats a flex item's automatic minimum
    size), so it is the one thing flexbox takes the overflow out of — every other
    rail item stops at its own content and stays whole.
@@ -1913,24 +1937,60 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
     animation: none;
   }
 }
-.rail-spacer {
-  flex: 1;
-  /* Also the anchor for the middle section's bottom-aligned tail (the
-     half-height Shortkeys item — see App.tsx): hanging it off the end of the
-     *spacer* keeps it out of the bottom cluster below, so it reads as flush with
-     that group while a newly added bottom item still lands underneath it rather
-     than between it and the rest. */
+/* The status bar (App.tsx): one card at the foot of the window crossing the nav
+   rail and the sidebar both, holding the four items that used to be the rail's
+   bottom cluster: Shortkeys, the Claude Code version widget, usage and Config.
+   Discord's bottom-left panel is the shape it follows.
+   It is positioned against .layout rather than laid out inside it, because the
+   two columns it crosses are not siblings: the sidebar is a child of .workspace,
+   behind that pane's own rounded frame. So it floats over both, inset on every
+   side by enough that the frame's bottom-left corner still reads underneath it,
+   while the rail and the sidebar reserve its height as their own bottom padding
+   so nothing they hold ends up behind it.
+   --panel2 is a step above both surfaces it crosses (--nav-rail on the left,
+   --panel on the right), which is what makes it read as one card rather than as
+   two halves tinted by what is under them. */
+.status-bar {
+  position: absolute;
+  left: var(--status-bar-inset);
+  bottom: var(--status-bar-inset);
+  height: var(--status-bar-h);
+  /* Over .workspace's frame and the sidebar's resizer (z-index 5), under the
+     modal scrims and the hover popovers (50). */
+  z-index: 6;
   display: flex;
-  flex-direction: column;
-  justify-content: flex-end;
+  align-items: center;
+  justify-content: space-evenly;
+  padding: 0 6px;
+  border-radius: 10px;
+  background: var(--panel2);
+  border: 1px solid var(--border);
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.25);
 }
-/* Half-height rail item, for the Shortkeys tail above. A regular .rail-item is
-   ~50px tall (8+8 padding, a 20px icon, a 3px gap, its ~11px label); this drops
-   the label entirely and halves the rest — 4 + 17 + 4 = 25px. */
+/* The same rail items, now side by side rather than stacked: the vertical
+   padding comes down to what the bar's height allows and goes into the sides
+   instead, which is also what spaces the four apart. */
+.status-bar .rail-item {
+  padding: 3px 10px;
+}
+/* .rail-item's resting hover fill is --panel2, which is the bar's own
+   background, so it would be invisible here. Its items step up one surface
+   instead. */
+.status-bar .rail-item:hover:not(:disabled) {
+  background: var(--surface-hover);
+}
+/* Half-height rail item, for Shortkeys. A regular .rail-item is ~50px tall
+   (8+8 padding, a 20px icon, a 3px gap, its ~11px label); this drops the label
+   entirely and halves the rest, to 4 + 17 + 4 = 25px. In the bar it keeps only
+   the missing label: its neighbours' side padding applies to it too, so the
+   four items sit on one rhythm. */
 .rail-item.rail-half {
   padding: 4px 2px;
   gap: 0;
   border-radius: 8px;
+}
+.status-bar .rail-item.rail-half {
+  padding: 4px 10px;
 }
 .rail-item.rail-half .rail-icon {
   height: 17px;
@@ -2203,8 +2263,8 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   flex: 1;
   min-width: 0;
   display: flex;
-  margin-left: -4px;
-  border: 4px solid var(--nav-rail);
+  margin-left: calc(-1 * var(--workspace-frame));
+  border: var(--workspace-frame) solid var(--nav-rail);
   border-radius: 10px;
   overflow: hidden;
   background: var(--bg);
@@ -2224,6 +2284,25 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   flex-direction: column;
   min-width: 0;
   user-select: none;
+  /* This pane ends where the status bar's card does, not a card's height above
+     it: its lists run on underneath the card (see .status-bar), so a row
+     leaving the viewport goes behind the bar rather than being cut off early.
+     The padding is the little of the card's bottom gap that this pane's own
+     frame doesn't already account for, and it is what stops a half-row from
+     showing in the strip under the card.
+     --list-foot is then exactly the card's height, and each scroller reads it
+     for its own bottom padding and for where it paints its bottom scroll
+     shadow (.task-list / .tree / .codebase-results): the last row can still be
+     scrolled clear of the card, and the fade that means "more below" sits where
+     the rows disappear instead of behind the card. */
+  padding-bottom: calc(var(--status-bar-inset) - var(--workspace-frame));
+  --list-foot: var(--status-bar-h);
+}
+/* A project window has no rail, and so no status bar either: nothing to keep
+   clear of. */
+.workspace.no-rail .sidebar {
+  padding-bottom: 0;
+  --list-foot: 0px;
 }
 .resizer {
   flex: 0 0 5px;
@@ -2631,7 +2710,8 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
 .codebase-results {
   flex: 1;
   overflow-y: auto;
-  padding: 4px 0 8px;
+  /* The foot clears the status bar, like the tree's and the request list's. */
+  padding: 4px 0 calc(8px + var(--list-foot, 0px));
   font-size: var(--code-font-size);
   direction: rtl; /* scrollbar on the left, like .task-list above */
 }
@@ -2780,7 +2860,10 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
 .task-list {
   list-style: none;
   margin: 0;
-  padding: 0 0 20px 0;
+  /* The bottom padding clears the status bar as well as its own 20px, so the
+     last row can be scrolled out from under the card (see .sidebar's
+     --list-foot). */
+  padding: 0 0 calc(20px + var(--list-foot, 0px)) 0;
   overflow-y: scroll;
   flex: 1;
   /* makes each row's offsetParent the list itself, so useFlipMove's
@@ -2835,7 +2918,11 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   --scroll-shadow-bottom: 0px;
   background-image: linear-gradient(to bottom, var(--scroll-shadow), transparent),
     linear-gradient(to top, var(--scroll-shadow), transparent);
-  background-position: center top, center bottom;
+  /* The bottom fade sits --list-foot up from the bottom edge rather than on it:
+     in the main window that is exactly where the status bar's card begins, so
+     the fade marks where rows go under the card instead of being hidden behind
+     it. It is 0 everywhere there is no bar. */
+  background-position: center top, left 50% bottom var(--list-foot, 0px);
   background-size: 100% var(--scroll-shadow-top), 100% var(--scroll-shadow-bottom);
   background-repeat: no-repeat;
   background-attachment: scroll;
@@ -10316,7 +10403,7 @@ code {
 .tree {
   flex: 1;
   overflow-y: auto;
-  padding: 6px 0;
+  padding: 6px 0 calc(6px + var(--list-foot, 0px)) 0;
   font-size: 13px;
   transform: scaleX(-1); /* scrollbar on the left, via the mirror trick — see .task-list above */
 }

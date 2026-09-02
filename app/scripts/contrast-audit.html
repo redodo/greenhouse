@@ -60,8 +60,6 @@
         ['sidebar', 'selected fill vs panel', 'var(--row-selected)', 'var(--panel)', 1.38, 'is a selected row visible at all'],
         ['sidebar', 'selected fill vs hover fill', 'var(--row-selected)', 'var(--row-hover)', 1.18, 'selected vs merely hovered'],
         // ---- sidebar: the nav rail -----------------------------------------
-        ['nav rail', 'section label', 'var(--muted)', 'var(--nav-rail)', 4.5, '.rail-item (9px, bottom cluster)'],
-        ['nav rail', 'label, hovered', 'var(--text)', 'var(--panel2)', 4.5, '.rail-item:hover'],
         // A project item is icon-only: the marks to grade are the initials on
         // the tinted disc (whose hue is per project, hashed from its name in
         // App.tsx, so the pair is swept across the wheel and the worst hue
@@ -88,30 +86,41 @@
         // is the plus above, which is graded.
         ['nav rail', 'add-project disc vs rail', 'var(--panel2)', 'var(--nav-rail)', 0, '.rail-avatar-add fill'],
         ['nav rail', 'rail vs sidebar panel', 'var(--nav-rail)', 'var(--panel)', 0, 'does the strip read as separate'],
+        // ---- the status bar ------------------------------------------------
+        // The card at the foot of the rail and the sidebar (.status-bar), whose
+        // four items are the only labelled ones in this chrome. Its surface is
+        // --panel2 wherever it crosses, so its labels are graded on that rather
+        // than on either of the two surfaces underneath.
+        ['status bar', 'item label', 'var(--muted)', 'var(--panel2)', 4.5, '.status-bar .rail-item (9px)'],
+        ['status bar', 'item label, hovered', 'var(--text)', 'var(--surface-hover)', 4.5, '.status-bar .rail-item:hover'],
+        // Reported, not graded: whether the card reads as raised off each of the
+        // two surfaces it crosses. Its border does that job where these are close.
+        ['status bar', 'card vs rail', 'var(--panel2)', 'var(--nav-rail)', 0, '.status-bar over the rail'],
+        ['status bar', 'card vs sidebar panel', 'var(--panel2)', 'var(--panel)', 0, '.status-bar over the sidebar'],
         // ---- sidebar: the usage bars ---------------------------------------
         // The track is a translucent scrim, so each of these names the surface
         // it is drawn over and is composited onto it before being graded. Its
         // floor is the sidebar ladder's "is this visible at all", since what a
         // track carries is the bar's full extent (the 100% the fill is read
         // against) rather than a value of its own.
-        ['usage bars', 'track vs rail', 'var(--usage-track)', 'var(--nav-rail)', 1.3, '.usage-mini-track'],
-        ['usage bars', 'track vs hovered rail item', 'var(--usage-track)', 'var(--panel2)', 1.3, '.rail-item:hover .usage-mini-track'],
+        ['usage bars', 'track vs status bar', 'var(--usage-track)', 'var(--panel2)', 1.3, '.usage-mini-track'],
+        ['usage bars', 'track vs hovered item', 'var(--usage-track)', 'var(--surface-hover)', 1.3, '.status-bar .rail-item:hover .usage-mini-track'],
         ['usage bars', 'track vs popover panel', 'var(--usage-track)', 'var(--panel)', 1.3, '.usage-row-track'],
         // The fill is the value, so it carries the 3:1 of SC 1.4.11, against the
-        // rail that surrounds the whole bar.
-        ['usage bars', 'fill vs rail, under 70%', 'var(--status-info)', 'var(--nav-rail)', 3, '.usage-mini-fill (non-text)'],
-        ['usage bars', 'fill vs rail, 70-90%', 'var(--status-warning)', 'var(--nav-rail)', 3, '.usage-mini-fill (non-text)'],
-        ['usage bars', 'fill vs rail, over 90%', 'var(--status-error)', 'var(--nav-rail)', 3, '.usage-mini-fill (non-text)'],
+        // status bar's card that surrounds the whole widget.
+        ['usage bars', 'fill vs bar, under 70%', 'var(--status-info)', 'var(--panel2)', 3, '.usage-mini-fill (non-text)'],
+        ['usage bars', 'fill vs bar, 70-90%', 'var(--status-warning)', 'var(--panel2)', 3, '.usage-mini-fill (non-text)'],
+        ['usage bars', 'fill vs bar, over 90%', 'var(--status-error)', 'var(--panel2)', 3, '.usage-mini-fill (non-text)'],
         // Where the fill ends is the reading, so it also has to be told from the
         // track beside it. The floor here is 2.5 rather than 3 because both
-        // can't hold 3:1 at once: gruvbox light's warning is 3.63:1 off the rail
+        // can't hold 3:1 at once: gruvbox light's warning is 3.63:1 off the card
         // to begin with, and a track dark enough to show the bar's extent spends
         // part of that. It still catches an inversion, which is what the old
         // --border track was in High Contrast: a yellow fill on a near-white
         // track, at 1.08:1.
-        ['usage bars', 'fill vs track, under 70%', 'var(--status-info)', ['var(--usage-track)', 'var(--nav-rail)'], 2.5, '.usage-mini-fill on its track'],
-        ['usage bars', 'fill vs track, 70-90%', 'var(--status-warning)', ['var(--usage-track)', 'var(--nav-rail)'], 2.5, '.usage-mini-fill on its track'],
-        ['usage bars', 'fill vs track, over 90%', 'var(--status-error)', ['var(--usage-track)', 'var(--nav-rail)'], 2.5, '.usage-mini-fill on its track'],
+        ['usage bars', 'fill vs track, under 70%', 'var(--status-info)', ['var(--usage-track)', 'var(--panel2)'], 2.5, '.usage-mini-fill on its track'],
+        ['usage bars', 'fill vs track, 70-90%', 'var(--status-warning)', ['var(--usage-track)', 'var(--panel2)'], 2.5, '.usage-mini-fill on its track'],
+        ['usage bars', 'fill vs track, over 90%', 'var(--status-error)', ['var(--usage-track)', 'var(--panel2)'], 2.5, '.usage-mini-fill on its track'],
         // ---- sidebar: status dots (non-text, 3:1) --------------------------
         // Each dot is graded against every fill a row can have under it.
         ...LIFECYCLE.flatMap((k) =>

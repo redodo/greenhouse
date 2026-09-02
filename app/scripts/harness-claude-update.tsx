@@ -36,8 +36,11 @@ const status = STATES[state] ?? STATES.current;
 };
 
 createRoot(document.getElementById('root')!).render(
-  <nav className="nav-rail">
-    <div className="rail-spacer" />
-    <ClaudeCodeUpdate />
-  </nav>,
+  // The widget as the app mounts it: in the status bar at the foot of the
+  // window, which is what puts its popover above it (see .status-bar).
+  <div className="layout">
+    <div className="status-bar" style={{ width: 356 }}>
+      <ClaudeCodeUpdate />
+    </div>
+  </div>,
 );

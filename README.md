@@ -115,7 +115,7 @@ node_modules/electron/install.js` puts it right.
 The window opens on the welcome screen, which reports which of the prerequisites
 above this machine has, and offers the button for step 2.
 
-1. **Add your Claude subscription.** The nav rail's **⚙ Config** opens on
+1. **Add your Claude subscription.** The status bar's **⚙ Config** opens on
    **Claude login**. *Get token* runs `claude setup-token`, opens your browser and
    saves the result to `~/.greenhouse/oauth-token`. If it can't read the token back
    out of the CLI, expand *Paste a token manually* and paste the `sk-ant-oat01-…`

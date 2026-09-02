@@ -547,6 +547,12 @@ const TGH_POP_RESET_MS = 600;
 // over one project's slot, so the fade grows in over the last row rather than
 // snapping in the moment the list can move at all.
 const FADE_RAMP_PX = 64;
+// The nav rail's width, and the gap the status bar keeps from the window edge
+// on either side. Both restate styles.css (.nav-rail's flex-basis and
+// .status-bar's left/bottom), and are needed here because the bar's width
+// depends on the sidebar width, which is React state rather than CSS.
+const RAIL_W = 56;
+const STATUS_BAR_INSET = 6;
 
 function buildListEntries(
   groupedList: Record<string, Task[]>,
@@ -1137,8 +1143,8 @@ export default function App({ projectId }: { projectId?: string }): React.ReactE
   // The scroller *around* that list (the projects themselves stay a plain
   // flip-animated column, so useFlipMove's offsetTop keeps reading as an
   // in-content offset that scrolling can't move): it takes whatever height the
-  // rail has left over once its logo, "Add project" and bottom cluster have had
-  // theirs, and scrolls the projects inside it.
+  // rail has left over once its logo, "Add project" and the room it reserves for
+  // the status bar have had theirs, and scrolls the projects inside it.
   const railScrollRef = useRef<HTMLDivElement>(null);
   // Its two edge fades are painted by the wrapper (styles.css) and sized off the
   // scroll offset: FADE_RAMP_PX of hidden content at an edge is a fade at full
@@ -2023,8 +2029,13 @@ export default function App({ projectId }: { projectId?: string }): React.ReactE
   // Add project is the one rail item with no label under it (it is deliberately
   // smaller than a project, see .rail-add), so its tip is what names it.
   const addTip = useHoverTip('Add project');
+  // Below-and-centered rather than the rail's to-the-right default: the item
+  // sits in the status bar now, where a tip to its right would cover the items
+  // beside it. There is never room under the bar, so `estimatedHeight` flips it
+  // above the icon every time (see hover-tip.tsx).
   const configTip = useHoverTip(
     `${tokenOk ? 'Configuration' : 'No valid Claude token — open Claude login'} (Ctrl/⌘-click or middle-click to open in a new window)`,
+    { placement: 'below', align: 'center', estimatedHeight: 28 },
   );
   // The sidebar highlight tracks `selected` urgently; the detail pane renders
   // off a deferred copy so the (heavy) RequestDetail re-render doesn't block the
@@ -2093,18 +2104,22 @@ export default function App({ projectId }: { projectId?: string }): React.ReactE
             </span>
             {addTip.tip}
           </button>
-          {/* The middle section's tail rather than a bottom item: pinning Shortkeys
-              to the end of the *spacer* leaves it flush above the bottom cluster
-              without joining it, so a bottom item added later lands below it and
-              can never wedge itself between these two groups. */}
-          <div className="rail-spacer">
-            <Shortkeys />
-          </div>
-          <ClaudeCodeUpdate />
-          <UsageBars onOpenLogin={() => setShowConfig(true)} />
-          {/* Claude login is Configuration's first section, so the rail item that
-              opens it carries the missing-token warning the Token item used to —
-              same tinted-icon + dot treatment as ClaudeCodeUpdate's rail state. */}
+        </nav>
+      )}
+
+      {/* The status bar: one card across the foot of the rail and the sidebar
+          both, holding the items that used to be the rail's bottom cluster. It
+          is positioned rather than laid out because the two columns it crosses
+          are not siblings: the sidebar is inside .workspace, behind that pane's
+          own rounded frame. So its width is the rail plus the current sidebar
+          width, less the inset it keeps on either side. The rail reserves its
+          height as padding and the sidebar's lists scroll on under it. A project
+          window has no rail and no cluster, hence no bar either. */}
+      {!projectId && (
+        <div className="status-bar" style={{ width: RAIL_W + sidebarW - 2 * STATUS_BAR_INSET }}>
+          {/* Claude login is Configuration's first section, so the item that
+              opens it shows the missing-token warning the Token item used to:
+              the same tinted-icon + dot treatment as ClaudeCodeUpdate's state. */}
           <button
             className={`rail-item rail-config${tokenOk ? '' : ' needs-login'}`}
             {...configTip.triggerProps}
@@ -2124,7 +2139,10 @@ export default function App({ projectId }: { projectId?: string }): React.ReactE
             <span className="rail-label">Config</span>
             {configTip.tip}
           </button>
-        </nav>
+          <UsageBars onOpenLogin={() => setShowConfig(true)} />
+          <ClaudeCodeUpdate />
+          <Shortkeys />
+        </div>
       )}
 
       <div className={`workspace${projectId ? ' no-rail' : ''}`}>
