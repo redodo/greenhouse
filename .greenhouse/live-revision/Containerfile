@@ -42,10 +42,19 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 # the file to `shell.openPath`, which goes through xdg-open → gio open → these
 # defaults. `.ts` is in the list because shared-mime-info reads it as an MPEG
 # transport stream, and here it is TypeScript.
+#
+# A colour emoji font rides along with the desktop's own, because an emoji is
+# one of the two marks a project can wear in the nav rail: the picker stores it
+# as the glyph itself and the app draws it in the system emoji font
+# (EmojiStyle.NATIVE, app/src/renderer/src/emoji-picker.tsx), so the rail, the
+# settings preview and every cell of the picker are drawn from whatever this
+# image has. A task container has NotoColorEmoji by inheritance, as one of the
+# packages `playwright install --with-deps chromium` pulls into the base sandbox
+# image; here it is asked for by name.
 RUN apt-get update && apt-get install -y --no-install-recommends \
       dbus-x11 metacity gnome-panel gedit \
       xdg-utils libglib2.0-bin desktop-file-utils x11-xserver-utils \
-      adwaita-icon-theme gnome-themes-extra fonts-dejavu-core \
+      adwaita-icon-theme gnome-themes-extra fonts-dejavu-core fonts-noto-color-emoji \
     && rm -rf /var/lib/apt/lists/* \
     && { echo '[Default Applications]'; \
          for m in text/plain text/markdown text/x-markdown text/javascript \
