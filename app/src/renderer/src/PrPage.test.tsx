@@ -154,6 +154,29 @@ it('ctrl-click and middle-click open a PR in its own window, plain click selects
   expect(api.openPrWindow).toHaveBeenCalledTimes(2);
 });
 
+it('right-clicking a PR row offers the two ways to open it, and nothing that writes', async () => {
+  const api = installApi({ openPrWindow: vi.fn() });
+  render(<PrList project={makeProject()} selected={null} onSelect={() => {}} />);
+  const row = await screen.findByText('Rename two');
+  fireEvent.contextMenu(row);
+  const items = [...document.querySelectorAll('.ctx-menu-pop .mm-item')].map((i) => i.getAttribute('aria-label'));
+  expect(items).toEqual(['Open in new window', 'Open on GitHub']);
+  // The accelerators the request row's menu uses for the same two actions.
+  await userEvent.keyboard('g');
+  expect(api.openExternal).toHaveBeenCalledWith('https://github.com/acme/widgets/pull/7');
+  fireEvent.contextMenu(row);
+  await userEvent.keyboard('w');
+  expect(api.openPrWindow).toHaveBeenCalledWith('p1', 7);
+});
+
+it('leaves out Open on GitHub for a PR gh reported without a URL', async () => {
+  installApi({ listProjectPrs: vi.fn().mockResolvedValue({ prs: [pr({ url: null })], limit: 50, enabled: true, error: null }) });
+  render(<PrList project={makeProject()} selected={null} onSelect={() => {}} />);
+  fireEvent.contextMenu(await screen.findByText('Rename two'));
+  const items = [...document.querySelectorAll('.ctx-menu-pop .mm-item')].map((i) => i.getAttribute('aria-label'));
+  expect(items).toEqual(['Open in new window']);
+});
+
 it('offers Load more when the page came back full, asking for a longer one', async () => {
   const api = installApi({
     listProjectPrs: vi.fn().mockResolvedValue({

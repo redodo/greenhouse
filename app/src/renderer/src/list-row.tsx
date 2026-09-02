@@ -28,8 +28,8 @@ export type ListRowProps = {
   // Ctrl/⌘-click or middle-click → open in a new window (a request popout, a PR
   // popout). Omitted where there is no window to open.
   onOpenWindow?: () => void;
-  // Right-click. Omitted where the row has no per-row actions (the PRs list),
-  // leaving the native Electron menu to handle the event as before.
+  // Right-click. Omitted where the row has no per-row actions, leaving the
+  // native Electron menu to handle the event as before.
   onContextMenu?: (e: React.MouseEvent) => void;
   // This row is the one a context menu is currently open on. The pointer has
   // left it for the menu by then, so its hover fill is gone — this keeps the

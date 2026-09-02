@@ -2,7 +2,8 @@ import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from
 import type { Project, PullRequest } from './env';
 import ListRow from './list-row';
 import { PR_STATE_COLORS } from './lifecycle';
-import { ChevronIcon } from './icons';
+import { ChevronIcon, GlobeIcon, NewWindowIcon } from './icons';
+import { ContextMenu, type ContextMenuItem } from './context-menu';
 import { isTypingTarget } from './typing-target';
 import { overlayHoldsKeyboard } from './overlay-escape';
 import { useScrollShadow } from './scroll-shadow';
@@ -43,6 +44,33 @@ function fmtWhen(ts: number): string {
   return d.toLocaleDateString([], { year: '2-digit', month: 'numeric', day: 'numeric' });
 }
 
+// Right-clicking a PR row. Read-only like the rest of this page, so where the
+// request row's menu (rowMenuItems in App.tsx) offers eight actions that change
+// a request, this one only offers the two ways to open the pull request
+// somewhere else. Both keep the letter their counterpart uses elsewhere: 'w' is
+// Open in new window in the request menu, and 'g' is the review header's "Open
+// on GitHub" button (PrDetail.tsx). A PR that `gh` reported without a URL gets
+// the window item alone rather than a dead one, following the rule in
+// context-menu.tsx that a menu leaves out what it cannot offer.
+function prMenuItems(project: Project, pr: PullRequest): ContextMenuItem[] {
+  const items: ContextMenuItem[] = [
+    {
+      title: 'Open in new window',
+      icon: <NewWindowIcon />,
+      accel: 'w',
+      onClick: () => window.api.openPrWindow(project.id, pr.number),
+    },
+  ];
+  if (pr.url)
+    items.push({
+      title: 'Open on GitHub',
+      icon: <GlobeIcon />,
+      accel: 'g',
+      onClick: () => window.api.openExternal(pr.url!),
+    });
+  return items;
+}
+
 export function prDomId(n: number): string {
   return `pr:${n}`;
 }
@@ -66,6 +94,7 @@ export default function PrList({
   // Folded-away sections, remembered per project and separately from the
   // request list's own (collapsed-sections.ts).
   const [collapsed, toggleCollapsed] = useCollapsedSections(`prs:${project.id}`);
+  const [menu, setMenu] = useState<{ number: number; x: number; y: number } | null>(null);
   const listRef = useRef<HTMLUListElement>(null);
   useScrollShadow(listRef);
   const restored = useRef<string | null>(null);
@@ -219,6 +248,11 @@ export default function PrList({
                   title2={`#${pr.number}${pr.author ? ` by ${pr.author}` : ''}`}
                   onSelect={() => onSelect(pr.number)}
                   onOpenWindow={() => window.api.openPrWindow(project.id, pr.number)}
+                  onContextMenu={(e) => {
+                    e.preventDefault(); // and so the main process's native menu stays away
+                    setMenu({ number: pr.number, x: e.clientX, y: e.clientY });
+                  }}
+                  menuOpen={menu?.number === pr.number}
                 />
               ))}
           </React.Fragment>
@@ -235,6 +269,15 @@ export default function PrList({
           </li>
         )}
       </ul>
+
+      {menu && prs?.some((p) => p.number === menu.number) && (
+        <ContextMenu
+          x={menu.x}
+          y={menu.y}
+          onClose={() => setMenu(null)}
+          items={prMenuItems(project, prs.find((p) => p.number === menu.number)!)}
+        />
+      )}
     </>
   );
 }

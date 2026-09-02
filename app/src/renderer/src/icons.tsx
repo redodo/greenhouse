@@ -1221,6 +1221,24 @@ export function RenameIcon(): React.ReactElement {
   );
 }
 
+// Open on GitHub, in the PR row's menu (PrList.tsx): a globe, because the item
+// leaves the app for a browser. Deliberately not OpenExternalIcon, whose arrow
+// leaving a corner bracket is the same picture as NewWindowIcon's arrow leaving
+// a window frame — those two items sit next to each other and both titles begin
+// with "Open", which is exactly the case the icon column has to tell apart.
+export function GlobeIcon(): React.ReactElement {
+  return (
+    <MenuIcon>
+      <circle cx="12" cy="12" r="8.6" />
+      <path d="M3.4 12h17.2" />
+      {/* The meridians: one ellipse drawn as two arcs, so the sphere reads as
+          turned rather than as a circle with a cross in it. */}
+      <path d="M12 3.4a13 13 0 0 1 0 17.2" />
+      <path d="M12 3.4a13 13 0 0 0 0 17.2" />
+    </MenuIcon>
+  );
+}
+
 // Delete, on a request, a draft or a whole project: a bin, tapered towards its
 // base so the silhouette still says "bin" once the lid's handle is down to a
 // couple of pixels.
