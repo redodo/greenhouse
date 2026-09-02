@@ -1410,11 +1410,12 @@ samp {
   text-align: center;
   font-variant-numeric: tabular-nums;
 }
-/* On the selected project the badge takes the accent instead, lining its fill up
-   with the accent disc it overlaps — the two read as one mark rather than a
-   neutral pill lost on the selected item's own lighter fill, which is two
-   neighbouring steps of the same ramp. The ring (the item's fill, per above) is
-   what still keeps the two apart. */
+/* On the selected project the badge takes the accent instead, because the
+   neutral pill would otherwise be lost on that item's own lighter fill: --panel2
+   and --rail-active are two neighbouring steps of the same ramp. It is the one
+   thing selection recolours around the icon (the disc under it keeps the
+   project's tint either way), and the ring (the item's fill, per above) is what
+   keeps the two apart. */
 .project-item.active .rail-badge {
   background: var(--accent);
   color: var(--bg);
@@ -1610,10 +1611,11 @@ html.project-dragging body {
   font-size: 11px;
   font-weight: 600;
 }
-.project-item.active .rail-avatar {
-  background: var(--accent);
-  color: var(--bg);
-}
+/* Selecting a project deliberately leaves this disc alone: the selection is
+   stated by the item's --rail-active fill and the accent stripe on its left
+   edge (.project-item.active::before above), so a project's identity tint, and
+   the picture it may wear instead, is the same colour whether or not it is the
+   one being looked at. */
 /* The project's icon inside that disc (project-icon.tsx's ProjectGlyph). An
    emoji sits on the identity tint the way the initials do, at a size that fills
    the 30px disc without touching its edge; a picked picture covers the disc
@@ -1634,17 +1636,13 @@ html.project-dragging body {
    bigger shape can't nudge the rail layout) — its concave notches would
    otherwise crowd the initials, so the +20% keeps the letters comfortably
    inside the shape. The initials stay put on top (z-index above the ::before)
-   and switch to the dark-on-accent color the active project already uses so
-   they read against the orange fill. */
+   in the disc's own --text, which is what they are already in: the shape under
+   them is the project's tint, selected or not. */
 /* The whole working-avatar treatment below is gated on the "Animate project
    icon while working" setting (App.tsx sets data-project-icon-anim from
    settings.animateProjectIcon) — 'off' leaves .rail-avatar.working with no
    extra rules, i.e. the plain still disc from before this feature existed. */
-html:not([data-project-icon-anim='off']) .rail-avatar.working,
-/* also override the selected-project rule, which is more specific and would
-   otherwise repaint the disc a flat accent — the same orange as the morph,
-   hiding its shape. */
-html:not([data-project-icon-anim='off']) .project-item.active .rail-avatar.working {
+html:not([data-project-icon-anim='off']) .rail-avatar.working {
   background: none;
 }
 html:not([data-project-icon-anim='off']) .rail-avatar.working::before {
@@ -1652,7 +1650,6 @@ html:not([data-project-icon-anim='off']) .rail-avatar.working::before {
   position: absolute;
   inset: 0;
   z-index: -1;
-  color: var(--accent);
   /* the disc's own identity tint (see .rail-avatar), so a working project keeps
      its colour whether the morph is on or off — --tint-hue inherits into the
      pseudo-element from the item */
@@ -1664,10 +1661,6 @@ html:not([data-project-icon-anim='off']) .rail-avatar.working::before {
   animation:
     m3-morph 4.2s var(--m3-emphasized) infinite,
     m3-scale 2.4s ease-in-out infinite;
-}
-html:not([data-project-icon-anim='off']) .project-item.active .rail-avatar.working::before {
-  background: var(--accent);
-  color: var(--bg);
 }
 /* Match .spinner's fallbacks: the breathing-dot indicator and reduced-motion
    both drop the morph for a gently pulsing disc (kept at the exact 30px size —
