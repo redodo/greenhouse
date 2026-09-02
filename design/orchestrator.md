@@ -125,8 +125,10 @@ since so much of the git-ops path (`ensureContainer`, `hostRepoDir`,
 
 The nav rail shows projects the way Discord shows servers — one icon per
 project, with an always-present "add project" action below the list — and the
-request sidebar shows whichever project is currently selected. A gear next to
-the project title (mirroring the review view's files-changed gear) opens a
+request sidebar shows whichever project is currently selected. Its title is
+also a dropdown, the way Discord's server name is: clicking it opens a menu of
+what can be done to that project (Configure…, Open folder, Open in terminal),
+three of the items the rail's own right-click menu offers. Configure… opens a
 **project settings** modal (`updateProject`) that renames the project and
 manages `context_dirs` — default extra context directories every new request
 in the project inherits (`createDraft` seeds the draft with them; the compose

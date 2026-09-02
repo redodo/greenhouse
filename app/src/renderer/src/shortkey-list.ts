@@ -78,7 +78,7 @@ export const SHORTKEY_SECTIONS: ShortkeySection[] = [
   },
   {
     title: 'Context menu',
-    where: 'while a right-click menu is open, these take precedence over every other binding',
+    where: 'while a right-click menu or the sidebar title’s dropdown is open, these take precedence over every other binding',
     keys: [
       { chords: ['W'], what: 'Open in new window' },
       { chords: ['F'], what: 'Open folder', note: 'a project' },

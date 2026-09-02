@@ -995,6 +995,84 @@ describe('request row context menu', () => {
   });
 });
 
+// The sidebar title's dropdown (App.tsx's `headMenu`/`headMenuItems`), which
+// replaced the gear that used to sit beside the title: the same menu component
+// as above, but opened by a left click on the selected project's name and
+// anchored under it rather than at the pointer.
+describe("the sidebar title's dropdown", () => {
+  beforeEach(installDomStubs);
+  afterEach(() => {
+    localStorage.clear();
+  });
+
+  const openHeadMenu = async (): Promise<HTMLElement> => {
+    const button = await waitFor(() => {
+      const el = document.querySelector('.side-head-menu');
+      if (!el) throw new Error('no title button');
+      return el as HTMLElement;
+    });
+    // The rect the menu is placed from: jsdom measures every box as 0x0, so say
+    // where the button is rather than asserting on the numbers jsdom invents.
+    button.getBoundingClientRect = () => ({ left: 16, bottom: 44, top: 20, right: 180 }) as DOMRect;
+    act(() => {
+      fireEvent.mouseDown(button);
+      fireEvent.click(button);
+    });
+    return button;
+  };
+
+  it('opens under the title, offering the three project actions', async () => {
+    installApi([makeTask({ id: 't1', project_id: 'p1', title: 'Fix the thing', unread: 0 })]);
+    render(<App />);
+    await openHeadMenu();
+
+    const menu = await screen.findByRole('menu');
+    expect(Array.from(menu.querySelectorAll('.mm-item')).map((el) => el.getAttribute('aria-label'))).toEqual([
+      'Configure…',
+      'Open folder',
+      'Open in terminal',
+    ]);
+    // Pinned to the button's bottom-left corner. ContextMenu keeps a menu on
+    // screen by measuring itself, and jsdom's every box is 0x0, so what this
+    // pins down is the corner it was given, not the clamping.
+    expect((menu as HTMLElement).style.left).toBe('16px');
+    expect((menu as HTMLElement).style.top).toBe('44px');
+  });
+
+  it('acts on the selected project, and closes when the title is clicked again', async () => {
+    const { openProjectTerminal } = installApi([
+      makeTask({ id: 't1', project_id: 'p1', title: 'Fix the thing', unread: 0 }),
+    ]);
+    render(<App />);
+    await openHeadMenu();
+    await act(async () => {
+      screen.getByRole('menuitem', { name: 'Open in terminal' }).click();
+    });
+    expect(openProjectTerminal).toHaveBeenCalledWith('p1');
+
+    // A second click on the button closes the menu rather than reopening it:
+    // the mousedown that precedes the click is what dismisses it.
+    const button = await openHeadMenu();
+    await screen.findByRole('menu');
+    act(() => {
+      fireEvent.mouseDown(button);
+      fireEvent.click(button);
+    });
+    expect(screen.queryByRole('menu')).toBeNull();
+  });
+
+  it('opens the project settings from Configure…', async () => {
+    installApi([makeTask({ id: 't1', project_id: 'p1', title: 'Fix the thing', unread: 0 })]);
+    render(<App />);
+    await openHeadMenu();
+    await act(async () => {
+      screen.getByRole('menuitem', { name: 'Configure…' }).click();
+    });
+    await screen.findByText('Project settings');
+    expect(screen.getByDisplayValue('Project One')).toBeTruthy();
+  });
+});
+
 // The other half of renaming a draft: its compose form (DraftDetail) is where a
 // draft's title is normally typed, and it keeps the whole form in local state so
 // the echoes of its own autosaves can't clobber what is being typed. A rename

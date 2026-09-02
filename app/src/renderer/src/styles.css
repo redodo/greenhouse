@@ -2216,27 +2216,37 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-/* Gear next to the project title — opens the per-project settings modal. */
-.side-head-gear {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-  padding: 3px;
-  color: var(--muted);
+/* The project title as the button for its own dropdown (App.tsx's
+   headMenuItems). The negative left margin cancels the padding the button needs
+   for its hover background, so the name still starts at the same x as the
+   "Requests" title that isn't a button. */
+.side-head-menu {
+  padding: 3px 6px;
+  margin-left: -6px;
+  font: inherit;
+  color: inherit;
+  text-align: left;
   background: none;
   border: 1px solid transparent;
   border-radius: 6px;
   cursor: pointer;
 }
-.side-head-gear:hover {
-  color: var(--text);
+/* `:not(:disabled)` only to outrank the plain `button:hover` rule further down,
+   which paints an accent border: a whole title in the accent color reads as a
+   field being edited rather than as a menu about to open. */
+.side-head-menu:hover:not(:disabled),
+.side-head-menu.open:not(:disabled) {
   border-color: var(--border);
   background: var(--panel2);
 }
-.side-head-gear .rail-svg {
-  width: 15px;
-  height: 15px;
+.side-head-caret {
+  flex: 0 0 auto;
+  color: var(--muted);
+  transform: rotate(90deg);
+  transition: transform 0.12s ease;
+}
+.side-head-caret.open {
+  transform: rotate(-90deg);
 }
 .new-btn {
   background: #2f7d4f; /* same green as the Adopt button */

@@ -66,19 +66,24 @@ await run(async (page) => {
   }
   await sleep(1200); // React shell + orchestrator handshake
 
-  // A scratch project so the per-project gear exists (throwaway HOME, so this
-  // is a disposable ~/.greenhouse row, not the real one).
+  // A scratch project so the sidebar title's dropdown exists (throwaway HOME,
+  // so this is a disposable ~/.greenhouse row, not the real one).
   await evaluate(
     `window.api.createProject({ name: 'Greenhouse', hostGitDir: ${JSON.stringify(process.env.GITDIR)} })`,
   );
-  await waitFor('.side-head-gear');
+  await waitFor('.side-head-menu');
   await sleep(400);
 
   const cast = await page.screencast({ format: 'jpeg', quality: 90 });
   await sleep(500); // a beat of the idle app before anything opens
 
   if (process.env.SCENARIO === 'project') {
-    await click('.side-head-gear');
+    // The settings modal is now two clicks in: the project name drops a menu
+    // down, and Configure… in it opens the modal this scenario records.
+    await click('.side-head-menu');
+    await waitFor('.ctx-menu-pop');
+    await sleep(200);
+    await click('.ctx-menu-pop .mm-item[aria-label^="Configure"]');
     await waitFor('.modal');
     await sleep(900);
     await click('.delete-btn');           // nested confirm dialog

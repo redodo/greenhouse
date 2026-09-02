@@ -431,9 +431,9 @@ function freezeLabel(n: number, state: 'running' | 'paused'): string {
 // same order as before for the same reasons: the popout, since Ctrl/⌘- and
 // middle-click already do it; then the repo itself, handed to the OS file
 // manager, which is the same "open this somewhere else" move one step further
-// out than the popout; then the project's own settings, the gear beside its
-// title in the sidebar; then the one that throws the project away, asking first
-// and reading in the error color. Each acts on the project that was
+// out than the popout; then the project's own settings, the same modal the
+// sidebar title's dropdown opens; then the one that throws the project away,
+// asking first and reading in the error color. Each acts on the project that was
 // right-clicked, which needn't be the selected one, so none of them switches to
 // it either.
 function projectMenuItems(
@@ -489,6 +489,31 @@ function projectMenuItems(
     { title: 'Delete project…', icon: <TrashIcon />, accel: 'd', danger: true, onClick: () => ask(p.id) },
   );
   return items;
+}
+
+// The sidebar title's dropdown, opened by clicking the selected project's name
+// (see .side-head-menu below). Discord's server dropdown is the model: the name
+// at the head of the list is itself the button for the things you do to the
+// project it names. It is drawn by context-menu.tsx, so it reads as the same
+// menu the nav rail's right-click gives, but anchored under the button rather
+// than at the pointer, and it offers three of that menu's items rather than all
+// of them: the ones that are about the selected project as a place on disk and
+// as a set of settings. Everything else the rail menu has (add a request, pause,
+// resume, a popout, deleting the project) acts on a project the human picked by
+// pointing at it, which this menu cannot do — it only ever means the project
+// already selected. Titles, icons and accelerator letters match the rail menu's,
+// so learning one teaches the other.
+function headMenuItems(
+  projectId: string,
+  openFolder: (projectId: string) => void,
+  openTerminal: (projectId: string) => void,
+  configure: (projectId: string) => void,
+): ContextMenuItem[] {
+  return [
+    { title: 'Configure…', icon: <GearIcon />, accel: 'c', onClick: () => configure(projectId) },
+    { title: 'Open folder', icon: <FolderIcon />, accel: 'f', onClick: () => openFolder(projectId) },
+    { title: 'Open in terminal', icon: <TerminalIcon />, accel: 't', onClick: () => openTerminal(projectId) },
+  ];
 }
 
 // --- M3-style enter/move/exit animation for the request list -------------
@@ -1088,7 +1113,17 @@ export default function App({ projectId }: { projectId?: string }): React.ReactE
   // button starts watching them for resizes. `useState`'s setter is a stable
   // function, so React only calls it when the element itself changes.
   const [sideHead, setSideHead] = useState<HTMLDivElement | null>(null);
-  const [sideHeadTitle, setSideHeadTitle] = useState<HTMLSpanElement | null>(null);
+  const [sideHeadTitle, setSideHeadTitle] = useState<HTMLElement | null>(null);
+  // The sidebar title's dropdown (see headMenuItems): where its top-left corner
+  // goes, which is the title button's bottom-left corner, plus the project it
+  // was opened for so a project switch behind it doesn't leave it acting on the
+  // wrong one.
+  const [headMenu, setHeadMenu] = useState<{ projectId: string; x: number; y: number } | null>(null);
+  // Whether the dropdown was open when the title button's mousedown arrived.
+  // The menu closes itself on a mousedown anywhere outside it, so by the time
+  // the click lands it is already gone, and opening it again on that click
+  // would make a second click on the button a no-op instead of a close.
+  const headMenuWasOpen = useRef(false);
   // Per-project scroll offset of the request list, restored below whenever
   // the Requests tab (re)mounts it — the list fully unmounts while the
   // Codebase tab is active, and is shared across projects, so without this
@@ -1496,6 +1531,7 @@ export default function App({ projectId }: { projectId?: string }): React.ReactE
     [failure.report],
   );
   const closeProjectMenu = useCallback(() => setProjectMenu(null), []);
+  const closeHeadMenu = useCallback(() => setHeadMenu(null), []);
   const askRowConfirm = useCallback((kind: 'delete' | 'abandon', taskId: string) => {
     setRowConfirmError(null);
     setRowConfirm({ kind, taskId });
@@ -2105,19 +2141,38 @@ export default function App({ projectId }: { projectId?: string }): React.ReactE
           <>
             <aside className="sidebar" style={{ width: sidebarW, flexBasis: sidebarW }}>
               <div className="side-head" ref={setSideHead}>
-                <span className="side-head-title" ref={setSideHeadTitle}>
-                  <span className="brand">{selectedProject ? projects[selectedProject]?.name : 'Requests'}</span>
-                  {selectedProject && projects[selectedProject] && (
-                    <button
-                      className="side-head-gear"
-                      title="Project settings"
-                      aria-label="Project settings"
-                      onClick={() => setProjectSettingsFor(selectedProject)}
-                    >
-                      <GearIcon />
-                    </button>
-                  )}
-                </span>
+                {selectedProject && projects[selectedProject] ? (
+                  <button
+                    className={`side-head-title side-head-menu${headMenu ? ' open' : ''}`}
+                    ref={setSideHeadTitle}
+                    aria-haspopup="menu"
+                    aria-expanded={!!headMenu}
+                    onMouseDown={() => {
+                      headMenuWasOpen.current = !!headMenu;
+                    }}
+                    onClick={(e) => {
+                      if (headMenuWasOpen.current) {
+                        headMenuWasOpen.current = false;
+                        return;
+                      }
+                      // Pinned to the button's own bottom-left corner, so the
+                      // menu hangs directly under the name it acts on wherever
+                      // the sidebar's width has put that name.
+                      const r = e.currentTarget.getBoundingClientRect();
+                      setHeadMenu({ projectId: selectedProject, x: r.left, y: r.bottom });
+                    }}
+                  >
+                    <span className="brand">{projects[selectedProject].name}</span>
+                    <ChevronIcon className={`side-head-caret${headMenu ? ' open' : ''}`} />
+                  </button>
+                ) : (
+                  /* No project selected: the list is every project's requests,
+                     so the head names that instead and has nothing to drop
+                     down. */
+                  <span className="side-head-title" ref={setSideHeadTitle}>
+                    <span className="brand">{selectedProject ? projects[selectedProject]?.name : 'Requests'}</span>
+                  </span>
+                )}
                 <NewRequestButton
                   row={sideHead}
                   title={sideHeadTitle}
@@ -2318,6 +2373,16 @@ export default function App({ projectId }: { projectId?: string }): React.ReactE
           y={rowMenu.y}
           onClose={closeRowMenu}
           items={rowMenuItems(tasks[rowMenu.taskId], askRowConfirm, startRename, rowMenu.live)}
+        />
+      )}
+
+      {/* The sidebar title's dropdown — see headMenuItems above. */}
+      {headMenu && projects[headMenu.projectId] && (
+        <ContextMenu
+          x={headMenu.x}
+          y={headMenu.y}
+          onClose={closeHeadMenu}
+          items={headMenuItems(headMenu.projectId, openProjectFolder, openProjectTerminal, setProjectSettingsFor)}
         />
       )}
 
