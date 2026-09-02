@@ -34,13 +34,25 @@ cd /src/app
 # helper; --disable-gpu because Xvfb has no GPU. Same flags the repo's own
 # headless capture harness uses (app/scripts/lib/harness.sh).
 #
+# --disable-dev-shm-usage puts Chromium's shared memory under /tmp. The
+# orchestrator gives this container 1g of /dev/shm (live-revision.ts), which is
+# the general fix, and this flag is what covers the case that one cannot: the run
+# flags come from the human's installed Greenhouse, while this file comes from the
+# revision, so a revision opened from an app that predates that change still meets
+# the 64MB a container gets by default. The app window alone holds ~38MB of it,
+# and Chromium's font data service answers a failed allocation with a `CHECK`,
+# which ends the browser process and every window with it: opening Project
+# settings → Icon → Choose emoji took the whole app down with
+# `FATAL:components/services/font_data/font_data_service_impl.cc … No space left
+# on device (28)`.
+#
 # The two backgrounding flags belong to this desktop rather than to the app: with
 # a window manager on the display, Chromium tracks occlusion, and a window it
 # believes is covered (an editor over it, a panel menu) stops painting until the
 # next input. Over VNC that reads as a frozen UI, since the client only ever sees
 # painted frames. Keeping the renderer awake costs a little CPU and keeps the
 # picture honest.
-setsid node_modules/electron/dist/electron --no-sandbox --disable-gpu \
+setsid node_modules/electron/dist/electron --no-sandbox --disable-gpu --disable-dev-shm-usage \
   --disable-renderer-backgrounding --disable-backgrounding-occluded-windows . \
   >/tmp/greenhouse.log 2>&1 &
 

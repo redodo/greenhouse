@@ -405,11 +405,22 @@ export class LiveRevisionManager {
       await rm(container).catch(() => {});
       const { code, err, out } = await run([
         'run', '-d', '--name', container,
-        // §4.4: the one flag a Live Revision gets beyond the default. Its reach is
-        // the container's own mount namespace (it is what fuse-overlayfs needs),
-        // and it is what lets a project whose Live Revision runs containers of its
-        // own — Greenhouse's own does — work without asking for privilege.
+        // §4.4: the one privilege a Live Revision gets beyond the default. Its
+        // reach is the container's own mount namespace (it is what fuse-overlayfs
+        // needs), and it is what lets a project whose Live Revision runs
+        // containers of its own — Greenhouse's own does — work without asking for
+        // privilege.
         '--device', '/dev/fuse',
+        // The same 1g of /dev/shm an agent's container gets, for the same failure
+        // (see ensureContainer in orchestrator.ts): a container's default is 64MB,
+        // Chromium keeps its shared memory there, and its font data service
+        // answers a failed allocation with a `CHECK`, which ends the browser
+        // process and every window with it. So a revision serving a browser UI,
+        // this repo's own Electron app included, dies outright the moment
+        // something asks for one font too many, which is what the emoji picker in
+        // Project settings does. A tmpfs occupies what is written to it, so this
+        // costs nothing until it is used.
+        '--shm-size', '1g',
         // Any GPU the human passed through (Configuration → Agent settings),
         // which a Live Revision needs stated explicitly since it stays
         // unprivileged: `nvidia.com/gpu=all` or `/dev/dri`, the same devices the
