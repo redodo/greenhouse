@@ -6905,7 +6905,7 @@ section.convo-composer {
    button, so it's fixed, left/top-positioned and sized to its content. */
 .ctx-menu-pop {
   position: fixed;
-  z-index: 60; /* above the sticky review bar (30) and the split menus (40) */
+  z-index: 71; /* above the sticky review bar (30), the split menus (40), and hover tips (70) — an open menu should never sit under a tip left over from the row it was opened on */
   min-width: 160px;
   padding: 4px;
   background: var(--panel);
