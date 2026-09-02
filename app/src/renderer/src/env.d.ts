@@ -351,6 +351,7 @@ export type Project = {
   last_selected_pr: number | null; // last PR open in this project
   pr_list_scroll: number | null; // PR-list scrollTop, restored across restarts
   last_selected_page: string | null; // page this project's tab strip was last on (App.tsx PROJECT_PAGES key); null = never visited -> Requests
+  icon: string | null; // nav-rail icon (project-icon.tsx): an emoji glyph, or an attachment:// URL for a picked image; null = initials
   // The project's repo as a GitHub repo, parsed from `remote.origin.url`, or null
   // when it isn't on GitHub — computed per read rather than stored, and what
   // decides whether the GitHub PRs page exists at all.
@@ -877,6 +878,7 @@ declare global {
           memoriesEnabled?: boolean;
           requestQueryEnabled?: boolean;
           githubPrsEnabled?: boolean;
+          icon?: string | null; // an emoji glyph, an attachment:// URL, or null for the initials
         },
       ): Promise<Project>;
       listProjectPrs(projectId: string, opts?: { limit?: number; refresh?: boolean }): Promise<PrList>;

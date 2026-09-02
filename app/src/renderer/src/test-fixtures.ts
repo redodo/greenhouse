@@ -237,6 +237,7 @@ export function makeProject(overrides: Partial<Project> = {}): Project {
     last_selected_pr: null,
     pr_list_scroll: null,
     last_selected_page: null,
+    icon: null, // the disc of initials; pass an emoji or an attachment:// URL for the other two
     // On GitHub by default, so the GitHub PRs page is exercised by the fixture the
     // way a real project would have it; pass `github: null` for the other case.
     github: { host: 'github.com', owner: 'you', repo: 'greenhouse', slug: 'github.com/you/greenhouse' },

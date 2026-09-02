@@ -25,6 +25,7 @@ import { isTypingTarget } from './typing-target';
 import { overlayHoldsKeyboard } from './overlay-escape';
 import { useScrollFade, useScrollShadow } from './scroll-shadow';
 import { useProjectDrag } from './project-drag';
+import { ProjectGlyph, tintHue } from './project-icon';
 import { useHoverTip } from './hover-tip';
 import { playActionSound } from './sounds';
 import { applyNarrationSettings, narrate, narrationEnabled, type NarrationKind } from './narration';
@@ -154,15 +155,6 @@ function taskDomId(id: string): string {
   return `task:${id}`;
 }
 
-// Discord-style server-avatar initials: first letter of each of the first two
-// words, or the first two letters of a single-word name.
-function initials(name: string): string {
-  const words = name.trim().split(/\s+/).filter(Boolean);
-  if (!words.length) return '?';
-  if (words.length === 1) return words[0].slice(0, 2).toUpperCase();
-  return (words[0][0] + words[1][0]).toUpperCase();
-}
-
 // What a project's running-request badge reads. Capped so the badge stays a
 // badge: three glyphs is the most that fits inside a 44px rail item, and the
 // difference between 100 and 400 running requests isn't a difference anyone
@@ -171,24 +163,10 @@ function runningBadge(n: number): string {
   return n > 99 ? '99+' : String(n);
 }
 
-// The hue of a project's identity tint, from its name alone: djb2 over the
-// characters, then an avalanche mix so names that differ only in their tail
-// ('Payments API' / 'Payments Site') still land far apart on the wheel. Same
-// name, same hue, on every install, forever: the letter-avatar convention of
-// Slack, Teams and GitLab. Only the hue is computed here; styles.css's
-// .rail-avatar builds the colour from it and the theme's own --panel2, which
-// is what keeps the tint in step with every theme and mode.
-function tintHue(name: string): number {
-  let h = 5381;
-  for (let i = 0; i < name.length; i++) h = ((h << 5) + h + name.charCodeAt(i)) >>> 0;
-  h ^= h >>> 16;
-  h = Math.imul(h, 2246822507) >>> 0;
-  h = (h ^ (h >>> 13)) >>> 0;
-  return h % 360;
-}
-
-// One project in the nav rail: icon-only, a 30px disc of initials on the
-// project's tint (the compact icon strip: the name is deliberately not drawn,
+// One project in the nav rail: icon-only, a 30px disc on the project's tint
+// holding its icon, or its initials while it has none (project-icon.tsx's
+// ProjectGlyph, shared with the picker in Project settings)
+// (the compact icon strip: the name is deliberately not drawn,
 // so the strip holds half again as many projects per screen than the old
 // labelled layout did). That makes the hover tip the one place the rail
 // states the full name: instant, anchored on the disc like Add project's,
@@ -223,9 +201,9 @@ function RailProject({
     <button
       {...tip.triggerProps}
       data-flip-key={project.id}
-      // The accessible name: the button's only text is two initials, and the
-      // tests and capture scripts address a project by this rather than by a
-      // label that no longer exists.
+      // The accessible name: the button's only text is two initials (or an
+      // icon that is no text at all), and the tests and capture scripts address
+      // a project by this rather than by a label that no longer exists.
       aria-label={project.name}
       style={{ '--tint-hue': tintHue(project.name) } as React.CSSProperties}
       className={`rail-item project-item ${active ? 'active' : ''}${dragging ? ' dragging' : ''}${
@@ -249,7 +227,7 @@ function RailProject({
       }}
     >
       <span className={`rail-avatar ${running > 0 ? 'working' : ''}`} ref={tip.anchorRef}>
-        {initials(project.name)}
+        <ProjectGlyph name={project.name} icon={project.icon} />
       </span>
       {running > 1 && (
         <span className="rail-badge" title={`${running} requests running`}>

@@ -427,10 +427,15 @@ const ATTACHMENT_FIELDS: Partial<Record<SignalType, string>> = {
 // one request's own rows in it — what `reclaimAttachments` reads twice over:
 // once against the request being deleted, to learn which files it referenced,
 // and once against everything left, to find which of those nothing references
-// any more. Deleting a request is the only thing that reclaims from the store,
-// so a column missing here means a leaked file, and a column listed that holds
-// something else entirely just never matches the `attachment://` shape.
-const ATTACHMENT_REF_COLUMNS = [
+// any more. A column missing here means a leaked file, and a column listed that
+// holds something else entirely just never matches the `attachment://` shape.
+//
+// A `null` scope is a column no request owns — a project's icon, which the human
+// picks in Project settings. It has no place in "which files did *this request*
+// reference" (taskAttachmentNames skips it), and every place in "does anything
+// still name this file", which is what keeps a request's deletion from unlinking
+// the picture a project is currently wearing.
+const ATTACHMENT_REF_COLUMNS: [string, string, string | null][] = [
   ['task', 'request_text', 'id=?'],
   ['task', 'pending_payload', 'id=?'],
   ['message', 'body', 'task_id=?'],
@@ -440,6 +445,7 @@ const ATTACHMENT_REF_COLUMNS = [
   ['turn', 'prompt', 'task_id=?'],
   ['signal', 'payload', 'task_id=?'],
   ['task_suggestion', 'request_text', 'task_id=?'],
+  ['project', 'icon', null],
 ];
 
 // The tools that end a turn (mcp-contract.md §2), and which of them each kind
@@ -598,7 +604,29 @@ export type ProjectPatch = {
   memoriesEnabled?: boolean;
   requestQueryEnabled?: boolean;
   githubPrsEnabled?: boolean;
+  icon?: string | null;
 };
+
+// What a project's icon column may hold (app project-icon.tsx picks one of the
+// two): a stored picture, named by the `attachment://img/<uuid>.<ext>` URL
+// `save-attachment` answered with, or an emoji, stored as the glyph itself. An
+// emoji is a handful of code points once flags, skin tones and zero-width
+// joiners are counted, so the cap is generous while still keeping a whole
+// sentence out of a 30px disc; anything blank clears the icon back to the disc
+// of initials.
+const ICON_ATTACHMENT_RE = /^attachment:\/\/img\/[a-f0-9-]+\.[a-z0-9]+$/i;
+const ICON_MAX_LENGTH = 24;
+
+export function normalizeProjectIcon(icon: string | null | undefined): string | null {
+  const value = String(icon ?? '').trim();
+  if (!value) return null;
+  if (value.startsWith('attachment://')) {
+    if (!ICON_ATTACHMENT_RE.test(value)) throw new Error('not a stored image');
+    return value;
+  }
+  if (/\s/.test(value) || value.length > ICON_MAX_LENGTH) throw new Error('project icon must be one emoji');
+  return value;
+}
 
 // A review comment as the composer sends it. `line` and `file` fall away as the
 // anchor gets coarser: a whole file has no line, a whole commit has neither
@@ -1343,15 +1371,18 @@ export class Orchestrator extends EventEmitter {
     for (const pid of moved) this.emit('project:updated', this.getProject(pid));
   }
 
-  // Update a project's editable settings — its display name, the default
-  // extra context dirs new requests inherit (design/orchestrator.md §2a),
-  // whether Claude Code's persistent auto-memory is enabled for this project
-  // (design/configuration.md §5/§7 Phase 1), and whether its agents may look up
-  // its other requests (mcp-contract.md §4.7). Only the keys present in the
-  // patch are touched. The repository path is intentionally not editable:
+  // Update a project's editable settings — its display name, its nav-rail icon,
+  // the default extra context dirs new requests inherit (design/orchestrator.md
+  // §2a), whether Claude Code's persistent auto-memory is enabled for this
+  // project (design/configuration.md §5/§7 Phase 1), and whether its agents may
+  // look up its other requests (mcp-contract.md §4.7). Only the keys present in
+  // the patch are touched. The repository path is intentionally not editable:
   // moving a project's repo isn't supported yet. Emits project:updated so the
   // sidebar title and open settings refresh live.
-  updateProject(id: string, { name, contextDirs, memoriesEnabled, requestQueryEnabled, githubPrsEnabled }: ProjectPatch = {}) {
+  updateProject(
+    id: string,
+    { name, contextDirs, memoriesEnabled, requestQueryEnabled, githubPrsEnabled, icon }: ProjectPatch = {},
+  ) {
     const project = this.getProject(id);
     if (!project) throw new Error('no such project');
     const fields: any = {};
@@ -1376,6 +1407,9 @@ export class Orchestrator extends EventEmitter {
     if (githubPrsEnabled !== undefined) {
       fields.github_prs_enabled = githubPrsEnabled ? 1 : 0;
     }
+    if (icon !== undefined) {
+      fields.icon = normalizeProjectIcon(icon);
+    }
     if (Object.keys(fields).length) {
       const sets = Object.keys(fields).map((k) => `${k}=?`).join(', ');
       this.db
@@ -1383,6 +1417,12 @@ export class Orchestrator extends EventEmitter {
         .run(...(Object.values(fields) as any[]), now(), id);
     }
     const updated = this.getProject(id);
+    // After the write, like every other reclaim: the picture an icon used to be
+    // is now unreferenced, so the store gives it up unless something else names
+    // it (a human can put the same screenshot in a request and on a project).
+    if (icon !== undefined && project.icon && project.icon !== updated!.icon) {
+      this.reclaimAttachments(storedAttachmentNames(project.icon));
+    }
     this.emit('project:updated', updated);
     return updated;
   }
@@ -1413,6 +1453,7 @@ export class Orchestrator extends EventEmitter {
     // auto-memory store, projectMemoryDir) — Greenhouse's, not the host repo's.
     fs.rmSync(path.join(this.config.projectsDir, id), { recursive: true, force: true });
     this.db.prepare(`DELETE FROM project WHERE id=?`).run(id);
+    this.reclaimAttachments(storedAttachmentNames(project.icon)); // after the row is gone, so it no longer counts as a reference
     this.emit('project:deleted', { projectId: id });
     return true;
   }
@@ -6688,6 +6729,7 @@ export class Orchestrator extends EventEmitter {
   taskAttachmentNames(taskId: string) {
     const names = new Set<string>();
     for (const [table, column, scope] of ATTACHMENT_REF_COLUMNS) {
+      if (!scope) continue; // not a request's own column (see the table)
       const rows = this.db
         .prepare<{ text: string | null }>(
           `SELECT ${column} AS text FROM ${table} WHERE (${scope}) AND ${column} LIKE '%attachment://%'`,

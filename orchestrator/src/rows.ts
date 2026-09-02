@@ -54,6 +54,7 @@ export type ProjectRow = {
   last_selected_pr: number | null; // same per-project "return me where I was" state the request list keeps, for the PR list
   pr_list_scroll: number | null;
   last_selected_page: string | null; // which of the project's pages (app PROJECT_PAGES: requests/prs/codebase) is open
+  icon: string | null; // nav-rail icon: an emoji glyph, or an attachment:// URL for a picked image; null = initials
 };
 
 export type TaskRow = {

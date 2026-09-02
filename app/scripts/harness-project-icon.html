@@ -1,0 +1,29 @@
+<!doctype html>
+<!--
+  Harness for project icons (harness-project-icon.tsx): the REAL App, with the
+  nav rail's discs and the Icon field in Project settings, on the real production
+  stylesheet, so both can be captured without a project, a repo or an
+  orchestrator. ./harness-project-icon.bundle.js is built on the fly by
+  scripts/screenshot-project-icon.sh (esbuild, gitignored); not checked in.
+-->
+<html data-theme="charcoal" data-mode="dark">
+  <head>
+    <meta charset="utf-8" />
+    <link rel="stylesheet" href="../src/renderer/src/styles.css" />
+    <style>
+      html,
+      body {
+        margin: 0;
+        height: 100%;
+        background: var(--bg);
+        color: var(--text);
+        font-family:
+          'IBM Plex Sans', system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script src="./harness-project-icon.bundle.js"></script>
+  </body>
+</html>

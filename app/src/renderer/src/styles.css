@@ -1614,6 +1614,20 @@ html.project-dragging body {
   background: var(--accent);
   color: var(--bg);
 }
+/* The project's icon inside that disc (project-icon.tsx's ProjectGlyph). An
+   emoji sits on the identity tint the way the initials do, at a size that fills
+   the 30px disc without touching its edge; a picked picture covers the disc
+   instead, cropped to the circle, so it reads as the project's own artwork. */
+.project-glyph-emoji {
+  font-size: 17px;
+  line-height: 1;
+}
+.project-glyph-img {
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  object-fit: cover;
+}
 /* Active-work state: the avatar's disc becomes the selected loading indicator
    (see the .spinner block below) rendered behind the initials. The morph is
    up-scaled to the same 1.2 the .spinner uses (`scale` is purely visual, so the
@@ -7040,6 +7054,125 @@ section.convo-composer {
 }
 .ctx-add .path-field {
   flex: 1;
+}
+
+/* Project settings → Icon (project-icon.tsx): the project's own disc, at the
+   size the nav rail draws it, beside the three things that can be done to it.
+   The preview reuses .rail-avatar wholesale, so what the picker shows is the
+   rail's own rendering rather than a lookalike of it. */
+.icon-field {
+  margin-bottom: 10px;
+}
+.icon-field-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.icon-field-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+/* The emoji dropdown, opened by the field's "Choose emoji" button and closed by
+   picking one or pressing anywhere else (project-icon.tsx). The scrim itself
+   paints nothing: this is a select's menu, not an overlay over the window, and
+   the settings modal behind it stays legible. */
+.emoji-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 70; /* above the settings modal (60) it opens from */
+}
+.emoji-dropdown {
+  position: fixed;
+  width: 340px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
+  overflow: hidden; /* the picker's own corners are square, so the panel clips them */
+  animation: popover-in 120ms var(--m3-emphasized-decelerate);
+}
+.emoji-trigger-caret {
+  margin-left: 6px;
+  font-size: 10px;
+  color: var(--muted);
+}
+
+/* The picker inside it is emoji-picker-react (emoji-picker.tsx), which paints
+   from its own `--epr-*` variables. Pointing those at the app's tokens is what
+   makes it part of this window rather than a widget dropped into it, and the
+   sizes below bring its default proportions (built for a chat composer's
+   full-width popover) down to the density of a settings field: a 40px emoji
+   cell, a 40px search box and a 16px bold category heading all shrink. */
+.emoji-dropdown .EmojiPickerReact {
+  --epr-emoji-size: 20px;
+  --epr-emoji-padding: 4px;
+  --epr-header-padding: 8px 10px;
+  --epr-horizontal-padding: 8px;
+  /* The two paddings that put a heading, the glyph column under it and the
+     search box above them all on the same left edge: a cell inks its glyph 4px
+     inside itself, so its box starts 4px earlier than the text does. */
+  --epr-category-padding: 0 7px;
+  --epr-category-label-height: 26px;
+  --epr-category-label-padding: 0 11px;
+  --epr-category-navigation-button-size: 22px;
+  --epr-search-input-height: 32px;
+  --epr-search-input-padding: 0 30px;
+  --epr-search-input-border-radius: 8px;
+  --epr-bg-color: var(--panel);
+  --epr-picker-border-color: transparent;
+  --epr-picker-border-radius: 0;
+  --epr-text-color: var(--text);
+  --epr-category-label-bg-color: var(--panel);
+  --epr-category-label-text-color: var(--muted);
+  --epr-search-input-bg-color: var(--panel2);
+  --epr-search-input-bg-color-active: var(--panel2);
+  --epr-search-input-text-color: var(--text);
+  --epr-search-input-placeholder-color: var(--muted);
+  --epr-search-border-color: var(--accent);
+  --epr-hover-bg-color: var(--surface-hover);
+  --epr-focus-bg-color: var(--surface-hover);
+  --epr-highlight-color: var(--accent);
+  --epr-category-icon-active-color: var(--accent);
+  border: 0;
+}
+/* The app dresses every `button` and every `input` (panel fill, border, padding,
+   and a 10px bottom margin on inputs), and those rules reach into the picker's
+   markup, where a category tab, a skin-tone swatch and every emoji cell are
+   buttons it sizes from its own variables: undone, a 15px round swatch comes out
+   a 30x18 rounded rectangle and the search box grows a stray margin that pushes
+   the whole header down. Hand those elements back to the package: padding,
+   border and fill only, since it sets a radius on each kind itself (6px on a
+   swatch, 8px on a cell) and a class beats the app's bare `button` selector.
+   `background-color` rather than `background`, since the category tabs draw
+   their icon as a background image, and the package's own `:hover` rules stay in
+   charge of the fill. */
+.emoji-dropdown .epr-btn,
+.emoji-dropdown .epr-emoji {
+  padding: 0;
+  border: 0;
+  background-color: transparent;
+}
+.emoji-dropdown .epr-search-container input {
+  margin: 0;
+  font-size: 13px;
+}
+/* A category heading reads as one of this window's own labels (.field-label)
+   rather than as a page heading inside a 340px panel. */
+.emoji-dropdown .epr-emoji-category-label {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+/* While the picker's chunk is being read off disk: one line at the height it
+   becomes, so the dropdown keeps its size instead of resizing when it lands. */
+.emoji-picker-loading {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 392px;
+  color: var(--muted);
 }
 
 /* path/branch autocomplete (new-request form) */

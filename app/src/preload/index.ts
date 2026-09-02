@@ -281,6 +281,9 @@ const api = {
       memoriesEnabled?: boolean;
       requestQueryEnabled?: boolean;
       githubPrsEnabled?: boolean;
+      // The nav-rail icon: an emoji glyph, an `attachment://img/…` URL for a
+      // picked image, or null for the disc of initials (project-icon.tsx).
+      icon?: string | null;
     },
   ) => ipcRenderer.invoke('orchestrator:cmd', 'updateProject', { id, ...patch }),
   moveProject: (id: string, direction: number) =>

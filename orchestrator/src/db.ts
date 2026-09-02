@@ -432,6 +432,13 @@ const MIGRATIONS = [
   // renderer reads as Requests. Stored opaquely: a key we no longer know falls
   // back there too.
   ['project', 'last_selected_page', 'TEXT'],
+  // The project's icon in the nav rail, replacing the disc of initials the rail
+  // draws for a project that has none (app project-icon.tsx). One of two things:
+  // an emoji the human picked, stored as the glyph itself, or an
+  // `attachment://img/<uuid>.<ext>` URL into the attachments store for a picture
+  // they chose off their computer. Null means the initials, which is what every
+  // project starts as.
+  ['project', 'icon', 'TEXT'],
 ];
 
 function migrate(db: Db) {

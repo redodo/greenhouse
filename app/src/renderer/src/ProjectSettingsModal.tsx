@@ -7,12 +7,19 @@ import { exitDelay, useClosing } from './exit-anim';
 import { parseContextDirs } from './drafts';
 import Backdrop from './backdrop';
 import ProjectDeleteConfirm from './project-delete';
+import { isImageIcon, ProjectIconField } from './project-icon';
 
 // Per-project settings (opened from the gear next to the project title). Lets
 // the project be renamed and manages the extra context dirs new requests
 // inherit by default — each request can still drop them per-request (see
 // createDraft/DraftDetail). The repository path is shown but not editable:
 // moving a project's repo isn't supported yet.
+//
+// The icon field is the one control here that writes something before Save is
+// pressed: a picked picture has to be in the attachments store to be a URL at
+// all (project-icon.tsx). So a picture this modal saved and then didn't keep is
+// handed back for reclaiming, on Cancel and on a second pick alike, which is
+// what stops browsing for an icon from leaving a trail of unused files.
 export default function ProjectSettingsModal({
   project,
   requestCount,
@@ -23,6 +30,7 @@ export default function ProjectSettingsModal({
   onClose: () => void;
 }): React.ReactElement {
   const [name, setName] = useState(project.name);
+  const [icon, setIcon] = useState<string | null>(project.icon);
   const [contextDirs, setContextDirs] = useState<string[]>(() =>
     parseContextDirs(project.context_dirs),
   );
@@ -54,6 +62,22 @@ export default function ProjectSettingsModal({
     }, exitDelay());
   };
 
+  // Pick an icon, and give back the picture the previous pick stored if this
+  // modal is the only thing that ever named it. Reclaiming is refused for a file
+  // something still references (Orchestrator#reclaimAttachments), so the
+  // project's own saved icon survives this even when it is what `icon` held.
+  const pickIcon = (next: string | null) => {
+    if (isImageIcon(icon) && icon !== project.icon && icon !== next) {
+      void window.api.deleteAttachment(icon as string);
+    }
+    setIcon(next);
+  };
+
+  const closeWithoutSaving = () => {
+    pickIcon(project.icon);
+    requestClose();
+  };
+
   const addCtxPath = (path: string) => {
     const d = path.trim();
     if (d && !contextDirs.includes(d)) setContextDirs((c) => [...c, d]);
@@ -73,6 +97,7 @@ export default function ProjectSettingsModal({
     try {
       await window.api.updateProject(project.id, {
         name: name.trim(),
+        icon,
         contextDirs,
         memoriesEnabled,
         requestQueryEnabled,
@@ -103,17 +128,24 @@ export default function ProjectSettingsModal({
     <Backdrop
       className="modal-backdrop"
       closing={closing}
-      onEscape={requestClose}
-      onDismiss={requestClose}
+      onEscape={closeWithoutSaving}
+      onDismiss={closeWithoutSaving}
     >
       <div className={`modal${closing ? ' closing' : ''}`} onClick={(e) => e.stopPropagation()}>
         <div className="modal-head">
           <h2>Project settings</h2>
-          <button onClick={requestClose}>✕</button>
+          <button onClick={closeWithoutSaving}>✕</button>
         </div>
 
         <label className="field-label">Name</label>
         <input autoFocus value={name} onChange={(e) => setName(e.target.value)} />
+
+        <label className="field-label">Icon</label>
+        <p className="hint">
+          What this project looks like in the nav rail. Without one it wears the first letters of
+          its name on a colour of its own.
+        </p>
+        <ProjectIconField name={name} icon={icon} onChange={pickIcon} />
 
         <label className="field-label">Repository</label>
         <div className="repo-check">
@@ -227,7 +259,7 @@ export default function ProjectSettingsModal({
 
         {error && <div className="repo-check bad">✕ {error}</div>}
         <div className="compose-actions">
-          <button onClick={requestClose}>Cancel</button>
+          <button onClick={closeWithoutSaving}>Cancel</button>
           <button className="primary" onClick={save} disabled={saving || !canSave}>
             {saving ? 'Saving…' : 'Save'}
           </button>
