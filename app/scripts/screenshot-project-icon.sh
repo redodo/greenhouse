@@ -63,6 +63,19 @@ await run(async (page) => {
     );
   };
 
+  // Project settings, opened the way the human does: the sidebar's project
+  // title is a dropdown (App.tsx's .side-head-menu), and Configure… in it opens
+  // the modal — two clicks, not the one the gear used to take.
+  const openProjectSettings = async (what) => {
+    await page.clickSel('.side-head-menu');
+    await page.waitFor(`!!document.querySelector('.ctx-menu-pop')`, {
+      what: "the project title's dropdown",
+    });
+    await page.wait(400);
+    await page.clickSel('.ctx-menu-pop .mm-item[aria-label^="Configure"]');
+    await page.waitFor(`!!document.querySelector('.icon-field')`, { what });
+  };
+
   // What each rail item wears: an emoji, a picture, or the initials it has worn
   // since the rail became an icon strip.
   const railGlyphs = () =>
@@ -80,10 +93,7 @@ await run(async (page) => {
   await say('A project’s icon is set in its settings');
   await page.wait(700);
 
-  // Project settings, opened the way the human does: the gear beside the
-  // project title (App.tsx's .side-head-gear), on the selected project.
-  await page.clickSel('.side-head-gear');
-  await page.waitFor(`!!document.querySelector('.icon-field')`, { what: 'the Icon field' });
+  await openProjectSettings('the Icon field');
   await page.wait(500);
 
   await say('Choose emoji: a dropdown, as a select');
@@ -173,8 +183,7 @@ await run(async (page) => {
   // production code: the canvas downscale in attachments.tsx, the store round
   // trip, the <img> in the disc.
   await say('Choose image… (a picture off your computer)');
-  await page.clickSel('.side-head-gear');
-  await page.waitFor(`!!document.querySelector('.icon-field')`, { what: 'the Icon field again' });
+  await openProjectSettings('the Icon field again');
   await page.wait(700);
   await page.clickSel('.icon-field .image-trigger');
   await page.waitFor(`!!document.querySelector('.modal .project-glyph-img')`, {
