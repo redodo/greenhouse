@@ -13,7 +13,7 @@
 // stderr is free-form logging.
 import readline from 'node:readline';
 import { Orchestrator, config } from '../src/index.ts';
-import type { CodeSource, DraftPatch, ReviewSource } from '../src/orchestrator.ts';
+import type { CodeSource, DraftPatch, ProjectPatch, ReviewSource } from '../src/orchestrator.ts';
 import type { LspQueryParams } from '../src/lsp.ts';
 import { createEventWriter } from '../src/event-stream.ts';
 import { serveApiWhileEnabled } from '../src/api-server.ts';
@@ -117,8 +117,12 @@ const handlers = {
   listProjects: () => orch.listProjects(),
   getProject: ({ id }: { id: string }) => orch.getProject(id),
   createProject: (args: Parameters<Orchestrator['createProject']>[0]) => orch.createProject(args),
-  updateProject: ({ id, name, contextDirs, memoriesEnabled, requestQueryEnabled, githubPrsEnabled }: { id: string; name: string; contextDirs: string[]; memoriesEnabled: boolean; requestQueryEnabled: boolean; githubPrsEnabled: boolean }) =>
-    orch.updateProject(id, { name, contextDirs, memoriesEnabled, requestQueryEnabled, githubPrsEnabled }),
+  // The patch travels whole (`...patch`), rather than as the keys it held on the
+  // day this line was written rebuilt into a fresh object. Restating them is how
+  // the nav-rail icon reached this table and went no further: the app sent
+  // `icon`, this handler dropped it, and Save wrote every other field. A key
+  // added to ProjectPatch now arrives on its own.
+  updateProject: ({ id, ...patch }: { id: string } & ProjectPatch) => orch.updateProject(id, patch),
   moveProject: ({ id, direction }: { id: string; direction: number }) => orch.moveProject(id, direction),
   reorderProject: ({ id, index }: { id: string; index: number }) => orch.reorderProject(id, index),
   deleteProject: ({ id }: { id: string }) => orch.deleteProject(id),
