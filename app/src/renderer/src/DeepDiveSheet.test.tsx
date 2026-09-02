@@ -313,6 +313,24 @@ describe('deep-dive chat', () => {
     expect(api.askSideQuestion).toHaveBeenCalledWith(expect.objectContaining({ questionId: 'q1' }));
   });
 
+  // The composer takes the first Escape for itself (richtext.tsx), so the
+  // keystroke that steps out of a half-written question leaves the question
+  // where it is; the sheet behind it answers the press after that.
+  it('leaves the composer on the first Escape and the sheet on the second', async () => {
+    const api = installApi();
+    await openChat(api);
+
+    await userEvent.click(screen.getByRole('textbox', { name: 'Ask the agent about this…' }));
+    await userEvent.keyboard('half a question');
+    await userEvent.keyboard('{Escape}');
+
+    expect(screen.getByText('Agent deep dive'), 'the chat is still up').toBeTruthy();
+    expect(document.querySelector('.rich-input')?.textContent).toBe('half a question');
+
+    await userEvent.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByText('Agent deep dive')).toBeNull());
+  });
+
   it('surfaces a refusal from the orchestrator instead of silently doing nothing', async () => {
     const api = installApi({
       askSideQuestion: vi

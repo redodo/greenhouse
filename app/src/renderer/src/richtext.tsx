@@ -371,7 +371,20 @@ const RichTextArea = forwardRef<
 
   // The chords the toolbar buttons double — and the two Chromium would otherwise
   // answer itself with real <b>/<i> tags, which is why they're intercepted at all.
+  // Escape is the one unmodified key the field claims: it steps out of the box.
+  // That hands the page back its bare-letter shortcuts (j/k, \, h/l, the
+  // review's f/d), which stand down for as long as a text field has the focus,
+  // and it leaves the surface behind the box to answer the *next* press. The
+  // press stops here rather than bubbling on, so one Escape does one thing: a
+  // box inside a sheet, a modal or the new-request window is left first, and
+  // that layer closes on the press after it.
   const onKeyDown = (e: React.KeyboardEvent) => {
+    if (e.key === 'Escape' && !(e.ctrlKey || e.metaKey || e.altKey || e.shiftKey)) {
+      e.preventDefault();
+      e.stopPropagation();
+      ref.current?.blur();
+      return;
+    }
     if (!(e.ctrlKey || e.metaKey)) return;
     const k = e.key.toLowerCase();
     if (!e.shiftKey && k === 'enter') {

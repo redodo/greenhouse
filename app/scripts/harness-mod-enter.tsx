@@ -1,7 +1,9 @@
-// React entry for the Mod+Enter capture (harness-mod-enter.html /
-// screenshot-mod-enter.sh). Mounts the REAL RequestDetail from
+// React entry for the two keyboard captures that happen in the conversation
+// composer (harness-mod-enter.html): sending with Mod+Enter
+// (screenshot-mod-enter.sh) and stepping out of the box with Escape
+// (screenshot-escape-blur.sh). Mounts the REAL RequestDetail from
 // src/renderer/src/RequestDetail.tsx on a stubbed IPC layer, so the box the
-// chord is pressed in is the app's own conversation composer.
+// keys are pressed in is the app's own conversation composer.
 //
 // Why a capture at all when ComposeSubmit.test.tsx already pins the wiring:
 // jsdom has no editing host, and leaves `isContentEditable` false on a
@@ -66,18 +68,30 @@ installStubApi({
 });
 
 // Harness chrome, not app UI: a key-cap pill that lights up from a real
-// `keydown` on the window, so the frame where the reply posts also shows the
-// chord that posted it. It reports what the browser actually delivered, so it
-// cannot show a press the editor never got.
+// `keydown`, so the frame where the reply posts (or where the box lets the
+// focus go) also shows the key that did it. It reports what the browser
+// actually delivered, so it cannot show a press the editor never got.
+//
+// On `document` in the capture phase, which is the only place that holds for
+// all three keys: Escape stops inside the editor (richtext.tsx) and never
+// reaches a window listener, by design.
+const KEYCAPS = (e: KeyboardEvent): string[] | null => {
+  if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) return [e.ctrlKey ? 'Ctrl' : '⌘', 'Enter'];
+  if (e.ctrlKey || e.metaKey || e.altKey) return null;
+  if (e.key === 'Escape') return ['Esc'];
+  if (e.key === '\\') return ['\\'];
+  return null;
+};
+
 function PressedKeys(): React.ReactElement | null {
   const [chord, setChord] = React.useState<string[] | null>(null);
   React.useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
-      if (e.key !== 'Enter' || !(e.ctrlKey || e.metaKey)) return;
-      setChord([e.ctrlKey ? 'Ctrl' : '⌘', 'Enter']);
+      const caps = KEYCAPS(e);
+      if (caps) setChord(caps);
     };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+    document.addEventListener('keydown', onKey, true);
+    return () => document.removeEventListener('keydown', onKey, true);
   }, []);
   if (!chord) return null;
   return (

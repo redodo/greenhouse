@@ -49,3 +49,26 @@ describe('the selection stop ahead of the editor', () => {
     );
   });
 });
+
+// Escape steps out of the field: the shortcuts the page listens for as bare
+// letters stand down for as long as a text field has the focus, and this is the
+// way back out of the box without a mouse. The press stays in the editor, so
+// the layer around the box (a sheet, a modal, the new-request window) is not
+// also dismissed by the keystroke that left the field.
+describe('Escape in the editor', () => {
+  it('blurs the field and keeps the press off the surface behind it', async () => {
+    const behind = vi.fn();
+    window.addEventListener('keydown', behind);
+    const { container } = render(<Box />);
+    const field = container.querySelector<HTMLElement>('.rich-input')!;
+
+    field.focus();
+    expect(document.activeElement).toBe(field);
+
+    await userEvent.keyboard('{Escape}');
+
+    expect(document.activeElement).not.toBe(field);
+    expect(behind).not.toHaveBeenCalled();
+    window.removeEventListener('keydown', behind);
+  });
+});

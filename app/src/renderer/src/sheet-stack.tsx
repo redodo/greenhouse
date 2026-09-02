@@ -87,17 +87,6 @@ export function SheetStack({
     ask: askable ? (target, source) => push({ kind: 'ask', target, source }) : null,
   };
 
-  // Escape steps back one sheet (closing the stack from the root) — except
-  // while typing in a deep dive's composer, where the first Escape just leaves
-  // the box, so a half-written question isn't thrown away by the keystroke
-  // that was meant to dismiss the editor.
-  // The scrim holds the focus while the stack is up, so the press arrives here
-  // (and nowhere else) with whatever inside the stack had focus as its target.
-  const onEscape = (el: HTMLElement | null): void => {
-    if (el?.isContentEditable) return el.blur();
-    back();
-  };
-
   const top = collapseTo != null ? collapseTo : stack.length - 1;
 
   // One sheet's body, by kind. Kept apart from the stack bookkeeping below so the
@@ -143,8 +132,14 @@ export function SheetStack({
     );
   };
 
+  // Escape steps back one sheet, closing the stack from the root. The scrim
+  // holds the focus while the stack is up, so the press arrives here and
+  // nowhere else. A compose box with the focus is the exception: it takes the
+  // first press to leave the field (richtext.tsx), and the scrim sees the one
+  // after it. That is what keeps a half-written deep-dive question safe from
+  // the keystroke meant to dismiss the editor.
   return (
-    <SheetScrim closing={closing} onDismiss={closeAll} onEscape={onEscape}>
+    <SheetScrim closing={closing} onDismiss={closeAll} onEscape={back}>
       <SheetProvider value={api}>
         {stack.map((entry, i) => {
           const frame: SheetFrameProps = {

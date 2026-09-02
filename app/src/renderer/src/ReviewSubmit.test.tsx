@@ -122,7 +122,10 @@ describe('finishing a review', () => {
     expect(pop.querySelector('.cb-tool[data-tool="drawing"]'), 'with its drawing button').not.toBeNull();
     expect(pop.textContent).toContain('1 pending comment');
 
-    // Escape closes it again without submitting.
+    // The note box is autofocused, so the first Escape leaves the field
+    // (richtext.tsx) and the second closes the form, without submitting.
+    await user.keyboard('{Escape}');
+    expect(document.querySelector('.review-submit-pop'), 'still open').not.toBeNull();
     await user.keyboard('{Escape}');
     expect(document.querySelector('.review-submit-pop')).toBeNull();
   });

@@ -467,6 +467,7 @@ bash scripts/screenshot-usage-hold.sh out.png                        # hold `u` 
 bash scripts/screenshot-terminal.sh out.gif                          # the header's Terminal action, the emulator setting, and an integrated request without it
 bash scripts/screenshot-composer-draft.sh out.gif                    # type a reply → switch requests → switch back, the unsent reply still there
 bash scripts/screenshot-mod-enter.sh out.gif                         # type a reply → Ctrl-Enter → it posts and the box empties, with nothing clicking Send
+bash scripts/screenshot-escape-blur.sh out.gif                       # type a reply → Escape steps out of the box, text and all → `\` back into it
 bash scripts/screenshot-line-markers.sh out.gif                      # drag-select a passage in the compose box → Quote → Preview → Quote again → Numbered list
 bash scripts/screenshot-context-dir.sh out.gif                       # a new request's folder button: what it chose is a context directory on the spot, no Add
 bash scripts/screenshot-task-suggestion.sh out.gif                   # a suggested follow-up's Markdown body: one line → View more → View less

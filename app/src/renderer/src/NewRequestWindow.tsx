@@ -100,7 +100,9 @@ export default function NewRequestWindow({
         return;
       }
       // The discard prompt, when it's up, answers Escape itself (it holds the
-      // focus — backdrop.tsx), so a press only reaches here for the form.
+      // focus — backdrop.tsx), so a press only reaches here for the form. So
+      // does the description box while it has the focus, where the first press
+      // steps out of the field (richtext.tsx) and this closes on the next one.
       if (e.key === 'Escape') requestClose();
     };
     window.addEventListener('keydown', onKey);

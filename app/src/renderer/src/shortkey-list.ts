@@ -155,13 +155,13 @@ export const SHORTKEY_SECTIONS: ShortkeySection[] = [
       { chords: ['Mod+I'], what: 'Italic' },
       { chords: ['Mod+Shift+X'], what: 'Strikethrough' },
       { chords: ['Mod+Shift+C'], what: 'Inline code' },
+      { chords: ['Escape'], what: 'Leave the box' },
     ],
   },
   {
     title: 'Sheets & overlays',
     keys: [
       { chords: ['Escape'], what: 'Step back one sheet or overlay' },
-      { chords: ['Escape'], what: 'Leave a deep dive’s composer', note: 'again to close' },
       { chords: ['Escape'], what: 'Close a drawing', note: 'its editor takes every other chord' },
       { chords: ['←', '→'], what: 'Previous / next image', note: 'viewer' },
     ],
