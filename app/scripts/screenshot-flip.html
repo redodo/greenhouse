@@ -154,8 +154,10 @@
       let h0 = 0, headH0 = 0, headH1 = 0;
       let sL0 = 0, sT0 = 0;
       let sL1 = 0, sT1 = 0;
+      let measuredW = 0;
 
       const measure = () => {
+        const st = scroller.scrollTop;
         sticky.classList.remove('flip', 'past-half');
         sticky.style.setProperty('--shrink', '0');
         head.style.height = '';
@@ -163,8 +165,9 @@
         headH0 = head.offsetHeight;
         sL0 = subhead.offsetLeft;
         sT0 = subhead.offsetTop;
-        h0 = sticky.getBoundingClientRect().height;
-        const st = scroller.scrollTop;
+        const expanded = sticky.getBoundingClientRect();
+        h0 = expanded.height;
+        measuredW = expanded.width;
         sticky.classList.add('flip-measuring');
         sticky.style.setProperty('--shrink', '1');
         headH1 = head.offsetHeight;
@@ -197,7 +200,10 @@
       measure();
       apply();
       new ResizeObserver(() => {
-        if (scroller.scrollTop <= 0) { measure(); apply(); }
+        if (sticky.getBoundingClientRect().width !== measuredW || scroller.scrollTop <= 0) {
+          measure();
+          apply();
+        }
       }).observe(sticky);
       let raf = 0;
       scroller.addEventListener('scroll', () => {

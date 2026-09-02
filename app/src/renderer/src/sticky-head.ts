@@ -75,10 +75,16 @@ export function useStickyHead(
     // fading. We measure both layouts and interpolate its top-left each frame;
     // its right edge is CSS-pinned (whatever sits at the end of the subhead —
     // the request's Abandon/Delete split button, the PR's Live Revision button —
-    // stays far-right in both), so only
-    // left/top move — and `left` is title-width- (not container-width-) derived,
-    // so nothing goes stale on resize. The title just shrinks its font-size via
-    // CSS. (offsetHeight is border-box — matching what we assign to style.height.)
+    // stays far-right in both), so only left/top move. The title just shrinks
+    // its font-size via CSS. (offsetHeight is border-box — matching what we
+    // assign to style.height.)
+    //
+    // Every one of these endpoints is a function of the pane's width: the
+    // compact `left` is the head's width minus the compact row's own width, and
+    // the expanded `top` and the expanded height depend on how many lines the
+    // title and the badge row wrap onto. A resize invalidates all of them, so
+    // the ResizeObserver below re-measures on any width change rather than only
+    // at the top of the scroller.
     const head = sticky.querySelector('.detail-head') as HTMLElement | null;
     const subhead = sticky.querySelector('.detail-subhead') as HTMLElement | null;
     if (!head || !subhead) return;
@@ -88,14 +94,15 @@ export function useStickyHead(
     let headH1 = 0;
     let sL0 = 0, sT0 = 0; // subhead left/top, expanded (in flow)
     let sL1 = 0, sT1 = 0; // subhead left/top, compact (beside title)
+    let measuredW = 0; // the sticky's width the endpoints above were read at
 
     // Measure both FLIP endpoints. First reads the natural expanded flow, then
     // briefly toggles `.flip-measuring` to lay out the real compact row and read
-    // the subhead's exact box there. The toggle is synchronous — no paint
-    // happens between add/remove, so there's never a flash — but reading
-    // offsetHeight in the (shorter) compact layout can clamp the scroller's
-    // scrollTop if we're already scrolled, so snapshot and restore it around
-    // the toggle.
+    // the subhead's exact box there. Both layouts are synchronous (no paint
+    // happens while either is in place, so there's never a flash), but laying
+    // out a header of a different height than the one the head-spacer is
+    // currently sized against can clamp the scroller's scrollTop if we're
+    // already scrolled, so the whole function snapshots and restores it.
     //
     // --shrink goes to 1 for the length of that toggle as well, which is what
     // makes the sticky box read there the compact height apply() will really
@@ -108,6 +115,7 @@ export function useStickyHead(
     // margins and the subhead's offsets are taken from .detail-head itself,
     // which is their offset parent.
     const measure = () => {
+      const st = scroller.scrollTop;
       sticky.classList.remove('flip', 'past-half');
       sticky.style.setProperty('--shrink', '0');
       head.style.height = '';
@@ -115,8 +123,9 @@ export function useStickyHead(
       headH0 = head.offsetHeight;
       sL0 = subhead.offsetLeft;
       sT0 = subhead.offsetTop;
-      h0 = sticky.getBoundingClientRect().height;
-      const st = scroller.scrollTop;
+      const expanded = sticky.getBoundingClientRect();
+      h0 = expanded.height;
+      measuredW = expanded.width;
       sticky.classList.add('flip-measuring');
       sticky.style.setProperty('--shrink', '1');
       headH1 = head.offsetHeight;
@@ -178,11 +187,33 @@ export function useStickyHead(
     before.current?.(scroller);
     measure();
     apply();
-    // re-measure both endpoints when header content changes (e.g. the title
-    // wraps after a rename) — only trustworthy while fully expanded, and at p=0
-    // the header is back in natural flow so `sticky`'s own size tracks it.
+    // Re-measure both endpoints when the header's own box changes. Two
+    // different changes arrive here, and they are gated differently.
+    //
+    // A change of *width* means the window (or whatever else shares the pane's
+    // row) was resized, and it invalidates the endpoints at every scroll
+    // position, so that arm re-measures wherever the scroller is. Re-measuring
+    // only at the top left a header that was already compact when the window
+    // narrowed still using the `left` it was given while the pane was wide;
+    // since its right edge is CSS-pinned, its width then dropped by however
+    // much the pane had lost, which ellipsized the chip and pushed the actions
+    // out of the pane, and the scroller grew a horizontal scrollbar. Widening
+    // did the reverse: the row began that much further left of the title than
+    // it should. Either state lasted until the reader scrolled back to the top.
+    // measure() returns the header to its expanded layout and apply() pins it
+    // again in the same ResizeObserver callback, before that frame is painted,
+    // so none of the intermediate layout is rendered.
+    //
+    // A change of *height* at the same width means the header's content
+    // changed (the title wrapped after a rename, a badge appeared). Those
+    // endpoints can only be read while the header is fully expanded, and
+    // mid-collapse its height changes every frame because apply() writes it, so
+    // that arm stays gated on being at the top, where the header is back in
+    // natural flow and `sticky`'s own size tracks it.
     const ro = new ResizeObserver(() => {
-      if (scroller.scrollTop <= 0) {
+      // A ResizeObserver callback runs after layout, so this reads a clean
+      // layout rather than forcing one.
+      if (sticky.getBoundingClientRect().width !== measuredW || scroller.scrollTop <= 0) {
         measure();
         apply();
       }
