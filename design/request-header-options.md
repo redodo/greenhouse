@@ -183,3 +183,14 @@ Whichever is chosen, two things come with it: the at-rest row wraps whole
 badges instead of breaking each badge in two, and the pull-request page's
 header (`PrDetail.tsx`) inherits the same compact form through
 `useStickyHead`.
+
+## 6. Outcome
+
+D was chosen and is built on the branch this note was written on. Two
+details differ from the widget's drawing of it. The lifecycle badge stays in
+the row that flies, between Pause and the chip, instead of moving to the
+title's left, so the header keeps one moving block and `sticky-head.ts` one
+pair of endpoints. And the actions do not fold into a ⋯ menu: the compact row
+fits any pane wider than about 470px, which is narrower than the tab strip
+under it. The at-rest row now wraps whole badges, and the pull-request page's
+header has the same chip, naming its base and head.

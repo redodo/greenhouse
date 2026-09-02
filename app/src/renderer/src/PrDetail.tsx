@@ -5,6 +5,7 @@ import ErrorBoundary from './ErrorBoundary';
 import { LiveRevisionButton } from './LiveRevision';
 import { PR_STATE_COLORS } from './lifecycle';
 import { useStickyHead } from './sticky-head';
+import { HeaderChip } from './HeaderChip';
 
 // The PR view: a cut-down request view for
 // somebody else's pull request. **Commits and Files changed only** — no
@@ -85,33 +86,51 @@ export default function PrDetail({
         <div className="detail-head">
           <div className="title-with-badge">
             {standalone && <span className="project-badge">{project.name}</span>}
-            <h2 className="detail-title">{pr?.title ?? `Pull request #${number}`}</h2>
+            {/* The tooltip names the whole title: the compact header cuts it to one line. */}
+            <h2 className="detail-title" title={pr?.title}>
+              {pr?.title ?? `Pull request #${number}`}
+            </h2>
           </div>
 
           {/* Inside .detail-head, like the request view's: that's the box the
               header's scroll-driven FLIP measures against and positions this row
               in as it rides up beside the shrinking title (sticky-head.ts). */}
           <div className="detail-subhead">
-            <span className="pr-number">#{number}</span>
-            {pr && (
-              <span className="pr-state" style={{ borderColor: PR_STATE_COLORS[pr.state] }}>
-                <span className="dot" style={{ background: PR_STATE_COLORS[pr.state] }} />
-                {pr.state.toLowerCase()}
-              </span>
-            )}
-            {pr?.author && <span className="base">by {pr.author}</span>}
-            {pr?.baseRefName && pr?.headRefName && (
-              <span className="base" title="base ← head">
-                {pr.baseRefName} ← {pr.headRefName}
-                {pr.isCrossRepository ? ' (fork)' : ''}
-              </span>
-            )}
-            <span className="base">read-only</span>
-            {pr?.url && (
-              <button className="pr-open-github" onClick={() => window.api.openExternal(pr.url!)}>
-                Open on GitHub ↗
-              </button>
-            )}
+            {/* The same two halves as the request header's row: the state and
+                the properties, which the compact header replaces with a chip,
+                then the actions, which never wrap (styles.css .subhead-props). */}
+            <div className="subhead-props">
+              <span className="pr-number">#{number}</span>
+              {pr && (
+                <span className="pr-state" style={{ borderColor: PR_STATE_COLORS[pr.state] }}>
+                  <span className="dot" style={{ background: PR_STATE_COLORS[pr.state] }} />
+                  {pr.state.toLowerCase()}
+                </span>
+              )}
+              {pr?.author && <span className="base">by {pr.author}</span>}
+              {pr?.baseRefName && pr?.headRefName && (
+                <span className="base" title="base ← head">
+                  {pr.baseRefName} ← {pr.headRefName}
+                  {pr.isCrossRepository ? ' (fork)' : ''}
+                </span>
+              )}
+              <span className="base">read-only</span>
+              {pr?.url && (
+                <button className="pr-open-github" onClick={() => window.api.openExternal(pr.url!)}>
+                  Open on GitHub ↗
+                </button>
+              )}
+              {pr?.baseRefName && pr?.headRefName && (
+                <HeaderChip
+                  summary={`${pr.baseRefName} ← ${pr.headRefName}${pr.isCrossRepository ? ' (fork)' : ''}`}
+                  rows={[
+                    ...(pr.author ? [{ label: 'author', value: pr.author }] : []),
+                    { label: 'base', value: pr.baseRefName },
+                    { label: 'head', value: `${pr.headRefName}${pr.isCrossRepository ? ' (fork)' : ''}` },
+                  ]}
+                />
+              )}
+            </div>
             {/* Offered here too (decision 6): a Live Revision of a pull request
                 builds its HEAD, which rests on trusting whoever opened it rather
                 than on containment — the review's own base-tip rule for reading a

@@ -70,8 +70,13 @@ export function LiveRevisionButton({
       aria-label="Live Revision"
       onClick={() => window.api.openLiveRevision(source, label)}
     >
-      <span aria-hidden="true">▶</span> Live Revision
-      {status?.local && <span className="local-config-pill">local</span>}
+      <span aria-hidden="true">▶</span>
+      {/* In a request header the label collapses to the glyph as the header
+          shrinks (styles.css .btn-label); anywhere else it is plain text. */}
+      <span className="btn-label">
+        Live Revision
+        {status?.local && <span className="local-config-pill">local</span>}
+      </span>
     </button>
   );
 }

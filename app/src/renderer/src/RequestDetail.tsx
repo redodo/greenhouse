@@ -21,6 +21,7 @@ import {
   fmtTokens,
 } from './ActivityPane';
 import { LIFECYCLE_COLORS } from './lifecycle';
+import { HeaderChip, type HeaderChipRow } from './HeaderChip';
 import { agentStatus, buildingImage } from './agent-status';
 import {
   countComments,
@@ -1498,6 +1499,40 @@ export default function RequestDetail({
     }
   })();
 
+  // The title's tooltip names the whole title, since the compact header cuts
+  // it to one line, and keeps the rename hint under it.
+  // What the compact header's chip says for the property badges it replaces:
+  // the three a request nearly always has, then a count of the ones only some
+  // requests have (a fork point, a second account, context directories), and
+  // every one of them for its hover list. The list's model row also names the
+  // exact model, the way the model badge's own tip does.
+  const chipSummary = [task.base_branch, task.model, task.effort].filter(Boolean).join(' · ');
+  const chipMore = [task.tip, accountLabel, contextDirs.length > 0].filter(Boolean).length;
+  const chipRows: HeaderChipRow[] = [
+    { label: 'id', value: task.id },
+    { label: 'base', value: task.base_branch },
+    ...(task.tip ? [{ label: 'tip', value: task.tip }] : []),
+    ...(task.model
+      ? [{ label: 'model', value: task.resolved_model ? `${task.model} (${task.resolved_model})` : task.model }]
+      : []),
+    ...(task.effort ? [{ label: 'effort', value: task.effort }] : []),
+    ...(accountLabel ? [{ label: 'account', value: accountLabel }] : []),
+    ...(contextDirs.length > 0
+      ? [
+          {
+            label: 'context',
+            value: (
+              <>
+                {contextDirs.map((d) => (
+                  <div key={d}>{d}</div>
+                ))}
+              </>
+            ),
+          },
+        ]
+      : []),
+  ];
+
   return (
     <div className="detail-pane" ref={paneRef}>
       <div className="detail-sticky" ref={stickyRef}>
@@ -1520,64 +1555,73 @@ export default function RequestDetail({
               }}
             />
           ) : (
-            <h2 className="detail-title" title="Click to rename" onClick={() => setEditingTitle(true)}>
+            <h2 className="detail-title" title={`${task.title}\nClick to rename`} onClick={() => setEditingTitle(true)}>
               {task.title}
             </h2>
           )}
         </div>
 
         <div className="detail-subhead">
-          {!['ADOPTED', 'MERGED', 'ABANDONED'].includes(task.lifecycle) &&
-            (task.paused ? (
-              <button
-                className="pause-btn"
-                title="Resume the agent"
-                onClick={() => window.api.resumeTask(task.id)}
-              >
-                ▶ Resume
-              </button>
-            ) : running ? (
-              <button
-                className="pause-btn"
-                title="Pause the agent (freezes it; resume continues)"
-                onClick={() => window.api.pauseTask(task.id)}
-              >
-                ⏸ Pause
-              </button>
+          {/* The row's left half: the state, the properties and, once the
+              header is compact, the chip that stands in for them. It wraps whole
+              badges at rest and gives way to the chip as the header shrinks
+              (styles.css .subhead-props); the actions to its right never wrap. */}
+          <div className="subhead-props">
+            {!['ADOPTED', 'MERGED', 'ABANDONED'].includes(task.lifecycle) &&
+              (task.paused ? (
+                <button
+                  className="pause-btn"
+                  title="Resume the agent"
+                  onClick={() => window.api.resumeTask(task.id)}
+                >
+                  <span aria-hidden="true">▶</span>
+                  <span className="btn-label">Resume</span>
+                </button>
+              ) : running ? (
+                <button
+                  className="pause-btn"
+                  title="Pause the agent (freezes it; resume continues)"
+                  onClick={() => window.api.pauseTask(task.id)}
+                >
+                  <span aria-hidden="true">⏸</span>
+                  <span className="btn-label">Pause</span>
+                </button>
+              ) : (
+                <button className="pause-btn" disabled title="The agent isn't running right now">
+                  Idle
+                </button>
+              ))}
+            <span className="badge" style={{ background: LIFECYCLE_COLORS[task.lifecycle] ?? '#888' }}>
+              {task.lifecycle}
+            </span>
+            <code className="id">{task.id}</code>
+            {editingBase && canEditBase ? (
+              <BaseBranchEditor
+                initial={task.base_branch}
+                hostGitDir={project?.host_gitdir ?? ''}
+                onCommit={saveBase}
+                onCancel={() => setEditingBase(false)}
+              />
             ) : (
-              <button className="pause-btn" disabled title="The agent isn't running right now">
-                Idle
-              </button>
-            ))}
-          <span className="badge" style={{ background: LIFECYCLE_COLORS[task.lifecycle] ?? '#888' }}>
-            {task.lifecycle}
-          </span>
-          <code className="id">{task.id}</code>
-          {editingBase && canEditBase ? (
-            <BaseBranchEditor
-              initial={task.base_branch}
-              hostGitDir={project?.host_gitdir ?? ''}
-              onCommit={saveBase}
-              onCancel={() => setEditingBase(false)}
-            />
-          ) : (
-            <span
-              className={`base${canEditBase ? ' editable' : ''}`}
-              title={canEditBase ? 'Click to change the base branch' : undefined}
-              onClick={canEditBase ? () => setEditingBase(true) : undefined}
-            >
-              base: {task.base_branch}
-            </span>
-          )}
-          {task.tip && (
-            <span className="base" title="Fork point: the existing branch this request reworks">
-              tip: {task.tip}
-            </span>
-          )}
-          {task.model && <ModelBadge task={task} />}
-          {task.effort && <span className="base">effort: {task.effort}</span>}
-          {accountLabel && <span className="base">account: {accountLabel}</span>}
-          {contextDirs.length > 0 && <ContextDirsBadge dirs={contextDirs} />}
+              <span
+                className={`base${canEditBase ? ' editable' : ''}`}
+                title={canEditBase ? 'Click to change the base branch' : undefined}
+                onClick={canEditBase ? () => setEditingBase(true) : undefined}
+              >
+                base: {task.base_branch}
+              </span>
+            )}
+            {task.tip && (
+              <span className="base" title="Fork point: the existing branch this request reworks">
+                tip: {task.tip}
+              </span>
+            )}
+            {task.model && <ModelBadge task={task} />}
+            {task.effort && <span className="base">effort: {task.effort}</span>}
+            {accountLabel && <span className="base">account: {accountLabel}</span>}
+            {contextDirs.length > 0 && <ContextDirsBadge dirs={contextDirs} />}
+            <HeaderChip summary={chipSummary} more={chipMore} rows={chipRows} />
+          </div>
           {/* The two container actions, grouped so `.terminal-btn`'s
               margin-left:auto belongs to the group rather than to whichever of
               them happens to render first (a Live Revision button stays visible

@@ -3477,6 +3477,14 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   flex-direction: column;
 /* Continuous shrink driven by --shrink (0 = expanded, 1 = compact), set from
    the scroll position by sticky-head.ts. Everything interpolates via calc(). */
+  /* The two halves of the collapse the subhead's contents follow, derived from
+     --shrink: over the first half the property badges and the action labels
+     fade and shrink away (--fade-out 1 to 0); over the second the chip that
+     stands in for the badges fades in (--fade-in 0 to 1). The halfway point
+     itself is the `.past-half` class sticky-head.ts sets, for the parts that
+     switch rather than interpolate (display, the title's ellipsis). */
+  --fade-out: clamp(0, 1 - 2 * var(--shrink, 0), 1);
+  --fade-in: clamp(0, 2 * var(--shrink, 0) - 1, 1);
   /* Span the full width of the scroll container (the .detail pane has 24px of
      horizontal padding; pull out by that much and pad back in so the header's
      own content stays aligned with the body below it) so the header — and its
@@ -3504,40 +3512,68 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
      shrinking for a moment after scrolling stops with no matching spacer
      update — visible as the margin snapping smaller then bouncing back. */
 }
-/* Scroll-driven FLIP: rather than the subhead (badges) collapsing/fading as the
-   header shrinks, it rides up beside the shrinking title onto a single compact
-   row. RequestDetail measures both layouts and writes the subhead's left/top
-   each frame; these rules only (a) shape the absolute, live subhead used while
-   scrolling (.flip) and (b) the measurement-only compact row (.flip-measuring)
-   it reads its target position from. At rest (p=0) neither class is present, so
-   the header stays in ordinary flow — identical to before. */
+/* Scroll-driven FLIP: rather than the subhead (badges and actions) collapsing or
+   fading as the header shrinks, it rides up beside the shrinking title onto a
+   single compact row. sticky-head.ts measures both layouts and writes the
+   subhead's left/top each frame; these rules (a) shape the absolute, live
+   subhead used while scrolling (.flip), (b) the measurement-only compact row
+   (.flip-measuring) it reads its target position from, and (c) what the row
+   holds in its compact form (.past-half, from halfway): the property badges
+   give way to one chip (.props-chip) and the action labels to their glyphs, so
+   the row's width is bounded, and the title is cut to one line in the width the
+   row leaves it. At rest (p=0) none of the classes is present, so the header
+   stays in ordinary flow. */
 .detail-sticky.flip .detail-subhead {
   position: absolute;
-  right: 10px; /* == .detail-head's padding-right — pins the row's right edge
-                  (where Delete sits via margin-left:auto), so only `left` moves */
+  right: 10px; /* == .detail-head's padding-right: pins the row's right edge
+                  (where the actions sit), so only `left` moves */
   margin: 0;
-  /* left/top are set per-frame (lerp of the measured expanded→compact boxes).
-     With the right edge pinned, growing `left` shrinks the subhead from the
-     left, sliding its badges clear of the shrinking title while Delete stays
-     put. `left` is title-width- (not container-width-) derived, so this needs
-     no re-measure on resize. */
+  /* left/top are set per-frame (lerp of the measured expanded and compact
+     boxes). With the right edge pinned, growing `left` narrows the subhead from
+     the left, sliding it clear of the shrinking title while the actions stay
+     put. `left` is measured against the compact row's own width (below), not
+     the title's, so it lands inside the pane whatever the title's length. */
 }
-/* Measurement only — toggled synchronously by the JS (never painted): the real
-   compact row (title at its --shrink:1 size, subhead flexed in beside it) so its
-   exact box can be read instead of estimated from the title's rendered width. */
+/* The title's box while the row flies: what the row leaves of the head's
+   width, reached at --shrink 1, and by then tall enough to center the one-line
+   title on the 28px row beside it. */
+.detail-sticky.flip .title-with-badge {
+  max-width: calc(100% - var(--shrink, 0) * (var(--subhead-w, 0px) + 12px));
+  min-height: calc(28px * var(--shrink, 0));
+}
+.detail-sticky .title-with-badge h2 {
+  min-width: 0; /* so the ellipsis below can take effect */
+}
+.detail-sticky.past-half .detail-title,
+.detail-sticky.past-half .title-edit,
+.detail-sticky.flip-measuring .detail-title,
+.detail-sticky.flip-measuring .title-edit {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* Measurement only, toggled synchronously by the JS (never painted): the real
+   compact row (title at its --shrink:1 size, the subhead in its compact form
+   beside it) so its exact box can be read instead of estimated. */
 .detail-sticky.flip-measuring .detail-head {
   flex-direction: row;
-  align-items: flex-start;
+  align-items: center;
   gap: 12px;
   padding-top: 8px; /* the compact header's top padding (== 8px * --shrink at 1) */
+}
+.detail-sticky.flip-measuring .title-with-badge {
+  /* The title takes what the row leaves, never less than this. A zero basis,
+     not auto: with auto its basis is the unwrapped title's width, which would
+     make it shrink the subhead beside it in proportion. */
+  flex: 1 1 0;
+  min-width: 120px;
 }
 .detail-sticky.flip-measuring .detail-title,
 .detail-sticky.flip-measuring .title-edit {
   font-size: 15px; /* == 22px - 7px, the --shrink:1 title size */
-  white-space: nowrap;
 }
 .detail-sticky.flip-measuring .detail-subhead {
-  flex: 1; /* fill the row to the right so Delete lands at the true right edge */
+  flex: 0 1 auto; /* its own width; the chip inside is what shrinks first */
   min-width: 0;
 }
 .detail-head {
@@ -3550,8 +3586,43 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
 .detail-subhead {
   z-index: 1;
   display: flex;
+  align-items: flex-start; /* a wrapped property row keeps the actions on its first line */
+  gap: 10px;
+}
+/* The subhead's left half: the state, the properties and the compact chip. At
+   rest it wraps whole badges (each badge is nowrap, so a full row breaks
+   between badges rather than inside one). While the header flies it is clipped
+   to its first line and its badges fade out; from halfway they are gone and the
+   chip stands in for them. */
+.subhead-props {
+  display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 10px;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.subhead-props > .base,
+.subhead-props > .id {
+  white-space: nowrap;
+}
+.detail-sticky.flip .subhead-props {
+  max-height: 30px; /* one line, whichever of the 28px button and the badges is on it */
+  overflow: hidden;
+}
+/* Once the badges are gone the row holds Pause, the badge and the chip, which
+   must shrink (the chip) rather than wrap when the pane is narrow: a wrapping
+   flex line moves an item down before it ever shrinks it. */
+.detail-sticky.past-half .subhead-props,
+.detail-sticky.flip-measuring .subhead-props {
+  flex-wrap: nowrap;
+}
+.detail-sticky.flip .subhead-props > :is(.id, .base, .base-edit) {
+  opacity: var(--fade-out);
+}
+.detail-sticky.past-half .subhead-props > :is(.id, .base, .base-edit),
+.detail-sticky.flip-measuring .subhead-props > :is(.id, .base, .base-edit) {
+  display: none;
 }
 .detail-title {
   z-index: 2;
@@ -3587,6 +3658,41 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
 .model-badge {
   cursor: help;
 }
+/* The compact header's stand-in for the property badges (HeaderChip.tsx):
+   shown only in the measuring and compact states, fading in over the second
+   half of the collapse. The summary ellipsizes and the chip can shrink to
+   nothing, which is what lets the compact row fit a narrow pane. */
+.props-chip {
+  display: none;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  padding: 2px 9px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  cursor: help;
+}
+.detail-sticky.past-half .props-chip,
+.detail-sticky.flip-measuring .props-chip {
+  display: inline-flex;
+}
+.detail-sticky.flip .props-chip {
+  opacity: var(--fade-in);
+}
+.props-chip-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.props-chip-more {
+  flex-shrink: 0;
+  color: var(--text);
+  font-weight: 600;
+}
 /* Inline base-branch editor (subhead): compact autocomplete input in place of
    the `base:` badge. Fixed width so it doesn't stretch the subhead badge row;
    its suggestion dropdown is portaled and tracks the input's width (below). */
@@ -3613,8 +3719,23 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   z-index: 50;
 }
 .pause-btn {
+  display: inline-flex;
+  align-items: center;
   font-size: 12px;
   padding: 4px 10px;
+}
+/* The text half of a glyph + label button in the header (Pause/Resume, Live
+   Revision). As the header shrinks it collapses to nothing, leaving the glyph,
+   so the compact row's actions are icon-wide; outside the header --fade-out is
+   unset and the label is plain text. */
+.btn-label {
+  overflow: hidden;
+  white-space: nowrap;
+  max-width: calc(160px * var(--fade-out, 1));
+  margin-left: calc(0.4em * var(--fade-out, 1));
+}
+.btn-label .local-config-pill {
+  margin-left: 6px;
 }
 .activity-btn {
   font-size: 12px;
@@ -3668,7 +3789,6 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
 .live-revision-btn {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
   font-size: 12px;
   padding: 4px 10px;
   /* Two words, one line: the subhead is a flex row of badges that will happily

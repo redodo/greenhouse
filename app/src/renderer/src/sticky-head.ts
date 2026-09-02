@@ -8,11 +8,17 @@ import { useLayoutEffect, useRef, type RefObject } from 'react';
 // The title + tabs stick to the scroller top and shrink continuously with
 // scroll position. A scroll handler maps the first 120px of scroll to --shrink
 // (0..1); CSS interpolates the title's size from it (see .detail-sticky). The
-// subhead (badges) doesn't just fade — it FLIPs: it rides from its own row
-// below the title up beside it as the header collapses, scrubbed by the same
-// scroll position rather than a timed transition. The spacer below the header
+// subhead (the property badges and the actions) does not just fade: it FLIPs,
+// riding from its own row below the title up beside it as the header
+// collapses, scrubbed by the same scroll position rather than a timed
+// transition. What it holds changes on the way (styles.css, keyed on --shrink
+// and on the `.past-half` class set here from the halfway point): the property
+// badges fade out and one chip that names them takes their place, and the
+// action labels collapse to their glyphs, so the compact row has a bounded
+// width; the title beside it is cut to one line with an ellipsis, in the width
+// the row leaves it (--subhead-w, measured below). The spacer below the header
 // is set to exactly (expanded height − current height) in the same frame, so
-// total content height stays constant — no scroll feedback or jump-back.
+// total content height stays constant, with no scroll feedback or jump-back.
 //
 // The current height is also published as --head-h on the pane, which is what
 // every *other* sticky layer under it offsets itself by: the review action bar,
@@ -96,11 +102,13 @@ export function useStickyHead(
     // settle on: .flip-measuring pins .detail-head's gap, padding and font-size
     // at their compact values, but its margin-bottom is a calc() on --shrink
     // alone, and at 0 that margin adds 16px the shrunk header does not have.
-    // The three .detail-head reads above are unaffected either way, since
-    // offsetHeight excludes margins and the subhead's offsets are taken from
-    // .detail-head itself, which is their offset parent.
+    // It is also what collapses the action labels to their glyphs, so the row
+    // is measured at the width it will really have. The three .detail-head
+    // reads above are unaffected either way, since offsetHeight excludes
+    // margins and the subhead's offsets are taken from .detail-head itself,
+    // which is their offset parent.
     const measure = () => {
-      sticky.classList.remove('flip');
+      sticky.classList.remove('flip', 'past-half');
       sticky.style.setProperty('--shrink', '0');
       head.style.height = '';
       subhead.style.left = subhead.style.top = '';
@@ -112,8 +120,19 @@ export function useStickyHead(
       sticky.classList.add('flip-measuring');
       sticky.style.setProperty('--shrink', '1');
       headH1 = head.offsetHeight;
-      sL1 = subhead.offsetLeft;
       sT1 = subhead.offsetTop;
+      // The compact row's left is read as a fraction and given a pixel of
+      // slack: offsetLeft rounds, and a row whose flight ends a fraction of a
+      // pixel narrower than it was measured squeezes the one thing in it that
+      // can shrink, the properties chip, which then ellipsizes its summary for
+      // want of that fraction. The slack lands in the gap before the actions,
+      // where it does not show.
+      const compact = subhead.getBoundingClientRect();
+      sL1 = compact.left - head.getBoundingClientRect().left - 1;
+      // The compact row's width, which the title's box is sized against while
+      // the row flies: the title takes what the row leaves of the head's width
+      // (styles.css .detail-sticky.flip .title-with-badge).
+      sticky.style.setProperty('--subhead-w', `${compact.width + 1}px`);
       // -1px for the same reason --head-h carries one: whatever pins itself to
       // this offset tucks a pixel underneath rather than risking a seam.
       pane.style.setProperty('--head-compact-h', `${sticky.getBoundingClientRect().height - 1}px`);
@@ -139,11 +158,14 @@ export function useStickyHead(
       // trailing action stays put) and pin .detail-head's height so the tabs
       // ride up as the two rows merge into one.
       if (p === 0) {
-        sticky.classList.remove('flip');
+        sticky.classList.remove('flip', 'past-half');
         head.style.height = '';
         subhead.style.left = subhead.style.top = '';
       } else {
         sticky.classList.add('flip');
+        // The discrete half of the collapse: from here the property badges are
+        // gone and the chip stands in for them, and the title is one line.
+        sticky.classList.toggle('past-half', p >= 0.5);
         head.style.height = `${lerp(headH0, headH1, p)}px`;
         subhead.style.left = `${lerp(sL0, sL1, p)}px`;
         subhead.style.top = `${lerp(sT0, sT1, p)}px`;

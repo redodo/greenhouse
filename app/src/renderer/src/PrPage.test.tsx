@@ -202,7 +202,9 @@ it('the PR view has Commits and Files changed, and nothing that writes', async (
   // The header says whose PR it is and where it goes.
   expect(screen.getByText('#7')).toBeTruthy();
   expect(screen.getByText('by someone')).toBeTruthy();
-  expect(screen.getByText('main ← rename-two')).toBeTruthy();
+  // Named twice: by the badge at rest and by the chip the compact header shows
+  // in its place (HeaderChip.tsx; which one is visible is the stylesheet's).
+  expect(screen.getAllByText('main ← rename-two').length).toBe(2);
 });
 
 it('ticks a PR file as viewed, with no reload event to bring the mark back', async () => {
