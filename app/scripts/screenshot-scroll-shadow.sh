@@ -43,9 +43,15 @@ await run(async (page) => {
   await page.waitFor(`(() => { const l = document.querySelector('.task-list');
     return l.scrollHeight > l.clientHeight + 80; })()`, { what: 'the list to overflow' });
 
-  const state = () =>
-    page.evalJs(`(() => { const l = document.querySelector('.task-list');
-      return l.dataset.shadowTop + '/' + l.dataset.shadowBottom; })()`);
+  // scroll-shadow.ts writes the two attributes from a requestAnimationFrame, so
+  // they trail the layout the waits above read directly: poll for them rather
+  // than reading once and failing on a frame that hasn't run yet.
+  const shadowed = (edges) =>
+    page.waitFor(
+      `(() => { const l = document.querySelector('.task-list');
+        return l.dataset.shadowTop + '/' + l.dataset.shadowBottom === '${edges}'; })()`,
+      { what: `the list's edges to read ${edges}` },
+    );
 
   // Clip the top strip of the list: the band is 9px, so anything taller just
   // shrinks it in the picture.
@@ -54,12 +60,12 @@ await run(async (page) => {
     return { x: r.x - 6, y: r.y - 6, width: r.w + 12, height: 78, scale: 3 };
   };
 
-  if ((await state()) !== 'off/on') throw new Error(`at rest the top edge should be clean, got ${await state()}`);
+  await shadowed('off/on'); // at rest the top edge is clean and the bottom one is not
   await page.shot(`${process.env.OUTBASE}-rest.png`, { clip: await strip() });
 
   await page.evalJs(`document.querySelector('.task-list').scrollTop = 90`);
   await page.wait(400); // the scroll listener's frame + the 120ms grow
-  if ((await state()) !== 'on/on') throw new Error(`scrolled, both edges should be shadowed, got ${await state()}`);
+  await shadowed('on/on'); // scrolled, both edges have content past them
   await page.shot(`${process.env.OUTBASE}-scrolled.png`, { clip: await strip() });
 
   console.log('wrote', `${process.env.OUTBASE}-{rest,scrolled}.png`);
