@@ -748,6 +748,11 @@ export type Config = {
   accounts: Account[];
 };
 
+// A picture the human chose off their own disk in a native file dialog
+// (pickProjectImage): its filename, the MIME type its extension names, and its
+// bytes, since a renderer cannot open a path itself.
+export type PickedImage = { name: string; type: string; bytes: Uint8Array<ArrayBuffer> };
+
 declare global {
   interface Window {
     // Chromium's Local Font Access API, which the Configuration font pickers
@@ -786,6 +791,13 @@ declare global {
       zoomBy(delta: number): void;
       suspendZoom(on: boolean): void;
       pickDirectory(): Promise<string | null>;
+      /**
+       * Choose a picture for this project's icon in a native file dialog that
+       * opens in the project's repository directory. Null when the human
+       * dismissed it; otherwise the file's name, the MIME type its extension
+       * names, and its bytes.
+       */
+      pickProjectImage(projectId: string): Promise<PickedImage | null>;
       listDirs(partial: string): Promise<string[]>;
       /**
        * Can this typed path be a context directory? Resolves `~` and relative

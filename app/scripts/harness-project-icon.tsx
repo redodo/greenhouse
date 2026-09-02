@@ -36,6 +36,28 @@ const PICTURE =
       `</svg>`,
   );
 
+// The picture the stubbed file dialog answers with: a 240px 'G' on a teal
+// gradient, drawn here so the harness carries no binary fixture. Bytes, not a
+// data: URL, because that is what a picked file is by the time the renderer sees
+// it (env.d.ts's PickedImage).
+async function drawLogo(): Promise<Uint8Array<ArrayBuffer>> {
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = 240;
+  const ctx = canvas.getContext('2d')!;
+  const bg = ctx.createLinearGradient(0, 0, 240, 240);
+  bg.addColorStop(0, '#0f766e');
+  bg.addColorStop(1, '#065f46');
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, 240, 240);
+  ctx.fillStyle = '#fde68a';
+  ctx.font = 'bold 140px system-ui';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('G', 120, 130);
+  const blob = await new Promise<Blob | null>((r) => canvas.toBlob(r, 'image/png'));
+  return new Uint8Array(await blob!.arrayBuffer());
+}
+
 const projects = new Map<string, Project>(
   [
     makeProject({ id: 'p1', name: 'Greenhouse', host_gitdir: '/src/greenhouse/.git', sort_order: 0 }),
@@ -123,6 +145,12 @@ installStubApi({
     return `data:${mime};base64,${btoa(binary)}`;
   },
   deleteAttachment: async () => true,
+  // The native file dialog, minus the OS. Main's pick-project-image opens a
+  // dialog in the project's own repository directory and answers with the chosen
+  // file's name, MIME type and bytes; the harness draws that file instead of
+  // asking anyone, and everything the field does with it afterwards (the canvas
+  // downscale, the store round trip, the <img> in the disc) is production code.
+  pickProjectImage: async () => ({ name: 'logo.png', type: 'image/png', bytes: await drawLogo() }),
   onEvent: (cb) => {
     listeners.add(cb as Listener);
     return () => {

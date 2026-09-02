@@ -35,6 +35,13 @@ export const ATTACHMENT_MIME: Record<string, string> = {
   '.wav': 'audio/wav',
 };
 
+// The picture formats the human may pick off their own disk in a native file
+// dialog (the project-icon picker), as Electron's filters want them: no leading
+// dot, and every image type the store above knows.
+export const PICKABLE_IMAGE_EXTENSIONS = Object.entries(ATTACHMENT_MIME)
+  .filter(([, mime]) => mime.startsWith('image/'))
+  .map(([ext]) => ext.slice(1));
+
 // A **visual image read**'s picture — `attachment://act/<taskId>/<sha256>.<ext>`
 // — is the one attachment that is NOT in the store: the orchestrator keeps it in
 // that request's own workspace, so Adopt/Merge wipe it with everything else

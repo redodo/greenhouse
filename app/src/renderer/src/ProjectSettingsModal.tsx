@@ -145,7 +145,7 @@ export default function ProjectSettingsModal({
           What this project looks like in the nav rail. Without one it wears the first letters of
           its name on a colour of its own.
         </p>
-        <ProjectIconField name={name} icon={icon} onChange={pickIcon} />
+        <ProjectIconField projectId={project.id} name={name} icon={icon} onChange={pickIcon} />
 
         <label className="field-label">Repository</label>
         <div className="repo-check">

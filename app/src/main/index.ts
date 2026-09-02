@@ -23,6 +23,7 @@ import { DIAGNOSTIC_DIR, OrchestratorClient, ServerExit } from './orchestrator-c
 import { resolveHomeDir } from './home-dir';
 import {
   ATTACHMENT_MIME,
+  PICKABLE_IMAGE_EXTENSIONS,
   WIDGET_CSP,
   attachmentFile,
   attachmentsDir,
@@ -1261,6 +1262,37 @@ app.whenReady().then(async () => {
   ipcMain.handle('narrate', (_e, text: string, opts?: { voice?: string; speed?: number }) =>
     speak(text, opts),
   );
+  // Pick a picture for a project's icon (Project settings -> Icon -> "Choose
+  // image..."). This is a native dialog rather than the renderer's own
+  // <input type="file"> because only a native one can be told where to open: it
+  // starts in the project's repository directory, which is where a project's own
+  // logo is kept when it has one, instead of wherever the OS last left a file
+  // dialog. The directory is the orchestrator's answer (projectRepoDir), the same
+  // one open-project-folder above hands to the file manager.
+  //
+  // The bytes come back with the file, since the renderer has no way to read a
+  // path off the human's disk and it downscales the picture itself before the
+  // store ever sees it (project-icon.tsx). `type` is the MIME the extension
+  // names, which is what that downscale reads to decide whether the result stays
+  // a PNG.
+  ipcMain.handle('pick-project-image', async (e, projectId: string) => {
+    const win = BrowserWindow.fromWebContents(e.sender) ?? undefined;
+    const dir = (await client!.request('projectRepoDir', { projectId })) as string;
+    const options: Electron.OpenDialogOptions = {
+      defaultPath: dir,
+      properties: ['openFile'],
+      filters: [{ name: 'Images', extensions: PICKABLE_IMAGE_EXTENSIONS }],
+    };
+    const result = win
+      ? await dialog.showOpenDialog(win, options)
+      : await dialog.showOpenDialog(options);
+    if (win) resetInputFocus(win);
+    const file = result.canceled ? null : (result.filePaths[0] ?? null);
+    if (!file) return null;
+    const name = path.basename(file);
+    const ext = path.extname(name).toLowerCase();
+    return { name, type: ATTACHMENT_MIME[ext] ?? '', bytes: fs.readFileSync(file) };
+  });
   ipcMain.handle('pick-directory', async (e) => {
     const win = BrowserWindow.fromWebContents(e.sender) ?? undefined;
     const result = win

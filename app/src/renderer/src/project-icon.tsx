@@ -8,6 +8,7 @@
 // The rail and the settings preview draw the same glyph from here, so a project
 // looks in the picker exactly as it will look in the rail.
 import React, { Suspense, lazy, useLayoutEffect, useRef, useState } from 'react';
+import type { PickedImage } from './env';
 import { encodeImage } from './attachments';
 import Backdrop from './backdrop';
 
@@ -131,18 +132,25 @@ function dropdownPosition(anchor: DOMRect): { left: number; top: number } {
 // of a file that already exists, and it asks the orchestrator to reclaim that
 // file if the human closes the modal without saving (see ProjectSettingsModal).
 // The compose box's attachment strip runs under the same rule.
+//
+// The picture is chosen in the main process's native file dialog rather than in
+// an <input type="file"> of ours, because that dialog can be told where to open
+// and opens in the project's own repository directory (see main/index.ts's
+// pick-project-image). It answers the file's bytes, which go through the same
+// downscale a pasted screenshot does.
 export function ProjectIconField({
+  projectId,
   name,
   icon,
   onChange,
 }: {
+  projectId: string;
   name: string;
   icon: string | null;
   onChange: (icon: string | null) => void;
 }): React.ReactElement {
   const [picking, setPicking] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const fileRef = useRef<HTMLInputElement>(null);
   const emojiButtonRef = useRef<HTMLButtonElement>(null);
   const [dropdownAt, setDropdownAt] = useState<{ left: number; top: number } | null>(null);
 
@@ -154,15 +162,23 @@ export function ProjectIconField({
     if (anchor) setDropdownAt(dropdownPosition(anchor));
   }, [picking]);
 
-  const pickFile = async (file: File | undefined) => {
-    if (!file) return;
+  const pickFile = async () => {
     setError(null);
+    let picked: PickedImage | null = null;
     try {
+      picked = await window.api.pickProjectImage(projectId);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+      return;
+    }
+    if (!picked) return; // the human dismissed the dialog
+    try {
+      const file = new File([picked.bytes], picked.name, { type: picked.type });
       const { bytes, ext } = await encodeImage(file, ICON_MAX_DIM);
       onChange(await window.api.saveAttachment(`project-icon${ext}`, bytes));
       setPicking(false);
     } catch {
-      setError(`“${file.name}” could not be read as an image.`);
+      setError(`“${picked.name}” could not be read as an image.`);
     }
   };
 
@@ -183,19 +199,11 @@ export function ProjectIconField({
               ▾
             </span>
           </button>
-          <button onClick={() => fileRef.current?.click()}>Choose image…</button>
+          <button className="image-trigger" onClick={() => void pickFile()}>
+            Choose image…
+          </button>
           {icon && <button onClick={() => onChange(null)}>Back to initials</button>}
         </div>
-        <input
-          ref={fileRef}
-          type="file"
-          accept="image/*"
-          style={{ display: 'none' }}
-          onChange={(e) => {
-            void pickFile(e.target.files?.[0]);
-            e.target.value = ''; // so picking the same file twice fires again
-          }}
-        />
       </div>
       {/* A dropdown, so the two ways out are the two a select has: pick an
           emoji, or dismiss it by pressing anywhere else (or Escape). Backdrop

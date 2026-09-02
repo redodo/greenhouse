@@ -20,6 +20,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import ProjectSettingsModal from './ProjectSettingsModal';
+import type { PickedImage } from './env';
 import { ProjectGlyph, initials } from './project-icon';
 import { makeProject } from './test-fixtures';
 
@@ -40,6 +41,7 @@ function installApi(over: Record<string, unknown> = {}): Record<string, ReturnTy
     updateProject: vi.fn().mockResolvedValue(undefined),
     saveAttachment: vi.fn().mockResolvedValue(STORED),
     deleteAttachment: vi.fn().mockResolvedValue(true),
+    pickProjectImage: vi.fn().mockResolvedValue(picked()),
     listPaths: vi.fn().mockResolvedValue([]),
     ...over,
   } as Record<string, ReturnType<typeof vi.fn>>;
@@ -47,11 +49,16 @@ function installApi(over: Record<string, unknown> = {}): Record<string, ReturnTy
   return api;
 }
 
-// A picked file, the way the OS picker delivers one: the field reads
-// `input.files[0]`, which jsdom will not let a test assign to directly.
-function pickImage(input: HTMLInputElement, file: File): void {
-  Object.defineProperty(input, 'files', { value: [file], configurable: true });
-  input.dispatchEvent(new Event('change', { bubbles: true }));
+// What the native dialog answers with (main's pick-project-image): the file's
+// name, the MIME its extension names, and its bytes. Null is the human
+// dismissing it.
+function picked(name = 'logo.png', byte = 1): PickedImage {
+  return { name, type: 'image/png', bytes: new Uint8Array([byte]) };
+}
+
+// Press "Choose image…", which is the only way into the file dialog.
+async function chooseImage(): Promise<void> {
+  await userEvent.click(screen.getByRole('button', { name: 'Choose image…' }));
 }
 
 // jsdom implements neither createImageBitmap nor canvas, and the picked image's
@@ -126,11 +133,11 @@ describe('Project settings → Icon', () => {
     const api = installApi();
     render(<ProjectSettingsModal project={makeProject()} requestCount={0} onClose={() => {}} />);
 
-    pickImage(
-      document.querySelector('input[type="file"]') as HTMLInputElement,
-      new File([new Uint8Array([1, 2, 3])], 'logo.png', { type: 'image/png' }),
-    );
+    await chooseImage();
     await waitFor(() => expect(api.saveAttachment).toHaveBeenCalled());
+    // The dialog opens in the project's own repository directory, which is the
+    // whole reason it is a native one: it is asked for by project, not by path.
+    expect(api.pickProjectImage).toHaveBeenCalledWith(makeProject().id);
     // Downscaled and re-encoded on the way in, like a pasted screenshot: what
     // reaches the store is the field's own bytes, not the file it was handed.
     const [name, bytes] = api.saveAttachment.mock.calls[0];
@@ -141,6 +148,15 @@ describe('Project settings → Icon', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(api.updateProject).toHaveBeenCalled());
     expect(api.updateProject.mock.calls[0][1]).toMatchObject({ icon: STORED });
+  });
+
+  it('stores nothing when the human dismisses the file dialog', async () => {
+    const api = installApi({ pickProjectImage: vi.fn().mockResolvedValue(null) });
+    render(<ProjectSettingsModal project={makeProject()} requestCount={0} onClose={() => {}} />);
+
+    await chooseImage();
+    expect(api.saveAttachment).not.toHaveBeenCalled();
+    expect(document.querySelector('.project-glyph-img')).toBeNull();
   });
 
   it('is a dropdown: a press anywhere else closes it, picking nothing', async () => {
@@ -181,10 +197,7 @@ describe('Project settings → Icon', () => {
     const api = installApi();
     render(<ProjectSettingsModal project={makeProject()} requestCount={0} onClose={() => {}} />);
 
-    pickImage(
-      document.querySelector('input[type="file"]') as HTMLInputElement,
-      new File([new Uint8Array([1, 2, 3])], 'logo.png', { type: 'image/png' }),
-    );
+    await chooseImage();
     await waitFor(() => expect(api.saveAttachment).toHaveBeenCalled());
     await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
 
@@ -196,17 +209,20 @@ describe('Project settings → Icon', () => {
     const second = 'attachment://img/bbbbbbbb-2222.png';
     const api = installApi({
       saveAttachment: vi.fn().mockResolvedValueOnce(STORED).mockResolvedValueOnce(second),
+      pickProjectImage: vi
+        .fn()
+        .mockResolvedValueOnce(picked('one.png', 1))
+        .mockResolvedValueOnce(picked('two.png', 2)),
     });
     // This project already wears a picture, which the modal must not reclaim:
     // switching to an emoji leaves that to the orchestrator's own reclaim, which
     // runs after the row stops naming it.
     const project = makeProject({ icon: 'attachment://img/cccccccc-3333.png' });
     render(<ProjectSettingsModal project={project} requestCount={0} onClose={() => {}} />);
-    const input = document.querySelector('input[type="file"]') as HTMLInputElement;
 
-    pickImage(input, new File([new Uint8Array([1])], 'one.png', { type: 'image/png' }));
+    await chooseImage();
     await waitFor(() => expect(document.querySelector('.project-glyph-img')).toHaveAttribute('src', STORED));
-    pickImage(input, new File([new Uint8Array([2])], 'two.png', { type: 'image/png' }));
+    await chooseImage();
     await waitFor(() => expect(document.querySelector('.project-glyph-img')).toHaveAttribute('src', second));
 
     expect(api.deleteAttachment.mock.calls.map((c) => c[0])).toEqual([STORED]);

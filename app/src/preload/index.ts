@@ -75,6 +75,10 @@ type LspQueryResult =
 // climbs past 50 in seconds, and that is the case this warning earns its keep on.
 ipcRenderer.setMaxListeners(50);
 
+// A picture picked in the main process's native file dialog. The renderer's
+// mirror is `PickedImage` in app/src/renderer/src/env.d.ts.
+type PickedImage = { name: string; type: string; bytes: Uint8Array<ArrayBuffer> };
+
 // The only surface the renderer sees. Commands go over ipcRenderer.invoke;
 // orchestrator events are pushed on the 'orchestrator:event' channel.
 const api = {
@@ -137,6 +141,11 @@ const api = {
   // again when it closes.
   suspendZoom: (on: boolean) => ipcRenderer.send('suspend-zoom', on),
   pickDirectory: () => ipcRenderer.invoke('pick-directory') as Promise<string | null>,
+  // A picture for a project's icon, chosen in a native dialog that opens in that
+  // project's own repository directory. Answers the file's bytes, not its path:
+  // the renderer downscales it and puts it in the attachments store itself.
+  pickProjectImage: (projectId: string) =>
+    ipcRenderer.invoke('pick-project-image', projectId) as Promise<PickedImage | null>,
   listDirs: (partial: string) => ipcRenderer.invoke('list-dirs', partial) as Promise<string[]>,
   checkDir: (dir: string) =>
     ipcRenderer.invoke('check-dir', dir) as Promise<{ dir?: string; error?: string }>,

@@ -166,37 +166,17 @@ await run(async (page) => {
   await page.wait(1400);
 
 
-  // The other half of the field: a picture off the human's computer. The OS file
-  // dialog is outside anything a renderer can drive, so the capture hands the
-  // hidden <input type=file> the file that dialog would have — a real PNG, drawn
-  // here — and everything from there on is production code: the canvas
-  // downscale in attachments.tsx, the store round trip, the <img> in the disc.
+  // The other half of the field: a picture off the human's computer. That is a
+  // native dialog the main process opens in the project's repository directory,
+  // which no renderer can drive, so the harness's `pickProjectImage` answers it
+  // with a PNG it draws (harness-project-icon.tsx). Everything from there on is
+  // production code: the canvas downscale in attachments.tsx, the store round
+  // trip, the <img> in the disc.
   await say('Choose image… (a picture off your computer)');
   await page.clickSel('.side-head-gear');
   await page.waitFor(`!!document.querySelector('.icon-field')`, { what: 'the Icon field again' });
   await page.wait(700);
-  await page.evalJs(`(async () => {
-    const canvas = document.createElement('canvas');
-    canvas.width = canvas.height = 240;
-    const ctx = canvas.getContext('2d');
-    const bg = ctx.createLinearGradient(0, 0, 240, 240);
-    bg.addColorStop(0, '#0f766e');
-    bg.addColorStop(1, '#065f46');
-    ctx.fillStyle = bg;
-    ctx.fillRect(0, 0, 240, 240);
-    ctx.fillStyle = '#fde68a';
-    ctx.font = 'bold 140px system-ui';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText('G', 120, 130);
-    const blob = await new Promise((r) => canvas.toBlob(r, 'image/png'));
-    const file = new File([blob], 'logo.png', { type: 'image/png' });
-    const dt = new DataTransfer();
-    dt.items.add(file);
-    const input = document.querySelector('.icon-field input[type=file]');
-    input.files = dt.files;
-    input.dispatchEvent(new Event('change', { bubbles: true }));
-  })()`);
+  await page.clickSel('.icon-field .image-trigger');
   await page.waitFor(`!!document.querySelector('.modal .project-glyph-img')`, {
     what: 'the picked picture in the preview',
   });
