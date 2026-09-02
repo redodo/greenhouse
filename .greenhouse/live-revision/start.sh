@@ -69,6 +69,25 @@ else
   sed 's/^/[greenhouse] /' /tmp/greenhouse.log | tail -20
 fi
 
+# What the app says while it runs, in the two places somebody goes looking for it.
+#
+# The container's own output, which is the box the review is already following
+# (`podman logs -f` in orchestrator/src/live-revision.ts) and where the lines
+# above land, so the app's log and the boot log read as one stream. Everything
+# the app writes is here: Electron's and Chromium's own stderr, and the
+# orchestrator server's, which the main process pipes through its own. `sed -u`
+# because sed buffers by the block otherwise, and a log that arrives 4KB at a
+# time is not a log anyone can watch.
+tail -n +1 -F /tmp/greenhouse.log 2>/dev/null | sed -u 's/^/[app] /' &
+
+# And a terminal on the desktop, for reading it there (with a scrollback and a
+# search) and for whatever else a shell is wanted for: it is a real xterm, so
+# `q` out of the tail and the prompt is yours. Iconified, so it stays off the
+# app's window until it is picked from gnome-panel's window list at the bottom.
+xterm -iconic -title 'Greenhouse log' -geometry 132x34 \
+  -fa 'DejaVu Sans Mono' -fs 10 -bg '#12161d' -fg '#d7dde5' -sb -sl 5000 \
+  -e bash -c 'tail -n 500 -F /tmp/greenhouse.log; exec bash' &
+
 echo "[live-revision] exporting the display"
 x11vnc -display :99 -forever -shared -nopw -noxdamage -quiet -rfbport 5900 \
   >/tmp/x11vnc.log 2>&1 &

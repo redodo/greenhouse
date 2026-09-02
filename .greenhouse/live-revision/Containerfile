@@ -43,6 +43,14 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 # defaults. `.ts` is in the list because shared-mime-info reads it as an MPEG
 # transport stream, and here it is TypeScript.
 #
+# A terminal, for the same reason as the editor: a Live Revision is a machine the
+# human is looking at through a window, and some questions ("what is the app
+# saying?", "what is in that file?") want a shell. It arrives on gnome-panel's
+# Applications menu, and start.sh opens one on the app's log at boot. xterm rather
+# than a desktop-suite terminal because it is ~2MB with the X libraries the image
+# already has, and it takes its font and colours from the command line, which is
+# how start.sh dresses that window to match the app.
+#
 # A colour emoji font rides along with the desktop's own, because an emoji is
 # one of the two marks a project can wear in the nav rail: the picker stores it
 # as the glyph itself and the app draws it in the system emoji font
@@ -52,7 +60,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 # packages `playwright install --with-deps chromium` pulls into the base sandbox
 # image; here it is asked for by name.
 RUN apt-get update && apt-get install -y --no-install-recommends \
-      dbus-x11 metacity gnome-panel gedit \
+      dbus-x11 metacity gnome-panel gedit xterm \
       xdg-utils libglib2.0-bin desktop-file-utils x11-xserver-utils \
       adwaita-icon-theme gnome-themes-extra fonts-dejavu-core fonts-noto-color-emoji \
     && rm -rf /var/lib/apt/lists/* \
