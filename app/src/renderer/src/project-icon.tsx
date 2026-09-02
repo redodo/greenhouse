@@ -55,6 +55,14 @@ export function isImageIcon(icon: string | null | undefined): boolean {
 //
 // An emoji keeps the tint under it, which is what makes a coloured mark
 // ('🔵', '🟢') still tell two projects apart at rail size.
+//
+// An `<img>` is draggable by default in Chromium, and the rail's reorder is a
+// plain mousedown/mousemove gesture (project-drag.ts): pressing on a project
+// whose icon is a picture and moving started the browser's own image drag
+// instead, which stops the mousemove events the reorder reads and leaves a
+// ghost of the picture under a no-drop cursor. `draggable={false}` turns that
+// native drag off, so a press on the picture reorders like a press on initials
+// or an emoji, neither of which the browser offers to drag.
 export function ProjectGlyph({
   name,
   icon,
@@ -62,7 +70,8 @@ export function ProjectGlyph({
   name: string;
   icon: string | null | undefined;
 }): React.ReactElement {
-  if (isImageIcon(icon)) return <img className="project-glyph-img" src={icon as string} alt="" />;
+  if (isImageIcon(icon))
+    return <img className="project-glyph-img" src={icon as string} alt="" draggable={false} />;
   if (icon) return <span className="project-glyph-emoji">{icon}</span>;
   return <>{initials(name)}</>;
 }

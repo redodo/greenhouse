@@ -97,6 +97,9 @@ describe('the glyph a project wears', () => {
     // The name is not repeated in alt text: the rail item's aria-label already
     // states it, and a decorative duplicate would have a reader say it twice.
     expect(img).toHaveAttribute('alt', '');
+    // Not draggable: the browser's own image drag would otherwise take over a
+    // press on the rail disc and stall the reorder gesture (project-drag.ts).
+    expect(img).toHaveAttribute('draggable', 'false');
     expect(picture.container.querySelector('.project-glyph-emoji')).toBeNull();
   });
 });
