@@ -184,11 +184,12 @@
   --row-selected: var(--surface-hover);
   /* The nav rail's selected item — and therefore also the ring a .rail-badge
      sitting on it punches out of that fill, which is why it is a token rather
-     than the same colour written in two rules that could drift apart. The same
-     stop as --row-selected above, so the selected project and the selected
-     request row are one selection colour; a theme that restates
-     --surface-hover gets both for free. */
-  --rail-active: var(--surface-hover);
+     than the same colour written in two rules that could drift apart. Halfway
+     between the rail's own background and the sidebar's: it is related to the
+     sidebar the selected project opens without matching it, so the item still
+     reads as part of the rail. Every theme defines both stops, so the mix is
+     computed per theme and no theme has to restate this one. */
+  --rail-active: color-mix(in srgb, var(--nav-rail) 50%, var(--panel));
   /* Lifecycle dot colours; lifecycle.ts maps each state to one of these.
      They live here rather than as literals in that file because no single set
      can clear 3:1 (SC 1.4.11 — inside one section the dot is the only thing
@@ -1436,7 +1437,7 @@ samp {
 }
 /* On the selected project the badge takes the accent instead, because the
    neutral pill would otherwise be lost on that item's own lighter fill: --panel2
-   and --rail-active are two neighbouring steps of the same ramp. It is the one
+   is one step above --rail-active on the same ramp. It is the one
    thing selection recolours around the icon (the disc under it keeps the
    project's tint either way), and the ring (the item's fill, per above) is what
    keeps the two apart. */
