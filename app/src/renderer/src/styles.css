@@ -2356,10 +2356,14 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
 }
 /* `:not(:disabled)` only to outrank the plain `button:hover` rule further down,
    which paints an accent border: a whole title in the accent color reads as a
-   field being edited rather than as a menu about to open. */
+   field being edited rather than as a menu about to open. Setting
+   border-color explicitly (rather than dropping the declaration) is what
+   actually outranks it — an unset property here still falls through to that
+   lower-specificity rule's border-color, since the cascade resolves per
+   property, not per rule. */
 .side-head-menu:hover:not(:disabled),
 .side-head-menu.open:not(:disabled) {
-  border-color: var(--border);
+  border-color: transparent;
   background: var(--panel2);
 }
 .side-head-caret {
