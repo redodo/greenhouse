@@ -2285,25 +2285,34 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   flex-direction: column;
   min-width: 0;
   user-select: none;
-  /* This pane ends where the status bar's card does, not a card's height above
-     it: its lists run on underneath the card (see .status-bar), so a row
-     leaving the viewport goes behind the bar rather than being cut off early.
-     The padding is the little of the card's bottom gap that this pane's own
-     frame doesn't already account for, and it is what stops a half-row from
-     showing in the strip under the card.
-     --list-foot is then exactly the card's height, and each scroller reads it
-     for its own bottom padding and for where it paints its bottom scroll
-     shadow (.task-list / .tree / .codebase-results): the last row can still be
-     scrolled clear of the card, and the fade that means "more below" sits where
-     the rows disappear instead of behind the card. */
-  padding-bottom: calc(var(--status-bar-inset) - var(--workspace-frame));
-  --list-foot: var(--status-bar-h);
+}
+/* Keeping this pane clear of the status bar's card is the main window's
+   business, so it is stated for a sidebar inside a .workspace rather than for
+   every .sidebar (a capture harness mounts one on its own, with no bar over it).
+   The pane stops just under the top edge of the card (see .status-bar) rather
+   than running the full height of the window behind it: the padding is the
+   card's height plus the little of its bottom gap that this pane's own frame
+   doesn't already account for, less a 4px overlap. That overlap is what a row
+   leaving the viewport disappears into, and 4px is inside the drop shadow the
+   card already casts upward, so the card's own shadow is the edge the rows go
+   under. It stays smaller than every one of these scrollers' own bottom padding
+   (.task-list / .tree / .codebase-results), so nothing that can be scrolled to
+   ends up behind the card.
+   Since the card's shadow marks that edge, the lists paint no bottom scroll
+   fade of their own here: --list-fade-bottom turns it off, and the project
+   window (no bar) turns it back on below. */
+.workspace .sidebar {
+  padding-bottom: calc(
+    var(--status-bar-h) + var(--status-bar-inset) - var(--workspace-frame) - 4px
+  );
+  --list-fade-bottom: 0px;
 }
 /* A project window has no rail, and so no status bar either: nothing to keep
-   clear of. */
+   clear of, and the bottom scroll fade is the only thing left to mark where the
+   rows run out. */
 .workspace.no-rail .sidebar {
   padding-bottom: 0;
-  --list-foot: 0px;
+  --list-fade-bottom: 9px;
 }
 .resizer {
   flex: 0 0 5px;
@@ -2715,8 +2724,7 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
 .codebase-results {
   flex: 1;
   overflow-y: auto;
-  /* The foot clears the status bar, like the tree's and the request list's. */
-  padding: 4px 0 calc(8px + var(--list-foot, 0px));
+  padding: 4px 0 8px;
   font-size: var(--code-font-size);
   direction: rtl; /* scrollbar on the left, like .task-list above */
 }
@@ -2865,10 +2873,7 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
 .task-list {
   list-style: none;
   margin: 0;
-  /* The bottom padding clears the status bar as well as its own 20px, so the
-     last row can be scrolled out from under the card (see .sidebar's
-     --list-foot). */
-  padding: 0 0 calc(20px + var(--list-foot, 0px)) 0;
+  padding: 0 0 20px 0;
   overflow-y: scroll;
   flex: 1;
   /* makes each row's offsetParent the list itself, so useFlipMove's
@@ -2923,11 +2928,7 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   --scroll-shadow-bottom: 0px;
   background-image: linear-gradient(to bottom, var(--scroll-shadow), transparent),
     linear-gradient(to top, var(--scroll-shadow), transparent);
-  /* The bottom fade sits --list-foot up from the bottom edge rather than on it:
-     in the main window that is exactly where the status bar's card begins, so
-     the fade marks where rows go under the card instead of being hidden behind
-     it. It is 0 everywhere there is no bar. */
-  background-position: center top, left 50% bottom var(--list-foot, 0px);
+  background-position: center top, center bottom;
   background-size: 100% var(--scroll-shadow-top), 100% var(--scroll-shadow-bottom);
   background-repeat: no-repeat;
   background-attachment: scroll;
@@ -2937,9 +2938,14 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
 .tree[data-shadow-top='on'] {
   --scroll-shadow-top: 9px;
 }
+/* The bottom fade is the sidebar's to withhold: where the status bar's card
+   covers this edge (the main window) it would draw a second shadow a few pixels
+   above the one the card already casts, so .sidebar sets --list-fade-bottom to
+   0 there and back to 9px in a project window, which has no bar. The fallback
+   is for a list mounted outside a sidebar. */
 .task-list[data-shadow-bottom='on'],
 .tree[data-shadow-bottom='on'] {
-  --scroll-shadow-bottom: 9px;
+  --scroll-shadow-bottom: var(--list-fade-bottom, 9px);
 }
 @media (prefers-reduced-motion: reduce) {
   .task-list,
@@ -10408,7 +10414,7 @@ code {
 .tree {
   flex: 1;
   overflow-y: auto;
-  padding: 6px 0 calc(6px + var(--list-foot, 0px)) 0;
+  padding: 6px 0;
   font-size: 13px;
   transform: scaleX(-1); /* scrollbar on the left, via the mirror trick — see .task-list above */
 }
