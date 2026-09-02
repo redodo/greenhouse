@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef } from 'react';
 
-// A hover popover that sits in a *gap* beside its trigger (the nav rail's usage
-// and Claude widgets: 8px to the right of the rail item) can't be reached with
+// A hover popover that sits in a *gap* beside its trigger (the status bar's
+// usage and Claude widgets: 8px above the item) can't be reached with
 // the pointer if leaving the trigger closes it — by the time the pointer has
 // crossed the gap the popover is gone, and any button inside it is
 // unclickable. The fix is the one Amazon's mega-menu made familiar: while the
@@ -49,12 +49,17 @@ function inTriangle(a: Pt, b: Pt, c: Pt, p: Pt): boolean {
   return (d1 >= 0 && d2 >= 0 && d3 >= 0) || (d1 <= 0 && d2 <= 0 && d3 <= 0);
 }
 
-// The triangle from `from` to whichever vertical edge of `el` faces it — these
-// popovers sit left or right of their trigger, never above or below, so the
-// facing edge is always a vertical one.
+// The triangle from `from` to whichever edge of `el` faces it. A popover above
+// or below its trigger (the status bar's widgets) faces a horizontal edge; one
+// beside it faces a vertical one, and a point level with the rect vertically is
+// beside it by definition.
 function towards(el: Element | null, from: Pt, p: Pt): boolean {
   if (!el) return false;
   const r = el.getBoundingClientRect();
+  if (from.y < r.top || from.y > r.bottom) {
+    const y = from.y < r.top ? r.top : r.bottom;
+    return inTriangle(from, { x: r.left, y }, { x: r.right, y }, p);
+  }
   const x = from.x <= r.left ? r.left : r.right;
   return inTriangle(from, { x, y: r.top }, { x, y: r.bottom }, p);
 }

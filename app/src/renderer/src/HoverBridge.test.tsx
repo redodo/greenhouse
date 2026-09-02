@@ -4,15 +4,15 @@ import { act, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import UsageBars from './UsageBars';
 
-// The rail popovers sit in a gap beside their trigger, so the pointer has to be
-// allowed to travel across that gap without the popover closing under it — see
-// hover-bridge.ts. jsdom lays nothing out, so both rects are stubbed to the
-// geometry the real rail has: a 40px-wide rail item with the 280px popover 8px
-// to its right.
-const RAIL = { left: 0, top: 100, right: 40, bottom: 140, width: 40, height: 40, x: 0, y: 100 };
-const POPOVER = { left: 48, top: 80, right: 328, bottom: 300, width: 280, height: 220, x: 48, y: 80 };
+// The status bar's popovers sit in a gap above their trigger, so the pointer has
+// to be allowed to travel across that gap without the popover closing under it.
+// See hover-bridge.ts. jsdom lays nothing out, so both rects are stubbed to the
+// geometry the real status bar has: a 50px-wide item at the foot of the window
+// with the 280px popover 8px above it.
+const ITEM = { left: 60, top: 700, right: 110, bottom: 740, width: 50, height: 40, x: 60, y: 700 };
+const POPOVER = { left: 60, top: 472, right: 340, bottom: 692, width: 280, height: 220, x: 60, y: 472 };
 
-function stub(el: Element, r: typeof RAIL) {
+function stub(el: Element, r: typeof ITEM) {
   el.getBoundingClientRect = () => ({ ...r, toJSON: () => r }) as DOMRect;
 }
 
@@ -27,15 +27,15 @@ function popover(): HTMLElement | null {
 async function openThenLeave() {
   render(<UsageBars />);
   await screen.findByText('Usage');
-  stub(widget(), RAIL);
+  stub(widget(), ITEM);
   await userEvent.hover(widget());
   expect(popover()).toBeInTheDocument();
   stub(popover()!, POPOVER);
-  // Left the rail item at its right edge, heading for the popover.
-  fireEvent.mouseLeave(widget(), { clientX: 40, clientY: 120 });
+  // Left the item at its top edge, heading up for the popover.
+  fireEvent.mouseLeave(widget(), { clientX: 85, clientY: 700 });
 }
 
-describe('rail popover hover bridge', () => {
+describe('status bar popover hover bridge', () => {
   beforeEach(() => {
     const api = {
       usageStatus: vi
@@ -53,20 +53,21 @@ describe('rail popover hover bridge', () => {
   it('stays open while the pointer crosses the gap towards it', async () => {
     await openThenLeave();
 
-    fireEvent.mouseMove(window, { clientX: 44, clientY: 122 });
+    fireEvent.mouseMove(window, { clientX: 88, clientY: 696 });
     expect(popover()).toBeInTheDocument();
 
     // ...and the popover's own mouseenter takes over from there.
     fireEvent.mouseEnter(popover()!);
-    fireEvent.mouseMove(window, { clientX: 200, clientY: 250 });
+    fireEvent.mouseMove(window, { clientX: 200, clientY: 550 });
     expect(popover()).toBeInTheDocument();
   });
 
   it('closes at once when the pointer moves somewhere the popover is not', async () => {
     await openThenLeave();
 
-    // Straight down the rail: past the popover's edge, but nowhere near it.
-    fireEvent.mouseMove(window, { clientX: 44, clientY: 420 });
+    // Sideways along the bar: level with the item it just left, and so heading
+    // for the item beside it rather than for the popover overhead.
+    fireEvent.mouseMove(window, { clientX: 300, clientY: 720 });
     expect(popover()).not.toBeInTheDocument();
   });
 
@@ -74,7 +75,7 @@ describe('rail popover hover bridge', () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     await openThenLeave();
 
-    fireEvent.mouseMove(window, { clientX: 44, clientY: 122 });
+    fireEvent.mouseMove(window, { clientX: 88, clientY: 696 });
     expect(popover()).toBeInTheDocument();
 
     await act(async () => {

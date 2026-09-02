@@ -5,18 +5,22 @@ import type { ClaudeUpdateStatus } from './env';
 import { useHoverBridge } from './hover-bridge';
 import { agoText, exactText } from './time-ago';
 
-// Sidebar nav-rail widget, sitting directly above UsageBars: shows whether the
+// Status-bar widget, sitting directly left of UsageBars: shows whether the
 // sandbox image's baked-in Claude Code CLI is behind npm's published `latest`
 // (orchestrator/src/claude-version.ts) and, when it is, a button to rebuild
-// the image. Same hover-popover shape as UsageBars — a quiet rail icon at
-// rest, detail on hover — so the two widgets read as one family. No `title`
+// the image. Same hover-popover shape as UsageBars (a quiet icon at
+// rest, detail on hover), so the two widgets read as one family. No `title`
 // alongside it: the popover already names and explains this control on the
 // same hover, and a browser tooltip stacked on top of it would just be a
 // second, slower-appearing one saying less.
 export default function ClaudeCodeUpdate(): React.ReactElement {
   const [status, setStatus] = useState<ClaudeUpdateStatus | null>(null);
   const [hover, setHover] = useState(false);
-  const [pos, setPos] = useState<{ top: number; left: number } | null>(null);
+  // The popover opens upwards, so it is anchored by its own bottom edge rather
+  // than its top: the status bar is at the foot of the window, and pinning the
+  // bottom keeps the popover against the item whatever height its contents come
+  // out at, with no estimate to keep in step.
+  const [pos, setPos] = useState<{ bottom: number; left: number } | null>(null);
   const [updating, setUpdating] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   const popRef = useRef<HTMLDivElement>(null);
@@ -35,8 +39,13 @@ export default function ClaudeCodeUpdate(): React.ReactElement {
     bridge.cancel();
     const r = ref.current?.getBoundingClientRect();
     if (!r) return;
-    const estHeight = 160;
-    setPos({ top: Math.max(8, Math.min(r.top, window.innerHeight - estHeight - 12)), left: r.right + 8 });
+    // Left-aligned with the item and slid back inside the window if that would
+    // hang it off the right edge; POPOVER_W mirrors .usage-popover's width.
+    const POPOVER_W = 280;
+    setPos({
+      bottom: window.innerHeight - r.top + 8,
+      left: Math.max(8, Math.min(r.left, window.innerWidth - POPOVER_W - 8)),
+    });
     setHover(true);
   };
   const hidePopover = (e: React.MouseEvent) => bridge.arm(e);
@@ -82,7 +91,7 @@ export default function ClaudeCodeUpdate(): React.ReactElement {
           <div
             className="usage-popover"
             ref={popRef}
-            style={{ top: pos.top, left: pos.left }}
+            style={{ bottom: pos.bottom, left: pos.left }}
             onMouseEnter={() => {
               bridge.cancel();
               setHover(true);

@@ -6,8 +6,8 @@ import { overlayHoldsKeyboard } from './overlay-escape';
 import { useHoverBridge } from './hover-bridge';
 import { agoText } from './time-ago';
 
-// Sidebar usage widget: two or three thin progress bars (5h session / weekly /
-// the weekly limit scoped to one model, when the plan has one) in the nav rail,
+// Usage widget: two or three thin progress bars (5h session / weekly /
+// the weekly limit scoped to one model, when the plan has one) in the status bar,
 // with a detail popover on hover or while `u` is held — mirrors claude.ai's
 // own "Usage limits" settings page. Data comes from the same undocumented
 // account-usage endpoint that page and the Claude Code CLI itself read from
@@ -17,7 +17,7 @@ import { agoText } from './time-ago';
 //
 // The orchestrator answers with one entry per usage account, so a human with
 // more than one full-login subscription gets *all* of them, side by side: a
-// column of bars per account in the rail icon, a labelled column per account in
+// column of bars per account in the status-bar icon, a labelled column per account in
 // the popover. One account renders exactly as it always did — no label, no
 // column rules — since there's nothing to tell apart.
 
@@ -130,7 +130,9 @@ export default function UsageBars({ onOpenLogin }: { onOpenLogin?: () => void })
   // Held-key disclosure, tracked separately from `hover` so releasing `u` can't
   // close a popover the pointer is still over, and vice versa.
   const [held, setHeld] = useState(false);
-  const [pos, setPos] = useState<{ top: number; left: number } | null>(null);
+  // Anchored by its own bottom edge, since it opens upwards out of the status
+  // bar at the foot of the window. See the placement below.
+  const [pos, setPos] = useState<{ bottom: number; left: number } | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   const popRef = useRef<HTMLDivElement>(null);
@@ -167,25 +169,21 @@ export default function UsageBars({ onOpenLogin }: { onOpenLogin?: () => void })
   // width estimate current without re-registering.
   const countRef = useRef(1);
   countRef.current = accounts.length;
-  // Same reason: the popover is a row taller once there's a scoped bar in it,
-  // and the placement clamp has to know that at keydown time.
-  const scopedRef = useRef(false);
-  scopedRef.current = showScoped;
-
   const placePopover = () => {
     const r = ref.current?.getBoundingClientRect();
     if (!r) return false;
-    const estHeight = scopedRef.current ? 254 : 220;
     // Widths mirror .usage-popover / .usage-account in styles.css: a 252px
     // column each, 33px between them (16px gutter + the rule and its padding),
-    // 30px of padding and border. A rail-anchored popover this wide can run off
-    // the right edge of a narrow window, so it gets clamped the same way the
-    // height already is.
+    // 30px of padding and border. A popover this wide can run off the right
+    // edge of a narrow window, so it is slid back inside.
     const n = countRef.current;
     const estWidth = n > 1 ? 30 + n * 252 + (n - 1) * 33 : 280;
+    // Upwards out of the status bar, pinned to the item's top edge: anchoring
+    // the popover's bottom rather than its top means its height (a row taller
+    // with a scoped bar, taller again with an error in it) needs no estimate.
     setPos({
-      top: Math.max(8, Math.min(r.top, window.innerHeight - estHeight - 12)),
-      left: Math.max(8, Math.min(r.right + 8, window.innerWidth - estWidth - 8)),
+      bottom: window.innerHeight - r.top + 8,
+      left: Math.max(8, Math.min(r.left, window.innerWidth - estWidth - 8)),
     });
     return true;
   };
@@ -272,7 +270,7 @@ export default function UsageBars({ onOpenLogin }: { onOpenLogin?: () => void })
           <div
             className={`usage-popover${accounts.length > 1 ? ' usage-popover-multi' : ''}`}
             ref={popRef}
-            style={{ top: pos.top, left: pos.left }}
+            style={{ bottom: pos.bottom, left: pos.left }}
             onMouseEnter={() => {
               bridge.cancel();
               setHover(true);
