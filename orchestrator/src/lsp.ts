@@ -644,6 +644,11 @@ export type LspSource = {
   hostDir: string;
   containerName: string;
   cacheVol: string;
+  // `podman run --label` arguments identifying this container as ours and saying
+  // which project and request it is indexing (containers.ts's labelArgs). The
+  // caller builds them, because what a source belongs to is the Orchestrator's
+  // knowledge rather than this manager's.
+  labels?: string[];
   // A string names the image; a thunk resolves (and may build) the project's
   // own. Absent means the base image, which is what a caller with no project
   // image to offer passes.
@@ -1031,6 +1036,7 @@ export class LspManager {
       await run(['rm', '-f', name]).catch(() => {});
       const { code, err } = await run([
         'run', '-d', '--name', name,
+        ...(source.labels ?? []),
         // …and `--init`, for the same reason the agent's container gets one
         // (orchestrator.ts's ensureContainer): with `sleep` as PID 1 nothing
         // ever calls wait(), so every language server we exec in here — and

@@ -31,12 +31,14 @@ import type { LiveRevisionStatus } from '../src/live-revision.ts';
 
 const ctl = {
   argv: [] as string[][],
+  psJson: '[]', // what `podman ps` answers with, for the container overview
   buildInput: null as Buffer | string | null, // what was piped to `podman build -`, i.e. a demo's archive
   serving: true, // does the published port answer once the container is up?
   buildCode: 0,
   logStreamKilled: 0,
   reset() {
     this.argv = [];
+    this.psJson = '[]';
     this.buildInput = null;
     this.serving = true;
     this.buildCode = 0;
@@ -55,6 +57,7 @@ mock.module(podmanUrl, {
         opts?.onLine?.('COMMIT greenhouse-live-revision');
         return { code: ctl.buildCode, out: '', err: ctl.buildCode ? 'boom' : '' };
       }
+      if (args[0] === 'ps') return { code: 0, out: ctl.psJson, err: '' };
       if (args[0] === 'logs' && args.includes('-f')) {
         // What a start script says while it seeds its data, as `podman logs -f`
         // streams it. The caller kills this child rather than waiting for it.
@@ -267,6 +270,41 @@ test('launching builds the revision and publishes one loopback port', async () =
   ctl.argv = [];
   await orch.launchLiveRevision(source);
   assert.equal(ctl.argv.filter((a) => a[0] === 'build').length, 0);
+  orch.stop().catch(() => {});
+});
+
+// The status bar's container overview (src/containers.ts) reads what a container
+// is out of the labels it was created with, because a Live Revision's name is a
+// hash of its source key and says nothing. This pins that a launch really
+// applies them, and that the overview then attributes the container to its
+// project and to the revision being served.
+test('a launched revision labels its container with what it is serving', async () => {
+  ctl.reset();
+  const { dir, sha } = repoWith({ '.greenhouse/live-revision/Containerfile': CONTAINERFILE });
+  const orch = makeOrch();
+  seedProject(orch, dir);
+
+  await orch.launchLiveRevision({ kind: 'codebase', projectId: 'p1', revision: sha } as CodeSource);
+  const run = ctl.argv.find((a) => a[0] === 'run')!;
+  const name = run[run.indexOf('--name') + 1];
+  assert.ok(run.includes('greenhouse.kind=live-revision'), 'labelled as a live revision');
+  assert.ok(run.includes('greenhouse.project=p1'));
+  assert.ok(run.includes(`greenhouse.detail=${sha}`), 'and with the revision it serves');
+
+  ctl.psJson = JSON.stringify([{
+    Names: [name],
+    Labels: {
+      'greenhouse.kind': 'live-revision',
+      'greenhouse.project': 'p1',
+      'greenhouse.detail': sha,
+    },
+    State: 'running',
+    Status: 'Up 1 second',
+  }]);
+  const [row] = await orch.listContainers();
+  assert.equal(row.kind, 'live-revision');
+  assert.equal(row.projectId, 'p1');
+  assert.equal(row.label, sha);
   orch.stop().catch(() => {});
 });
 

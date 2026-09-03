@@ -228,7 +228,7 @@ test('the human’s setting overrides the default timeout', () => {
   assert.equal(makeOrch({ lspIdleTimeoutSec: '90' }).lspIdleTimeoutMs(), 90_000);
 });
 
-test('containers are created with --init so orphans are reaped', async () => {
+test('containers are created with --init, and labelled with what they are', async () => {
   const orch = makeOrch();
   const t = Date.now();
   orch.db
@@ -245,6 +245,11 @@ test('containers are created with --init so orphans are reaped', async () => {
 
   const created = ctl.argv.find((a) => a[0] === 'run')!;
   assert.ok(created.includes('--init'), 'PID 1 must reap, or every orphan is a zombie forever');
+  // The labels the status bar's container overview reads (src/containers.ts):
+  // without them this container is indistinguishable from one the human started.
+  assert.ok(created.includes('greenhouse.kind=agent'));
+  assert.ok(created.includes('greenhouse.task=init0001'));
+  assert.ok(created.includes('greenhouse.project=proj'));
 });
 
 test('an idle LSP teardown keeps the index cache; a real one drops it', async () => {

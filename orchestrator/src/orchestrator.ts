@@ -101,6 +101,8 @@ import {
   fetchRemotesFor,
 } from './git.ts';
 import { countTree } from './scc.ts';
+import { labelArgs, listRunningContainers } from './containers.ts';
+import type { RunningContainer } from './containers.ts';
 import { distillCtx, distillEvent, distillLog } from './activity.ts';
 import type { StreamEvent } from './activity.ts';
 import type { SQLInputValue } from 'node:sqlite';
@@ -3033,6 +3035,7 @@ export class Orchestrator extends EventEmitter {
     const repoDir = this.hostRepoDir(task);
     return {
       ...this.taskLspNames(task),
+      labels: labelArgs({ kind: 'lsp', taskId: task.id, projectId: task.project_id }),
       hostDir: this.taskRepoDir(task),
       ...this.projectLspConfig(task.project_id, repoDir, task.base_branch),
     };
@@ -3156,6 +3159,7 @@ export class Orchestrator extends EventEmitter {
       hostDir,
       containerName: `greenhouse-lsp-cb-${safe}`,
       cacheVol: `greenhouse-lsp-cache-cb-${safe}`,
+      labels: labelArgs({ kind: 'lsp', projectId: project.id, detail: rev || 'working tree' }),
       // The Codebase tab indexes the human's own repo, so its `.greenhouse/`
       // config is read from whatever it has checked out (HEAD) rather than from a
       // task's base branch — there is no task, and no agent to gate against.
@@ -3575,6 +3579,7 @@ export class Orchestrator extends EventEmitter {
       hostDir: this.materializePrRevision(project, pr),
       containerName: `greenhouse-lsp-pr-${safe}`,
       cacheVol: `greenhouse-lsp-cache-pr-${safe}`,
+      labels: labelArgs({ kind: 'lsp', projectId: project.id, detail: `#${pr.number}` }),
       // Read from the PR's BASE tip (or the project's local overlay), NEVER the PR
       // head. This is load-bearing, not incidental reuse: `.greenhouse/Containerfile`
       // is fed to `podman build` and may contain RUN, so reading it from the head
@@ -5941,6 +5946,37 @@ export class Orchestrator extends EventEmitter {
     this.watcher.unwatch(task.id);
   }
 
+  // Every container this install has running or paused right now, each
+  // attributed to the request or project it belongs to, for the status bar's
+  // overview. Which container is what comes from the labels every one of them is
+  // created with (src/containers.ts); the only thing read here that a label
+  // cannot answer is a request's current title, which the task row holds.
+  //
+  // Paused counts as running because a request between turns is frozen rather
+  // than stopped. The exception to reading labels is an agent container created
+  // before this install labelled anything: the task table's `container` column
+  // holds the name ensureContainer really used, so those are matched by name
+  // until their request ends and are then labelled like everything else.
+  async listContainers(): Promise<RunningContainer[]> {
+    const tasks = this.db
+      .prepare<Pick<TaskRow, 'id' | 'title' | 'container' | 'project_id'>>(
+        `SELECT id, title, container, project_id FROM task`,
+      )
+      .all();
+    const byName = new Map(tasks.filter((t) => t.container).map((t) => [t.container as string, t]));
+    const byId = new Map(tasks.map((t) => [t.id, t]));
+
+    const rows = await listRunningContainers((name) => {
+      const task = byName.get(name);
+      return task ? { kind: 'agent', taskId: task.id, projectId: task.project_id } : null;
+    });
+    return rows.map((c) => {
+      const task = c.taskId ? byId.get(c.taskId) : undefined;
+      if (task) return { ...c, label: task.title || task.id };
+      return { ...c, label: c.detail ?? null };
+    });
+  }
+
   async ensureContainer(task: TaskRow, { recreate = false }: { recreate?: boolean } = {}): Promise<string> {
     const name = task.container || `greenhouse-${task.id}`;
     if (recreate && task.container) {
@@ -6168,7 +6204,9 @@ export class Orchestrator extends EventEmitter {
       // Costs no memory and fixes no memory — a zombie is a PID and a task_struct,
       // so this is a correctness/PID-exhaustion fix, not a footprint one.
       const { code, err } = await run([
-        'run', '-d', '--name', name, '--init', ...isolation, ...shm, ...cpuLimit, ...gpuDevices,
+        'run', '-d', '--name', name, '--init',
+        ...labelArgs({ kind: 'agent', taskId: task.id, projectId: task.project_id }),
+        ...isolation, ...shm, ...cpuLimit, ...gpuDevices,
         '--env-file', envFile,
         '-e', `TASK_ID=${task.id}`, '-e', `BASE_BRANCH=${task.base_branch}`,
         '-e', `TIP=${task.tip || ''}`,

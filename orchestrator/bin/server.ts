@@ -225,6 +225,7 @@ const handlers = {
   usageStatus: () => orch.getUsage(),
   refreshUsage: () => orch.refreshUsage(),
   claudeUpdateStatus: () => orch.getClaudeUpdate(),
+  listContainers: () => orch.listContainers(),
   // Not an Orchestrator method like everything else here: probing the host's
   // git/podman/claude/gh/rg reads nothing this install owns, so it needs no
   // handle on one (src/prerequisites.ts).

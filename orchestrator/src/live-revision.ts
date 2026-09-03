@@ -7,6 +7,7 @@ import { BuildLogFeed } from './build-log.ts';
 import { DEMO_CONTAINERFILE, readDemoArchive } from './demo-archive.ts';
 import { materializeRevision, resolveProjectConfigDir, resolveProjectConfigFile } from './git.ts';
 import { run, rm } from './podman.ts';
+import { labelArgs } from './containers.ts';
 import { errorMessage } from './errors.ts';
 import type { ChildProcess } from 'node:child_process';
 
@@ -405,6 +406,13 @@ export class LiveRevisionManager {
       await rm(container).catch(() => {});
       const { code, err, out } = await run([
         'run', '-d', '--name', container,
+        // What this container is, for the status bar's overview: its name is a
+        // hash of the source key and says nothing (containers.ts).
+        ...labelArgs({
+          kind: src.archive ? 'demo' : 'live-revision',
+          projectId: src.projectId,
+          detail: src.label,
+        }),
         // §4.4: the one privilege a Live Revision gets beyond the default. Its
         // reach is the container's own mount namespace (it is what fuse-overlayfs
         // needs), and it is what lets a project whose Live Revision runs
