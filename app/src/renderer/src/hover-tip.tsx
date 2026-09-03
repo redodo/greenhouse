@@ -10,7 +10,10 @@ import { createPortal } from 'react-dom';
 // It is portaled and position:fixed, so a scrolling or clipping ancestor can
 // never cut it off. The default shape is one short line on a flat chip, the
 // GitHub tooltip shape, sitting to the right of its control and vertically
-// centered on it (`placement: 'right'`, the nav rail's shape); passing
+// centered on it (`placement: 'right'`, the nav rail's shape). `placement:
+// 'left'` is that same chip on the other side, for a control near the right
+// edge of the window, where a right-placed tip would be pushed off screen or
+// would cover the panel the control belongs to; passing
 // `placement: 'below'` instead sits it under the control, for a wider dl/dt/dd
 // body such as a stat breakdown (and `estimatedHeight` flips it above the
 // control when there isn't room below). Such a card hangs off the control's
@@ -65,7 +68,7 @@ function tabbedHere(): boolean {
 }
 
 type Pos = { top: number; left: number; side?: Side; maxWidth?: number; maxHeight?: number };
-type Placement = 'right' | 'below' | 'best-side';
+type Placement = 'right' | 'left' | 'below' | 'best-side';
 type Align = 'center' | 'start';
 // The sides `best-side` will consider, in the order it prefers them when two
 // come out the same size.
@@ -205,6 +208,11 @@ export function useHoverTip<E extends HTMLElement = HTMLButtonElement, A extends
         top: flip ? r.top - estimatedHeight! - g : below,
         left: align === 'center' ? r.left + r.width / 2 : r.left,
       });
+    } else if (placement === 'left') {
+      // To the control's left, centered on it. `left` is where the tip's own
+      // right edge goes; the card pulls itself back over it in CSS, because its
+      // width is its text's and is not known here.
+      setPos({ top: r.top + r.height / 2, left: r.left - g });
     } else {
       // To the control's right, centered on it: the default shape, for the
       // left nav rail, where there is nothing to the left to sit over.
@@ -247,6 +255,8 @@ export function useHoverTip<E extends HTMLElement = HTMLButtonElement, A extends
       createPortal(
         <div
           className={`hover-tip${placement === 'below' ? ' hover-tip-below' : ''}${
+            placement === 'left' ? ' hover-tip-left' : ''
+          }${
             pos.side ? ` hover-tip-side-${pos.side}` : ''
           }${centered ? ' hover-tip-center' : ''}${className ? ` ${className}` : ''}`}
           role="tooltip"

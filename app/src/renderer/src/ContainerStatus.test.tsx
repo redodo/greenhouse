@@ -65,10 +65,36 @@ describe('ContainerStatus', () => {
 
     await screen.findByText('Add a container overview');
     const row = document.querySelector('.container-row') as HTMLElement;
-    // The title is the row's long form, the kind included.
-    expect(row.title).toMatch(/^Request agent\n/);
+    // The title is the row's long form: the container's own name, its image and
+    // podman's status. The kind is the kind glyph's tooltip instead.
+    expect(row.title).toMatch(/^greenhouse-1a2b3c4d\n/);
     expect(row.querySelector('.container-row-kind svg')).toBeInTheDocument();
     expect(row.querySelector('.container-row-project')).toHaveTextContent('GR');
+  });
+
+  // Each glyph names itself, since neither drawing says in words what it is.
+  // Both tooltips are placed to the left of their glyph, because the popover
+  // holding them hangs off the right end of the status bar.
+  it('names the kind glyph and the project disc on hover', async () => {
+    installApi([container()]);
+    render(<ContainerStatus projects={PROJECTS} />);
+    await userEvent.hover(widget());
+
+    await screen.findByText('Add a container overview');
+    const row = document.querySelector('.container-row') as HTMLElement;
+
+    await userEvent.hover(row.querySelector('.container-row-kind') as HTMLElement);
+    const kindTip = await screen.findByRole('tooltip');
+    expect(kindTip.textContent).toBe('Agent');
+    expect(kindTip).toHaveClass('hover-tip-left');
+
+    // Each `hover()` is its own pointer session, so the first glyph is left
+    // explicitly rather than by the move to the second.
+    await userEvent.unhover(row.querySelector('.container-row-kind') as HTMLElement);
+    await userEvent.hover(row.querySelector('.container-row-project') as HTMLElement);
+    const projectTip = await screen.findByRole('tooltip');
+    expect(projectTip.textContent).toBe('Greenhouse');
+    expect(projectTip).toHaveClass('hover-tip-left');
   });
 
   it('leaves the project disc empty for a container no project claims', async () => {
@@ -78,8 +104,12 @@ describe('ContainerStatus', () => {
 
     await screen.findByText('Live demo');
     const row = document.querySelector('.container-row') as HTMLElement;
-    expect(row.title).toMatch(/^Live demo\n/);
+    expect(row.title).toMatch(/^greenhouse-1a2b3c4d\n/);
     expect(row.querySelector('.container-row-project')).toBeEmptyDOMElement();
+
+    // No project, no name to state: the empty slot shows no tooltip either.
+    await userEvent.hover(row.querySelector('.container-row-project') as HTMLElement);
+    expect(screen.queryByRole('tooltip')).not.toBeInTheDocument();
   });
 
   // A request between turns is paused, not stopped: it still holds its clone and

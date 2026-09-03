@@ -1830,6 +1830,26 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   background: var(--text);
   color: var(--bg);
 }
+/* `placement: 'left'` (a chip beside a control near the right edge of the
+   window, e.g. the container overview's rows): `left` is where the chip's right
+   edge goes, so it pulls itself back over that point by its own width, which is
+   its text's and so isn't known when the position is computed. It slides in from
+   the control's side for the same reason the default chip slides in from its
+   own: the movement reads as the tip coming out of what it names. */
+.hover-tip-left {
+  transform: translate(-100%, -50%);
+  animation-name: hover-tip-in-left;
+}
+@keyframes hover-tip-in-left {
+  from {
+    opacity: 0;
+    translate: 3px 0;
+  }
+  to {
+    opacity: 1;
+    translate: 0 0;
+  }
+}
 /* `placement: 'below'` (a stat breakdown under its trigger) isn't centered on
    the trigger, so it doesn't want the right-placement centering transform. */
 .hover-tip-below {

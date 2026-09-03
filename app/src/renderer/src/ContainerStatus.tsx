@@ -4,6 +4,7 @@ import { AgentIcon, ContainersIcon, LiveRevisionIcon, LspIcon } from './icons';
 import type { Project, RunningContainer } from './env';
 import { ProjectGlyph, tintHue } from './project-icon';
 import { useHoverBridge } from './hover-bridge';
+import { useHoverTip } from './hover-tip';
 import { agoText } from './time-ago';
 
 // Status-bar widget at the right end of the bar: how many containers podman has
@@ -36,7 +37,7 @@ const KIND_ORDER = ['agent', 'lsp', 'live-revision', 'demo'] as const;
 // demo takes the Live Revision's play button because it is one: an archive of a
 // revision, built and served the same way.
 const KINDS: Record<RunningContainer['kind'], { icon: React.ComponentType; label: string }> = {
-  agent: { icon: AgentIcon, label: 'Request agent' },
+  agent: { icon: AgentIcon, label: 'Agent' },
   lsp: { icon: LspIcon, label: 'Language server' },
   'live-revision': { icon: LiveRevisionIcon, label: 'Live revision' },
   demo: { icon: LiveRevisionIcon, label: 'Live demo' },
@@ -55,6 +56,58 @@ function rowState(c: RunningContainer, nowMs: number): string {
   // than this column can spend on a container that just started: it is the row's
   // name that has to fit.
   return `Up ${ago === 'less than a minute ago' ? 'just now' : ago}`;
+}
+
+// One container. The two glyphs at the head of the row each name themselves on
+// hover, since neither the robot head nor the project's disc says in words what
+// it stands for. Both tips are placed to the left: the popover hangs off the
+// right end of the status bar, so a tip to the right of a glyph would be pushed
+// against the window's edge or over the popover's own rows.
+function ContainerRow({
+  container: c,
+  project,
+  nowMs,
+}: {
+  container: RunningContainer;
+  project: Project | undefined;
+  nowMs: number;
+}): React.ReactElement {
+  const kind = KINDS[c.kind];
+  const kindTip = useHoverTip<HTMLSpanElement, HTMLSpanElement>(kind.label, { placement: 'left' });
+  const projectTip = useHoverTip<HTMLSpanElement, HTMLSpanElement>(project?.name ?? '', {
+    placement: 'left',
+  });
+  return (
+    // `title` holds what the row has no width for: the container's own name, the
+    // image it was started from and podman's own status line. Which kind of
+    // container it is used to be the first of those lines and is now the kind
+    // glyph's own tip.
+    <div className="container-row" title={`${c.name}\n${c.image}\n${c.status}`}>
+      {/* An empty `title` on each glyph, so the row's title above doesn't come
+          up a second later underneath the glyph's own tip. */}
+      <span className="container-row-kind" title="" {...kindTip.triggerProps}>
+        <kind.icon />
+        {kindTip.tip}
+      </span>
+      {/* The same disc the nav rail draws this project with, at row size. A
+          container whose project is gone (a deleted one, a launch from an
+          earlier run of the app) leaves the slot empty rather than collapsing
+          it, so the names stay in one column, and has no tip to show. */}
+      <span
+        className="container-row-project"
+        style={{ '--tint-hue': project ? tintHue(project.name) : 0 } as React.CSSProperties}
+        title=""
+        {...projectTip.triggerProps}
+      >
+        {project && <ProjectGlyph name={project.name} icon={project.icon} />}
+        {project && projectTip.tip}
+      </span>
+      <span className="container-row-name">{c.label || c.name}</span>
+      <span className={`container-row-state${c.state === 'paused' ? ' paused' : ''}`}>
+        {rowState(c, nowMs)}
+      </span>
+    </div>
+  );
 }
 
 export default function ContainerStatus({
@@ -170,40 +223,14 @@ export default function ContainerStatus({
               </span>
             </div>
 
-            {rows.map((c) => {
-              const kind = KINDS[c.kind];
-              const project = c.projectId ? projects[c.projectId] : undefined;
-              return (
-                // `title` holds what the row has no width for: which kind of
-                // container this is in words, its own name, the image it was
-                // started from and podman's own status line.
-                <div
-                  className="container-row"
-                  key={c.name}
-                  title={`${kind.label}\n${c.name}\n${c.image}\n${c.status}`}
-                >
-                  <span className="container-row-kind">
-                    <kind.icon />
-                  </span>
-                  {/* The same disc the nav rail draws this project with, at row
-                      size. A container whose project is gone (a deleted one, a
-                      launch from an earlier run of the app) leaves the slot
-                      empty rather than collapsing it, so the names stay in one
-                      column. */}
-                  <span
-                    className="container-row-project"
-                    style={{ '--tint-hue': project ? tintHue(project.name) : 0 } as React.CSSProperties}
-                    title={project?.name}
-                  >
-                    {project && <ProjectGlyph name={project.name} icon={project.icon} />}
-                  </span>
-                  <span className="container-row-name">{c.label || c.name}</span>
-                  <span className={`container-row-state${c.state === 'paused' ? ' paused' : ''}`}>
-                    {rowState(c, now)}
-                  </span>
-                </div>
-              );
-            })}
+            {rows.map((c) => (
+              <ContainerRow
+                key={c.name}
+                container={c}
+                project={c.projectId ? projects[c.projectId] : undefined}
+                nowMs={now}
+              />
+            ))}
 
             {containers && !containers.length && !error && (
               <div className="usage-popover-foot">Nothing is running</div>
