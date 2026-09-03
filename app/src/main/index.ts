@@ -657,6 +657,44 @@ function flushWindowSize(kind: WindowKind): void {
   windowState().persist();
 }
 
+// The app paints its own title bar strip (design/window-chrome.md), so every
+// window is created with the operating system's hidden. On macOS that keeps the
+// traffic lights, which the system goes on drawing over our content. On Windows
+// and Linux nothing would be drawn, so Electron is asked for the window-controls
+// overlay instead: it paints the minimize/maximize/close cluster over the strip
+// and defines the env(titlebar-area-*) CSS variables the renderer sizes the
+// strip from. TITLE_BAR_HEIGHT is the fallback the renderer's CSS uses where
+// those variables do not exist, which is macOS.
+const TITLE_BAR_HEIGHT = 34;
+
+// The overlay's colors have to match what the renderer paints behind them, or
+// the cluster reads as a differently colored block in the corner. Only the
+// renderer can resolve them, since the palette is CSS (28 themes x 2 modes), so
+// it reports them per window and they are remembered here for the *next* window
+// to be created with. The literals are the default theme's rail color, used
+// only until the first page reports.
+let titleBarColors = { color: '#e9e7f2', symbolColor: '#3a3450' };
+
+function titleBarOptions(): Electron.BrowserWindowConstructorOptions {
+  if (process.platform === 'darwin') return { titleBarStyle: 'hidden' };
+  return {
+    titleBarStyle: 'hidden',
+    titleBarOverlay: { ...titleBarColors, height: TITLE_BAR_HEIGHT },
+  };
+}
+
+// Fullscreen stops the window controls being drawn on every platform, and no
+// platform says so in a way CSS can rely on: macOS has no overlay to report at
+// all, and the Electron this app pins goes on reporting a title bar area in
+// fullscreen while painting no buttons in it (design/window-chrome.md's table).
+// So the page is told here instead, and its strip collapses off this event
+// rather than off the environment variables.
+function enableTitleBar(win: BrowserWindow): void {
+  const send = (on: boolean): void => win.webContents.send('window:fullscreen', on);
+  win.on('enter-full-screen', () => send(true));
+  win.on('leave-full-screen', () => send(false));
+}
+
 function createWindow(): void {
   const saved = loadMainWindowState();
   mainWin = new BrowserWindow({
@@ -668,10 +706,12 @@ function createWindow(): void {
     minHeight: MIN_HEIGHT,
     title: 'Greenhouse',
     icon,
+    ...titleBarOptions(),
     webPreferences: WEB_PREFERENCES,
   });
   if (saved?.isMaximized) mainWin.maximize();
   else if (saved?.isMinimized) mainWin.minimize();
+  enableTitleBar(mainWin);
   enableZoom(mainWin);
   enableContextMenu(mainWin);
   enableDevToolsGuard(mainWin);
@@ -718,7 +758,11 @@ function spawnWindow(
   const fit = (want: number, min: number, available: number): number =>
     Math.max(min, Math.min(want, available - 60));
   const w = fit(remembered?.width ?? width, MIN_WIDTH, area.width);
-  const h = fit(remembered?.height ?? height, MIN_HEIGHT, area.height);
+  // A caller sizing by content asked for room for its form, and our own title
+  // bar strip is inside that content area, so it needs the strip's height on
+  // top or the form opens that much shorter than it was measured to be.
+  const wanted = remembered?.height ?? (opts.contentSize ? height + TITLE_BAR_HEIGHT : height);
+  const h = fit(wanted, MIN_HEIGHT, area.height);
   const winOpts: Electron.BrowserWindowConstructorOptions = {
     width: w,
     height: h,
@@ -731,6 +775,7 @@ function spawnWindow(
     // it must not be read as a content size: that would add the frame back on
     // every reopen and the window would creep larger each time.
     useContentSize: remembered ? false : opts.contentSize,
+    ...titleBarOptions(),
     webPreferences: WEB_PREFERENCES,
   };
   if (opts.centerOnMain && mainWin) {
@@ -745,6 +790,7 @@ function spawnWindow(
     winOpts.center = true;
   }
   const win = new BrowserWindow(winOpts);
+  enableTitleBar(win);
   enableZoom(win);
   enableContextMenu(win);
   enableDevToolsGuard(win);
@@ -1061,6 +1107,22 @@ app.whenReady().then(async () => {
   ipcMain.on('open-live-revision', (_e, source: unknown, label: string) =>
     openLiveRevisionWindow(source, label),
   );
+  // The colors the window-controls overlay is painted in, resolved from the
+  // current theme by the page that is painting the strip behind it (TitleBar.tsx).
+  // Applied to the window that reported them and kept for the next window created.
+  ipcMain.on('set-title-bar-colors', (e, colors: { color: string; symbolColor: string }) => {
+    titleBarColors = { color: colors.color, symbolColor: colors.symbolColor };
+    if (process.platform === 'darwin') return; // the OS draws the lights; there is no overlay to color
+    try {
+      BrowserWindow.fromWebContents(e.sender)?.setTitleBarOverlay({
+        ...titleBarColors,
+        height: TITLE_BAR_HEIGHT,
+      });
+    } catch {
+      // A platform that ignored titleBarOverlay at creation rejects this too;
+      // the strip is still painted, only the buttons keep their old color.
+    }
+  });
   // Ctrl+scroll zoom: the renderer detects ctrl+wheel (see zoom-wheel.ts) and
   // reports a step here, mirroring enableZoom's Ctrl+=/- keyboard handling.
   ipcMain.on('zoom-by', (e, delta: number) => {

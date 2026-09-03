@@ -256,6 +256,15 @@ Renderer (React, app/src/renderer)  ──ipcRenderer.invoke──►  Main (Ele
   `app/src/main/orchestrator-client.ts` bridges the newline-JSON stdio protocol
   (`{id,cmd,args}` → `{type:'reply'|'event',...}`) into promises + an event
   emitter.
+- **Every window hides the OS title bar and paints its own strip instead**
+  (`titleBarOptions()`/`enableTitleBar` in `app/src/main/index.ts`,
+  `TitleBar.tsx` rendered once per window in `main.tsx`). Two consequences for
+  anything laying out a window: a route's root is `--app-h` tall (the viewport
+  minus that strip) rather than `100vh`, as is anything anchored to the top of
+  the window, and the strip's height comes from `env(titlebar-area-height)` where
+  the platform reports one, which is everywhere except macOS. What each platform
+  does and does not report, and which parts nobody here can verify, is
+  [`window-chrome.md`](./design/window-chrome.md).
 - The orchestrator runs as its own process: in a dev checkout under **system
   Node** (spawned with `--experimental-sqlite`), historically because Electron's
   bundled Node lacked `node:sqlite` — the origin of the app/orchestrator split

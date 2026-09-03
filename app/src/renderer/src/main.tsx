@@ -2,6 +2,7 @@ import React, { Suspense } from 'react';
 import { createRoot } from 'react-dom/client';
 import ErrorBoundary from './ErrorBoundary';
 import RendererCrashBanner from './RendererCrashBanner';
+import TitleBar from './TitleBar';
 import { installTouchpadScroll } from './touchpad-scroll';
 import { installZoomWheel } from './zoom-wheel';
 import { installSelectAllGuard } from './select-all-guard';
@@ -138,9 +139,17 @@ const root = newMatch ? (
 // for a card that is almost never there. It sits *inside* the boundary so that a
 // throw of its own lands in the card that failure has, rather than in a blank
 // window — the very thing both of them exist to prevent.
+//
+// TitleBar sits beside the route for the same reason as the crash banner: the
+// window's own title bar strip belongs to every window rather than to any route
+// (design/window-chrome.md), and every route sizes itself to what is left of the
+// window under it (--app-h in styles.css). It is inside the boundary so that a
+// throw of its own lands in the crash card instead of leaving a window with no
+// way to be dragged or closed by anything but the OS's own gestures.
 createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
     <ErrorBoundary>
+      <TitleBar />
       <RendererCrashBanner />
       <Suspense fallback={null}>{root}</Suspense>
     </ErrorBoundary>

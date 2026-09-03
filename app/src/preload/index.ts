@@ -528,6 +528,17 @@ const api = {
   // same channel when the orchestrator process dies (see ServerCrashBanner).
   // Called from many panes at once, which is what the setMaxListeners above is
   // about.
+  // The colors Electron should paint the window-controls overlay in, resolved
+  // from the current theme by the page painting the title bar strip behind it.
+  setTitleBarColors: (colors: { color: string; symbolColor: string }) =>
+    ipcRenderer.send('set-title-bar-colors', colors),
+  // Whether this window is now fullscreen, where no window controls are drawn
+  // and the strip collapses (see enableTitleBar in the main process).
+  onFullScreen: (cb: (on: boolean) => void) => {
+    const listener = (_e: IpcRendererEvent, on: boolean) => cb(on);
+    ipcRenderer.on('window:fullscreen', listener);
+    return () => ipcRenderer.removeListener('window:fullscreen', listener);
+  },
   onEvent: (cb: (evt: { name: string; data: any }) => void) => {
     const listener = (_e: IpcRendererEvent, evt: { name: string; data: any }) => cb(evt);
     ipcRenderer.on('orchestrator:event', listener);

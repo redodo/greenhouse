@@ -784,6 +784,9 @@ declare global {
       { family: string; fullName: string; postscriptName: string; style: string }[]
     >;
     api: {
+      // The window's own title bar (design/window-chrome.md).
+      setTitleBarColors(colors: { color: string; symbolColor: string }): void;
+      onFullScreen(cb: (on: boolean) => void): () => void;
       listTasks(): Promise<Task[]>;
       getTask(id: string): Promise<Task | undefined>;
       getConfig(): Promise<Config>;

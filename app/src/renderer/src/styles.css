@@ -236,6 +236,23 @@
      lists are inside that frame, so working out how much of a list the card
      covers means subtracting this. */
   --workspace-frame: 4px;
+  /* The app's own title bar strip (design/window-chrome.md, .titlebar below).
+     On Windows and Linux Electron reports the strip it drew the window controls
+     into, and reports zero for it in fullscreen; macOS reports nothing at all,
+     so the fallback is the height TITLE_BAR_HEIGHT asks for in the main process
+     and has to stay equal to it. */
+  --titlebar-h: env(titlebar-area-height, 34px);
+  /* What is left of the window under the strip: every route's root is this tall
+     rather than 100vh, and so is anything anchored to the top of the window. */
+  --app-h: calc(100vh - var(--titlebar-h));
+}
+/* Fullscreen draws no window controls on any platform, so nothing is reserved
+   for them. The environment variables above cannot be trusted to say so (the
+   pinned Electron keeps reporting a title bar area in fullscreen and paints no
+   buttons in it), so this attribute is what removes the strip: main sends
+   window:fullscreen and TitleBar.tsx sets it. */
+html[data-fullscreen] {
+  --titlebar-h: 0px;
 }
 /* Non-purple themes — a hue rotation of the purple palette. The saturation and
    lightness of each stop are lifted straight from the purple values above (so
@@ -1270,10 +1287,44 @@ samp {
   font-variant-ligatures: var(--mono-ligatures);
 }
 
+/* The app's own title bar: one strip across the top of every window, painted in
+   the nav rail's color so the window reads as one surface from its top edge
+   down. It holds the window's title and nothing else, and the whole strip is a
+   drag region (anything interactive put here later needs `app-region: no-drag`).
+   The window controls are drawn *over* it: by Electron on Windows and Linux, by
+   macOS itself on the left. Rendered once per window in main.tsx, above every
+   route, and z-indexed over the sheet scrims so the drag region and the buttons
+   stay reachable while a sheet is open. */
+.titlebar {
+  height: var(--titlebar-h);
+  display: flex;
+  align-items: center;
+  background: var(--nav-rail);
+  app-region: drag;
+  position: relative;
+  z-index: 9999;
+  overflow: hidden;
+}
+/* Starts where the platform's own controls end and stops where they begin
+   again: on Windows and Linux those two are measured (the cluster is normally
+   on the right, but a Linux theme can put it on the left, which moves
+   titlebar-area-x instead of shortening the width). The fallbacks are macOS,
+   where nothing is measurable and the traffic lights need about 78px. */
+.titlebar-title {
+  margin-left: env(titlebar-area-x, 78px);
+  max-width: env(titlebar-area-width, calc(100% - 78px));
+  padding-inline: 12px;
+  font-size: 12px;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 /* layout: nav rail + sidebar + detail */
 .layout {
   display: flex;
-  height: 100vh;
+  height: var(--app-h);
   overflow: hidden;
   /* The status bar below is positioned against this box. */
   position: relative;
@@ -3891,14 +3942,14 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
 }
 /* single-task popout window (no sidebar) */
 .popout-window {
-  height: 100vh;
+  height: var(--app-h);
   width: 100%;
 }
 /* Configuration popout window: the OS window IS the frame, so render the form
    contents directly (filling the window, scrollable) rather than a floating
    modal card — otherwise it reads as a window inside a window. */
 .config-window {
-  height: 100vh;
+  height: var(--app-h);
   overflow: hidden;
   padding: 20px;
   /* see .config-modal: the bottom 20px belongs to the scrollers inside */
@@ -4290,7 +4341,7 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
 .live-revision-window {
   display: flex;
   flex-direction: column;
-  height: 100vh;
+  height: var(--app-h);
   overflow: hidden;
   background: var(--panel);
 }
@@ -5980,6 +6031,8 @@ section.convo-composer {
 .sheet-backdrop {
   position: fixed;
   inset: 0;
+  /* under the title bar strip, not under the window's top edge */
+  top: var(--titlebar-h);
   z-index: 50; /* above the sticky review bar (z-index 30) */
   display: flex;
   justify-content: flex-end;
@@ -6013,8 +6066,8 @@ section.convo-composer {
   position: static;
   width: 280px;
   max-width: 85vw;
-  height: 100vh;
-  max-height: 100vh;
+  height: var(--app-h);
+  max-height: var(--app-h);
   border-right: 1px solid var(--border);
   box-shadow: 8px 0 24px rgba(0, 0, 0, 0.4);
   animation: sheet-in-left 200ms var(--m3-emphasized-decelerate);
@@ -10311,7 +10364,7 @@ section {
 }
 /* new-request compose window */
 .compose-window {
-  height: 100vh;
+  height: var(--app-h);
   overflow-y: auto;
   padding: 20px;
   display: flex;
@@ -11415,9 +11468,9 @@ code {
 }
 .sheet-slot {
   position: fixed;
-  top: 0;
+  top: var(--titlebar-h);
   right: 0;
-  height: 100vh;
+  height: var(--app-h);
   display: flex;
   /* --stack-depth is 0 for the frontmost sheet, 1 for the one behind it, … */
   transform: translateX(calc(var(--stack-depth, 0) * -14px));
@@ -11448,8 +11501,8 @@ code {
      nothing but the panels; see its useSheetWidth). This is only the default for
      a panel rendered outside that hook, and it matches SHEET_W_DEFAULT. */
   width: 800px;
-  height: 100vh;
-  max-height: 100vh;
+  height: var(--app-h);
+  max-height: var(--app-h);
   display: flex;
   flex-direction: column;
   background: var(--panel);
