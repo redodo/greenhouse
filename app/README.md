@@ -127,8 +127,8 @@ The gesture is reviewable headlessly, real bundle and all, with
   `electron-builder.yml` stage the orchestrator (sources, prompts, sandbox
   image sources, its production `node_modules`) under the app's `resources/`,
   and an installed app spawns that copy with its **own** binary in
-  `ELECTRON_RUN_AS_NODE` mode (`src/main/orchestrator-client.ts`): Electron
-  ≥43 bundles Node 24, whose `node:sqlite` and default type stripping are all
+  `ELECTRON_RUN_AS_NODE` mode (`src/main/orchestrator-client.ts`): the Electron
+  we ship bundles Node 24, whose `node:sqlite` and default type stripping are all
   `bin/server.ts` needs. Dev runs keep spawning system `node` exactly as
   before — the packaged/dev fork is `process.defaultApp`.
 - **Electron's binary is ours to download.** `electron` on npm is a ~1MB package
@@ -155,8 +155,19 @@ The gesture is reviewable headlessly, real bundle and all, with
   Historical note, in case it resurfaces: under Node ≥26 the *old* extractor
   (`extract-zip`/yauzl) silently unpacked only part of the zip and exited 0,
   which needed a `scripts/fix-electron-install.sh` workaround to unzip by hand.
-  Electron 43 bundles `@electron-internal/extract-zip` instead, which extracts
-  correctly there, so both the bug and the script are gone.
+  Both 42.11.1 and 43.x depend on `@electron-internal/extract-zip` instead,
+  which extracts correctly there, so both the bug and the script are gone (and
+  the pin below does not bring either back).
+- **Electron is pinned to an exact 42.11.1, not a range.** Electron 43 draws a
+  four pixel frame around any window whose title bar is hidden, which is every
+  window this app opens ([`window-chrome.md`](../design/window-chrome.md)), and
+  that is upstream's own regression:
+  [electron/electron#52024](https://github.com/electron/electron/issues/52024),
+  open, with 42.4.1 named as the last working version. 42.11.1 bundles the same
+  Node 24 and the same fixed installer as 43.x and supports every CSS feature
+  the renderer uses, so the pin costs nothing today. It does have a shelf life:
+  the support window below is three majors, so this has to be lifted, and the
+  `^` restored, once that issue lands in a 43 or 44 patch.
 - **Electron's Chromium is part of the product, not just the shell.** A Live
   Revision and an agent's live demo are *someone else's* web app framed in an
   iframe (`preview-modal.tsx`), so Electron's bundled Chromium is the browser

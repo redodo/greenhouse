@@ -271,8 +271,12 @@ Renderer (React, app/src/renderer)  ──ipcRenderer.invoke──►  Main (Ele
   as two processes instead of one in-process module. A **packaged build**
   (`app/scripts/release.sh` + `electron-builder.yml`) instead runs the copy
   staged under `resources/` with the app's **own binary** in
-  `ELECTRON_RUN_AS_NODE` mode — Electron ≥43 bundles Node 24, which has
-  `node:sqlite` — so an installed app needs no Node on the machine. The
+  `ELECTRON_RUN_AS_NODE` mode — the Electron we ship bundles Node 24, which has
+  `node:sqlite` — so an installed app needs no Node on the machine.
+  `app/package.json` pins that Electron to an exact 42.11.1 rather than a range,
+  for a reason of its own: 43 draws a frame around every window whose title bar
+  is hidden ([`window-chrome.md`](./design/window-chrome.md), and `app/README.md`'s
+  "Toolchain notes" for when the pin can be lifted). The
   dev/packaged fork is `serverInvocation()` in
   `app/src/main/orchestrator-client.ts`.
 - When that server **dies**, the app says so instead of just going quiet: it is

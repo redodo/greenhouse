@@ -226,21 +226,26 @@ Nothing recolors it except the GTK theme itself. `backgroundColor`,
 GTK theme with the app in dark mode it is close to invisible; the combination
 that stands out is a light desktop theme behind a dark app or the reverse.
 
-Going back to Electron 42 removes it too, and costs nothing this app notices.
-Measured on a copy of `app/` with `electron` pinned to 42.11.1: the typecheck
-passes against 42's typings, the test suite and the build pass, and the built app
-launched on the 42 binary comes up as an X window of exactly 1100x780 with the
-title bar strip and the native window buttons working. Chromium 148 supports
-every CSS feature this renderer uses, `corner-shape` for the squircle project
-icons included, and 42.11.1 bundles Node 24.19.0 with `node:sqlite`, which is
-what the packaged build's `ELECTRON_RUN_AS_NODE` orchestrator needs. What a pin
-costs instead is time: the README asks that this stay inside Electron's support
-window of three majors, so 42 stops being an option once 45 ships, and the older
-`extract-zip` in it is the one that silently truncated the download under Node 26
-(README, "Toolchain notes").
+**What this branch does about it: `app/package.json` pins `electron` to an exact
+42.11.1.** That is the version below the regression, and it costs nothing this
+app notices. Measured after the pin: the typecheck passes against 42's typings,
+the test suite and the build pass, and the app comes up as an X window of exactly
+its content size with the strip and the native window buttons working. Chromium
+148 supports every CSS feature this renderer uses, `corner-shape` for the
+squircle project icons included; 42.11.1 bundles Node 24.19.0 with `node:sqlite`,
+which is what the packaged build's `ELECTRON_RUN_AS_NODE` orchestrator needs; and
+it depends on the same `@electron-internal/extract-zip` as 43, so the Node 26
+truncated-download bug the README records does not come back either.
 
-One thing in our own code does remove it: `transparent: true`, after which the X
-window measures exactly the content area. The cost is that Electron then reports the window
+What the pin does cost is time. `app/README.md` asks that this stay inside
+Electron's support window of three majors, so 42 stops qualifying once 45 ships,
+and nothing but electron/electron#52024 closing is a reason to lift it. It is a
+workaround with an expiry date, recorded in that README bullet rather than only
+here.
+
+The alternative, if the pin ever has to go before the fix lands, is
+`transparent: true` in our own window options, after which the X window measures
+exactly the content area. The cost is that Electron then reports the window
 controls overlay as not visible, so the minimize, maximize and close buttons
 stop being drawn and the app would have to draw its own, which is what Discord
 does on Windows and Linux. That is a trade about who owns the buttons rather
