@@ -2664,6 +2664,12 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   display: flex;
   align-items: center;
   gap: 5px;
+  /* Stated rather than derived from the contents, because the contents change:
+     with a label the row is as tall as the label's 18px line box (12px/1.5),
+     with only the icon it would be 14px, and the head row would then lose those
+     4px whenever a long project name dropped the label. 30px is that labelled
+     height: 18px of line box plus 5px of padding and 1px of border a side. */
+  height: 30px;
   /* Never squeezed: NewRequestButton.tsx drops the button to a shorter label
      (and then to its bare icon) rather than letting a long project name shrink
      it into a two-line slab. */
@@ -2672,7 +2678,7 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
 }
 /* The same button in each of its three labels, laid out but never painted:
    what NewRequestButton.tsx measures to pick the widest one that fits. Each row
-   carries .new-btn so it is the button's own padding, font and gap; what it
+   has .new-btn so it is the button's own padding, font and gap; what it
    can't inherit is the `button` element rule's border (styles.css:8985), which
    is a pixel a side, so that is restated here. `max-content` keeps the row off
    the flex shrinking that the head's own width would otherwise impose on it. */
@@ -2705,6 +2711,11 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   position: relative;
   flex: 1 1 0;
   min-width: 0;
+  /* Fixed for the same reason as .new-btn's above: the container query below
+     drops the label at narrow widths, and without a height of its own the strip
+     would shrink by the difference between the label's line box and the 14px
+     icon every time it did. */
+  height: 30px;
   background: none;
   border: none;
   border-radius: 0;
