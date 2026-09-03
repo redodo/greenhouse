@@ -2111,11 +2111,11 @@ export default function App({ projectId }: { projectId?: string }): React.ReactE
       {/* The status bar: one card across the foot of the rail and the sidebar
           both, holding the items that used to be the rail's bottom cluster. It
           is positioned rather than laid out because the two columns it crosses
-          are not siblings: the sidebar is inside .workspace, behind that pane's
-          own rounded frame. So its width is the rail plus the current sidebar
-          width, less the inset it keeps on either side. The rail reserves its
-          height as padding and the sidebar's lists scroll on under it. A project
-          window has no rail and no cluster, hence no bar either. */}
+          are not siblings: the sidebar is inside .workspace. So its width is
+          the rail plus the current sidebar width, less the inset it keeps on
+          either side. The rail reserves its height as padding and the sidebar's
+          lists scroll on under it. A project window has no rail and no cluster,
+          hence no bar either. */}
       {!projectId && (
         <div className="status-bar" style={{ width: RAIL_W + sidebarW - 2 * STATUS_BAR_INSET }}>
           {/* The bar's own items, against its left edge, in front of the

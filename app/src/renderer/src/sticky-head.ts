@@ -221,13 +221,13 @@ export function useStickyHead(
     ro.observe(sticky);
     // Published as --scroller-h so the files-changed rail's max-height (see
     // .file-rail in styles.css) can cap itself to how much of the scroller is
-    // actually visible, rather than 100vh — this pane sits inside .workspace's
-    // border and .detail's own padding, both of which shrink the real visible
-    // area below the window's full height. Using raw 100vh there made the
-    // rail a bit taller than the space it's actually given, so once you
-    // scrolled far enough that its sticky position hit that shortfall, it got
-    // shoved up behind the (higher-stacked) review bar instead of releasing
-    // flush beneath it. Content-box height (clientHeight minus the scroller's
+    // actually visible, rather than 100vh — this pane sits under the window's
+    // own title bar strip and inside .detail's padding, both of which shrink
+    // the real visible area below the window's full height. Using raw 100vh
+    // there made the rail a bit taller than the space it's actually given, so
+    // once you scrolled far enough that its sticky position hit that shortfall,
+    // it got shoved up behind the (higher-stacked) review bar instead of
+    // releasing flush beneath it. Content-box height (clientHeight minus the scroller's
     // own padding), not the full border box: .detail's bottom padding trails
     // past .detail-pane's own last pixel, so it's dead space the rail can
     // never actually occupy.

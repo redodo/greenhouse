@@ -231,11 +231,6 @@
      over an 11px label inside 8px of its own padding (54.5px), which with this
      inset and the border on both sides rounds to 64. */
   --status-bar-pad: 4px;
-  /* The rail-coloured frame .workspace draws around the sidebar + detail. Named
-     because the status bar is positioned against the window while the sidebar's
-     lists are inside that frame, so working out how much of a list the card
-     covers means subtracting this. */
-  --workspace-frame: 4px;
   /* The app's own title bar strip (design/window-chrome.md, .titlebar below).
      On Windows and Linux Electron reports the strip it drew the window controls
      into, and reports zero for it in fullscreen; macOS reports nothing at all,
@@ -1341,11 +1336,10 @@ samp {
   overflow: hidden;
   /* The status bar below is positioned against this box. */
   position: relative;
-  /* The nav-rail color paints the whole window so it shows through as the
-     frame wrapping the sidebar+detail (.workspace's border, below, is the same
-     color): this bg fills the rounded-corner notches that border leaves, so
-     the corners read as clean cut-outs into one continuous rail surface rather
-     than dark triangles. */
+  /* Shows through the one rounded corner .workspace keeps (below). The rail
+     beside that corner and the title bar strip above it are both --nav-rail, so
+     filling it with the same colour makes the corner read as a cut into one
+     continuous piece of chrome rather than as a hole. */
   background: var(--nav-rail);
 }
 /* narrow vertical nav rail: logo + section items (extensible). 56px: the
@@ -1357,9 +1351,9 @@ samp {
   flex: 0 0 56px;
   width: 56px;
   background: var(--nav-rail); /* slightly lighter than the sidebar (--panel) */
-  /* No right border/divider: .workspace's rail-colored left border abuts the
-     rail seamlessly to read as one surface, so a divider here would just draw
-     a stray line inside that shared band. */
+  /* No right border/divider: this fill and the sidebar's --panel are a step
+     apart in luminance, so the two surfaces already separate without a line
+     drawn between them. */
   display: flex;
   flex-direction: column;
   align-items: stretch;
@@ -2146,11 +2140,10 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
    bottom cluster: Shortkeys, the Claude Code version widget, usage and Config.
    Discord's bottom-left panel is the shape it follows.
    It is positioned against .layout rather than laid out inside it, because the
-   two columns it crosses are not siblings: the sidebar is a child of .workspace,
-   behind that pane's own rounded frame. So it floats over both, inset on every
-   side by enough that the frame's bottom-left corner still reads underneath it,
-   while the rail and the sidebar reserve its height as their own bottom padding
-   so nothing they hold ends up behind it.
+   two columns it crosses are not siblings: the sidebar is a child of .workspace.
+   So it floats over both, inset on every side so it reads as a card sitting on
+   them, while the rail and the sidebar reserve its height as their own bottom
+   padding so nothing they hold ends up behind it.
    --panel2 is a step above both surfaces it crosses (--nav-rail on the left,
    --panel on the right), which is what makes it read as one card rather than as
    two halves tinted by what is under them. */
@@ -2159,8 +2152,8 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   left: var(--status-bar-inset);
   bottom: var(--status-bar-inset);
   height: var(--status-bar-h);
-  /* Over .workspace's frame and the sidebar's resizer (z-index 5), under the
-     modal scrims and the hover popovers (50). */
+  /* Over the sidebar's resizer (z-index 5), under the modal scrims and the
+     hover popovers (50). */
   z-index: 6;
   display: flex;
   align-items: center;
@@ -2583,37 +2576,29 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   cursor: default;
   opacity: 0.7;
 }
-/* The rail-colored frame around the combined sidebar+detail. Owning it on one
-   shared parent (rather than splitting borders across the sidebar and detail)
-   keeps it a single continuous rounded rectangle — the two panes sit inside as
-   flush siblings separated only by the sidebar's own 1px divider, with no
-   frame border cutting between them or bleeding at the seam. border-box + the
-   rail-colored border give the ~3px frame on the top/right/bottom (the left
-   border abuts the flush-left nav rail, same color, so it reads as one rail
-   surface); border-radius rounds the four outer corners (sidebar's left pair,
-   detail's right pair — the inner seam corners stay square); overflow:hidden
-   clips both panes to those corners. The --bg fill backs the thin seam gap the
-   resizer leaves so it matches the detail rather than showing the rail color. */
+/* The sidebar and the detail pane, side by side, filling whatever the nav rail
+   leaves of the window. The two panes run flush to the window's top, right and
+   bottom edges and are separated only by the sidebar's own 1px divider; on the
+   left, the rail's own width is the entire distance between the window edge and
+   the sidebar, so no rule here spaces this box off anything. overflow:hidden
+   clips both panes to this box, so neither can paint outside it. The --bg fill
+   backs the thin gap the resizer leaves so it matches the detail.
+   The top-left corner is the one corner that meets the app's own chrome rather
+   than the window's edge (the rail to its left, the title bar strip above it),
+   so it is the only one rounded; .layout paints --nav-rail behind the 10px it
+   cuts away. */
 .workspace {
   flex: 1;
   min-width: 0;
   display: flex;
-  margin-left: calc(-1 * var(--workspace-frame));
-  border: var(--workspace-frame) solid var(--nav-rail);
-  border-radius: 10px;
+  border-radius: 10px 0 0 0;
   overflow: hidden;
   background: var(--bg);
-}
-/* A project window has no nav rail to abut, so the left border can't hide
-   behind it — keep the full 4px frame on all four sides instead of pulling
-   it out from under the (absent) rail. */
-.workspace.no-rail {
-  margin-left: 0;
 }
 .sidebar {
   width: 300px;
   flex: 0 0 300px; /* width overridden inline; resizable */
-  border-right: 1px solid var(--border); /* subtle internal divider from the detail — the outer frame lives on .workspace */
+  border-right: 1px solid var(--border); /* subtle internal divider from the detail */
   background: var(--panel);
   display: flex;
   flex-direction: column;
@@ -2625,20 +2610,17 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
    every .sidebar (a capture harness mounts one on its own, with no bar over it).
    The pane stops just under the top edge of the card (see .status-bar) rather
    than running the full height of the window behind it: the padding is the
-   card's height plus the little of its bottom gap that this pane's own frame
-   doesn't already account for, less a 4px overlap. That overlap is what a row
-   leaving the viewport disappears into, and 4px is inside the drop shadow the
-   card already casts upward, so the card's own shadow is the edge the rows go
-   under. It stays smaller than every one of these scrollers' own bottom padding
-   (.task-list / .tree / .codebase-results), so nothing that can be scrolled to
-   ends up behind the card.
+   card's height plus the gap the card keeps below itself, less a 4px overlap.
+   That overlap is what a row leaving the viewport disappears into, and 4px is
+   inside the drop shadow the card already casts upward, so the card's own
+   shadow is the edge the rows go under. It stays smaller than every one of
+   these scrollers' own bottom padding (.task-list / .tree / .codebase-results),
+   so nothing that can be scrolled to ends up behind the card.
    Since the card's shadow marks that edge, the lists paint no bottom scroll
    fade of their own here: --list-fade-bottom turns it off, and the project
    window (no bar) turns it back on below. */
 .workspace .sidebar {
-  padding-bottom: calc(
-    var(--status-bar-h) + var(--status-bar-inset) - var(--workspace-frame) - 4px
-  );
+  padding-bottom: calc(var(--status-bar-h) + var(--status-bar-inset) - 4px);
   --list-fade-bottom: 0px;
 }
 /* A project window has no rail, and so no status bar either: nothing to keep
@@ -8467,8 +8449,8 @@ section.convo-composer {
   background: var(--panel); /* solid, so nothing shows through while stuck */
   /* --scroller-h (measured in sticky-head.ts) is the .detail scroller's
      own visible height — not 100vh, which overshoots by whatever chrome
-     shrinks .detail below the full window (the .workspace frame border,
-     .detail's own padding). Falls back to 100vh before it's measured.
+     shrinks .detail below the full window (the title bar strip, .detail's own
+     padding). Falls back to 100vh before it's measured.
      A real `height` (not just `max-height`) so the rail always fills the
      available space instead of shrinking to match a short diff column —
      align-self: stretch only stretches an otherwise-auto cross size, and a
@@ -12430,9 +12412,9 @@ code {
 
 /* ---- the welcome screen (WelcomeScreen.tsx) -------------------------------
    What the main window shows instead of the sidebar + detail pane while there
-   are no projects. It fills the framed .workspace on its own, so it is the
-   scroller: the prerequisite list is short but a narrow window still has to be
-   able to reach the button under it. */
+   are no projects. It fills .workspace on its own, so it is the scroller: the
+   prerequisite list is short but a narrow window still has to be able to reach
+   the button under it. */
 .welcome {
   flex: 1;
   min-width: 0;
