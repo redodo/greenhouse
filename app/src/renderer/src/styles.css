@@ -1386,6 +1386,21 @@ samp {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* Config and Usage are the two status-bar items with a global single-key
+   shortkey (C and U, in shortkey-list.ts's Global section), and both spell that
+   key as the first letter of their label. Underlining it the way a menu
+   mnemonic is underlined states the binding on the bar itself, instead of only
+   in the Shortkeys modal. ::first-letter rather than a wrapper element around
+   the letter, so the label stays one text node: a flex item is blockified, so
+   the pseudo-element applies to these spans. At the label's 9px the browser's
+   default underline sits too close to the baseline to read as deliberate, hence
+   the explicit offset and thickness. */
+.rail-config .rail-label::first-letter,
+.rail-usage .rail-label::first-letter {
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 2px;
+}
 /* Selection indicator: the accent stripe on the selected project's left edge,
    paired with the item's --rail-active fill — the same 3px rounded bar the
    request list's selected row and the tab strips draw
