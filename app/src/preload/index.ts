@@ -520,6 +520,10 @@ const api = {
   refreshUsage: () => ipcRenderer.invoke('orchestrator:cmd', 'refreshUsage', {}),
   claudeUpdateStatus: () => ipcRenderer.invoke('orchestrator:cmd', 'claudeUpdateStatus', {}),
   updateClaudeCode: () => ipcRenderer.invoke('orchestrator:cmd', 'updateClaudeCode', {}),
+  // Every container podman has running or paused right now (status bar overview).
+  // Asked for on demand rather than pushed: nothing in the orchestrator observes
+  // podman's own state, so there is no event to subscribe to.
+  listContainers: () => ipcRenderer.invoke('orchestrator:cmd', 'listContainers', {}),
   // Orchestrator events, plus the app-level `server:exited` main pushes down the
   // same channel when the orchestrator process dies (see ServerCrashBanner).
   // Called from many panes at once, which is what the setMaxListeners above is

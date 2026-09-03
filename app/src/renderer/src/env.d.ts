@@ -60,6 +60,27 @@ export type ClaudeUpdateStatus = {
   fetchedAt: number | null;
 };
 
+// One container this install has running or paused right now. See
+// orchestrator/src/containers.ts: `kind` and the ids are podman labels every
+// container Greenhouse creates is given, and a container without them is not
+// ours and is not listed.
+export type RunningContainer = {
+  name: string;
+  kind: 'agent' | 'lsp' | 'live-revision' | 'demo';
+  // What it is for in the human's words: a request's title, a revision, '#12'.
+  // Null when this install no longer holds the row behind it.
+  label: string | null;
+  // The project it belongs to, for the disc the overview draws beside it. Absent
+  // for a container whose project cannot be worked out (a live demo, which is an
+  // attachment rather than a revision of anything).
+  projectId?: string;
+  // podman's own state ('running', 'paused') and status line ('Up 4 minutes').
+  state: string;
+  status: string;
+  image: string;
+  startedAt: number | null;
+};
+
 // One authenticated Claude subscription. Never carries a raw token/accessToken/
 // refreshToken. `type` is 'setup-token' (a `claude setup-token`, inference-only —
 // the only kind that can run a task, see orchestrator's tokenForTask) or 'login'
@@ -1029,6 +1050,7 @@ declare global {
       refreshUsage(): Promise<AccountUsage[]>;
       claudeUpdateStatus(): Promise<ClaudeUpdateStatus>;
       updateClaudeCode(): Promise<ClaudeUpdateStatus>;
+      listContainers(): Promise<RunningContainer[]>;
       onEvent(cb: (evt: { name: string; data: any }) => void): () => void;
     };
   }

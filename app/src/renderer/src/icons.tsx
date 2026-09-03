@@ -50,6 +50,58 @@ export function GearIcon(): React.ReactElement {
   );
 }
 
+// The kind of a container, in the status bar's overview (ContainerStatus.tsx):
+// "LSP" set as a word, which is what a language server is called everywhere else
+// in this UI (.greenhouse/lsp.json, the peek's own errors). Heavier than the
+// stroke icons beside it because three letters at 15px need the weight to read
+// at all. Drawn as <text> rather than as outlines so it takes the interface font
+// and the theme's colour like everything else.
+export function LspIcon(): React.ReactElement {
+  return (
+    <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true">
+      <text
+        x="12"
+        y="12.5"
+        textAnchor="middle"
+        dominantBaseline="central"
+        fontSize="10.5"
+        fontWeight="800"
+        letterSpacing="-0.3"
+        fill="currentColor"
+      >
+        LSP
+      </text>
+    </svg>
+  );
+}
+
+// Status-bar icon for the running-container overview (ContainerStatus.tsx): a
+// shipping container, drawn as the box every container runtime draws for itself
+// a rounded rectangle with its corrugation as two interior verticals. At 18px
+// the two lines are what tell it apart from the plain frames NewWindowIcon and
+// TerminalIcon use, so they keep the column's stroke weight rather than being
+// hairlines.
+export function ContainersIcon(): React.ReactElement {
+  return (
+    <svg
+      className="rail-svg"
+      viewBox="0 0 24 24"
+      width="18"
+      height="18"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.7"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <rect x="3" y="6" width="18" height="12" rx="2" />
+      <path d="M9.5 6v12" />
+      <path d="M14.5 6v12" />
+    </svg>
+  );
+}
+
 // Claude Code version nav-rail icon: an up arrow in a circle, for the
 // sidebar's update-available indicator (ClaudeCodeUpdate.tsx).
 export function UpdateIcon(): React.ReactElement {

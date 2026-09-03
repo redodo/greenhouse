@@ -12,6 +12,7 @@ import type { Config, Project, Task, TaskUpdate, TaskUsage, TokenStatus } from '
 import UsageBars from './UsageBars';
 import ClaudeCodeUpdate from './ClaudeCodeUpdate';
 import Shortkeys from './Shortkeys';
+import ContainerStatus from './ContainerStatus';
 import ServerCrashBanner from './ServerCrashBanner';
 import Chalkboard from './Chalkboard';
 import WelcomeScreen from './WelcomeScreen';
@@ -2117,31 +2118,38 @@ export default function App({ projectId }: { projectId?: string }): React.ReactE
           window has no rail and no cluster, hence no bar either. */}
       {!projectId && (
         <div className="status-bar" style={{ width: RAIL_W + sidebarW - 2 * STATUS_BAR_INSET }}>
-          {/* Claude login is Configuration's first section, so the item that
-              opens it shows the missing-token warning the Token item used to:
-              the same tinted-icon + dot treatment as ClaudeCodeUpdate's state. */}
-          <button
-            className={`rail-item rail-config${tokenOk ? '' : ' needs-login'}`}
-            {...configTip.triggerProps}
-            onClick={(e) => {
-              configTip.hide();
-              if (e.ctrlKey || e.metaKey) window.api.openConfigWindow();
-              else setShowConfig(true);
-            }}
-            onMouseDown={(e) => e.button === 1 && e.preventDefault()}
-            onAuxClick={(e) => {
-              if (e.button === 1) window.api.openConfigWindow();
-            }}
-          >
-            <span className="rail-icon">
-              <GearIcon />
-            </span>
-            <span className="rail-label">Config</span>
-            {configTip.tip}
-          </button>
-          <UsageBars onOpenLogin={() => setShowConfig(true)} />
-          <ClaudeCodeUpdate />
-          <Shortkeys />
+          {/* The bar's own items, spread evenly across whatever width the
+              container overview at the far right leaves them. */}
+          <div className="status-bar-items">
+            {/* Claude login is Configuration's first section, so the item that
+                opens it shows the missing-token warning the Token item used to:
+                the same tinted-icon + dot treatment as ClaudeCodeUpdate's state. */}
+            <button
+              className={`rail-item rail-config${tokenOk ? '' : ' needs-login'}`}
+              {...configTip.triggerProps}
+              onClick={(e) => {
+                configTip.hide();
+                if (e.ctrlKey || e.metaKey) window.api.openConfigWindow();
+                else setShowConfig(true);
+              }}
+              onMouseDown={(e) => e.button === 1 && e.preventDefault()}
+              onAuxClick={(e) => {
+                if (e.button === 1) window.api.openConfigWindow();
+              }}
+            >
+              <span className="rail-icon">
+                <GearIcon />
+              </span>
+              <span className="rail-label">Config</span>
+              {configTip.tip}
+            </button>
+            <UsageBars onOpenLogin={() => setShowConfig(true)} />
+            <ClaudeCodeUpdate />
+            <Shortkeys />
+          </div>
+          {/* Kept out of the group above so it sits at the right end of the bar
+              rather than in that group's even spacing. */}
+          <ContainerStatus projects={projects} />
         </div>
       )}
 

@@ -1968,6 +1968,49 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   border: 1px solid var(--border);
   box-shadow: 0 2px 10px rgba(0, 0, 0, 0.25);
 }
+/* The bar's own four items, in their own flex row so the container overview
+   beside them keeps the right end of the bar to itself: with all five as direct
+   children, space-evenly would spread the overview through the middle with the
+   rest. The row takes the width the overview leaves and distributes it the way
+   the bar used to distribute its whole width. */
+.status-bar-items {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-evenly;
+}
+
+/* The count over the container overview's icon. It follows .rail-badge's shape
+   (a raised neutral pill, ringed in the surface behind it) but rings itself in
+   the status bar's own --panel2 rather than the nav rail's fill, and steps up
+   with the item on hover so the ring never reads as a halo. */
+.container-count {
+  position: absolute;
+  top: -3px;
+  right: -6px;
+  min-width: 12px;
+  height: 12px;
+  padding: 0 3px;
+  border-radius: 999px;
+  background: var(--surface-hover);
+  color: var(--text);
+  box-shadow: 0 0 0 2px var(--panel2);
+  font-size: 8px;
+  font-weight: 700;
+  line-height: 12px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.status-bar .rail-item:hover:not(:disabled) .container-count {
+  box-shadow: 0 0 0 2px var(--surface-hover);
+  background: var(--panel2);
+}
+/* The icon slot is the badge's positioning context. */
+.rail-containers .rail-icon {
+  position: relative;
+}
+
 /* The same rail items, now side by side rather than stacked: the vertical
    padding comes down to what the bar's height allows and goes into the sides
    instead, which is also what spaces the four apart. */
@@ -2183,6 +2226,84 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
 .usage-refresh-btn:disabled {
   cursor: default;
 }
+/* Container overview popover (ContainerStatus.tsx): the usage popover's card,
+   one row per container. Declared after .usage-popover, whose 280px width it
+   overrides at the same specificity: a row holds a kind glyph, a project disc, a
+   request title and an uptime side by side. ContainerStatus.tsx's POPOVER_W
+   mirrors this width to centre the card on its status-bar item. */
+.container-popover {
+  width: 340px;
+  max-height: 60vh;
+  overflow-y: auto;
+}
+.container-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 3px 0;
+}
+/* The kind glyph at the head of the row (a robot head, "LSP", a play button),
+   in the muted foreground so the row's own text stays the thing being read. The
+   fixed width is what keeps the project discs and the names in their columns
+   however wide one glyph draws. */
+.container-row-kind {
+  flex: 0 0 16px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--muted);
+}
+/* The project's disc, the nav rail's .rail-avatar at row size: same identity
+   tint built from the same hashed hue, same glyph inside it. The slot keeps its
+   width with no project to draw, so one unattributable container doesn't shift
+   the column. */
+.container-row-project {
+  flex: 0 0 16px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  font-size: 7px;
+  font-weight: 600;
+  color: var(--text);
+}
+.container-row-project:not(:empty) {
+  background: oklch(from var(--panel2) calc(l * 0.55 + 0.26) 0.1 var(--tint-hue, 0));
+}
+.container-row-project .project-glyph-emoji {
+  font-size: 10px;
+  line-height: 1;
+}
+.container-row-project .project-glyph-shape,
+.container-row-project .project-glyph-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+/* The name is the elastic column: a request's title is arbitrarily long, while
+   the status beside it is a handful of words that must not wrap. */
+.container-row-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.container-row-state {
+  color: var(--muted);
+  font-size: 11px;
+  white-space: nowrap;
+}
+/* A frozen request is the one state worth a second channel besides the wording:
+   it is the difference between a container spending CPU and one only holding
+   memory. */
+.container-row-state.paused {
+  font-style: italic;
+}
+
 /* Claude Code version widget (sidebar, sits directly above Usage): same
    rail-item + hover-popover shape as Usage above, so the two read as one
    family — see ClaudeCodeUpdate.tsx. */
