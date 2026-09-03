@@ -1236,9 +1236,24 @@ html[data-fullscreen] {
   color: #b57614;
 }
 
-/* theme the scrollbars to match the dark-green palette.
+/* Scrollbars ---------------------------------------------------------------
+   Two kinds, and which one a box gets is decided in overlay-scrollbars.ts.
+
+   Almost every scrolling box in the app is initialized with OverlayScrollbars,
+   which draws the `.os-scrollbar` thumb defined below over the content and only
+   while the pointer is inside the box. Those boxes never draw Chromium's own as
+   well: the library sets `scrollbar-width: none` on each element it initializes,
+   which also makes .activity-feed's `scrollbar-gutter: stable` reserve zero.
+
+   The rules directly below are therefore the *other* path, for the boxes
+   overlay-scrollbars.ts does not initialize. That is what its NATIVE_SCROLLERS
+   names (the compose field and its preview), plus anything a bundled dependency
+   scrolls inside its own markup (the emoji picker's list, the Excalidraw
+   panels), which we do not select and which would otherwise get Chromium's
+   default full-width bar. So this half stays exactly as it was.
+
    The standard scrollbar-width/scrollbar-color properties, when set to a
-   non-auto value, OVERRIDE all ::-webkit-scrollbar-* rules in Chromium — which
+   non-auto value, OVERRIDE all ::-webkit-scrollbar-* rules in Chromium, which
    silently kills the :hover/:active thumb states below (the thumb renders via
    the standard path, one fixed color, no grabbed state). So gate the standard
    properties to engines that DON'T support ::-webkit-scrollbar (Firefox); in
@@ -1269,6 +1284,63 @@ html[data-fullscreen] {
 }
 ::-webkit-scrollbar-corner {
   background: transparent;
+}
+/* The overlay thumb, given the palette's own scrollbar colours: the same three
+   variables the native thumb above reads, so all 28 themes apply to it
+   unchanged. `--os-size` is the width of the strip the thumb is drawn in, which
+   is its pointer target and costs no content width now that the strip is drawn
+   over the box instead of beside it; subtracting the perpendicular padding twice
+   gives the thumb the 4px the native one had. */
+.os-scrollbar {
+  --os-size: 10px;
+  --os-padding-perpendicular: 3px;
+  --os-padding-axis: 3px;
+  --os-handle-border-radius: 5px;
+  --os-handle-min-size: 28px;
+  --os-handle-bg: var(--border);
+  --os-handle-bg-hover: var(--scrollbar-hover);
+  --os-handle-bg-active: var(--scrollbar-active);
+  /* Extends the thumb's pointer target beyond its own 4px without drawing it
+     any wider, so it can stay as thin as the native one was. */
+  --os-handle-interactive-area-offset: 4px;
+  /* The library appends its two scrollbar elements as the scroller's *first*
+     children, so every positioned descendant after them paints over the thumb.
+     In the request pane that is .detail-sticky (z-index 40, and full width
+     because of its -24px side margins): it covered the top of the thumb, and
+     since it changes height as it collapses, the covered band changed with the
+     scroll offset, so the thumb appeared to come and go while scrolling. The
+     conversation composer (z-index 20) did the same at the bottom edge, and
+     .codebase-results' sticky path headers and the doc sheet's floating table
+     of contents cover their own thumbs the same way.
+     Chromium drew its scrollbar above the content rather than under it, so
+     match that: above everything inside the box, and no higher, which is what
+     the isolation below bounds it to. */
+  z-index: 100;
+}
+/* Makes each scroller a stacking context, so the z-index above stops at the
+   scroller instead of ranking the thumb against the window's own layers (a code
+   block's thumb would otherwise paint over the request header). Safe because
+   nothing in the app paints out of a scroller: everything that overlays the
+   window is `position: fixed` and portaled to document.body (hover tips,
+   popovers, context menus, sheets, modals, the image viewer, the LSP peek), so
+   no descendant of a scroller is ranked against anything outside it. Isolation
+   creates a stacking context only, never a containing block, so it moves no
+   element's geometry. */
+[data-overlayscrollbars-viewport] {
+  isolation: isolate;
+}
+/* Showing is instant, as asked. A transition is read off the state being
+   transitioned *to*, so declaring none on the visible state means the thumb is
+   fully opaque in the frame the pointer enters the box. Hiding keeps a short
+   fade instead, so a pointer crossing the window does not flash every box it
+   passes over. */
+.os-scrollbar {
+  transition:
+    opacity 140ms ease,
+    visibility 140ms ease;
+}
+.os-scrollbar:not(.os-scrollbar-auto-hide-hidden) {
+  transition: none;
 }
 
 * {
@@ -6433,9 +6505,13 @@ section.convo-composer {
      the instant the feed crosses the overflow threshold (a short feed left
      open while steps keep landing would otherwise grow itself a gutter from
      nothing, narrowing every step's text by its width and visibly jogging
-     their wrapped lines). Below, only the thumb's *paint* is suppressed
-     during the morph — never this reservation — so hiding it can't
-     reintroduce the same reflow in the other direction. */
+     their wrapped lines). The overlay thumb is painted over the feed rather
+     than beside it, so what this now reserves is zero and the reflow it was
+     written for cannot happen at all; it still covers the native fallback,
+     which is what a feed with no overlay scrollbars would get. Below, only
+     the thumb's *paint* is suppressed during the morph, never this
+     reservation, so hiding it can't reintroduce the same reflow in the
+     other direction. */
   scrollbar-gutter: stable;
   /* keep feed scrolling from chaining to the (frozen) main content behind */
   overscroll-behavior: contain;
@@ -6445,20 +6521,13 @@ section.convo-composer {
    scrollbar thumb itself — the feed keeps its expanded layout throughout
    (see freezeFeed), so its thumb would otherwise sit fully visible inside
    the crop from the very first frame, where the peek box being morphed from
-   has none. Only ::-webkit-scrollbar-thumb (paint) is touched here — never
-   `overflow-y`/scrollbar-gutter (layout, which would re-wrap every step row
-   at the moment the morph settles) or the standard `scrollbar-color`
-   property (which in Chromium switches the *entire* scrollbar off the
-   ::-webkit-scrollbar-themed rendering path above onto the standard one's
-   own differently-sized gutter — swapping engines mid-morph is the same
-   reflow in a different flavor). */
-.activity-sheet.opening .activity-feed::-webkit-scrollbar-thumb,
-.activity-sheet.closing .activity-feed::-webkit-scrollbar-thumb {
-  background: transparent;
-  /* the thumb's own inset border (drawn in --bg, not --border) still
-     silhouettes its rounded-rect shape against the feed's non-neutral
-     background even with a transparent fill — hide that too */
-  border-color: transparent;
+   has none. It is a hover-only overlay thumb (overlay-scrollbars.ts) and the
+   pointer *is* over the feed, since clicking it is what started the morph.
+   Only the thumb's paint is touched here, never `overflow-y`/scrollbar-gutter,
+   which would re-wrap every step row at the moment the morph settles. */
+.activity-sheet.opening .activity-feed > .os-scrollbar,
+.activity-sheet.closing .activity-feed > .os-scrollbar {
+  opacity: 0;
 }
 .act {
   display: flex;
@@ -10848,8 +10917,12 @@ code {
    rather than each class so a new top-level child can't reintroduce that.
    .tree-row still sets the same transform itself: its entrance keyframes animate
    `transform`, so they have to carry the scaleX(-1) too (see the comment there),
-   and this rule alone wouldn't survive the animation. */
-.tree > * {
+   and this rule alone wouldn't survive the animation. The exception is the
+   overlay scrollbar (overlay-scrollbars.ts), which is not content and must stay
+   mirrored: being mirrored is what puts it on the left, and it sets a
+   `transform` of its own on every scroll event to stay at the tree's visible
+   edge. */
+.tree > *:not(.os-scrollbar) {
   transform: scaleX(-1);
 }
 .tree-row {

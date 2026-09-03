@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client';
 import ErrorBoundary from './ErrorBoundary';
 import RendererCrashBanner from './RendererCrashBanner';
 import TitleBar from './TitleBar';
+import { installOverlayScrollbars } from './overlay-scrollbars';
 import { installTouchpadScroll } from './touchpad-scroll';
 import { installZoomWheel } from './zoom-wheel';
 import { installSelectAllGuard } from './select-all-guard';
@@ -25,6 +26,8 @@ const ConfigWindow = React.lazy(() => import('./ConfigSettings').then((m) => ({ 
 const PrWindow = React.lazy(() => import('./PrWindow'));
 const LiveRevisionWindow = React.lazy(() => import('./LiveRevisionWindow'));
 
+// Every scrollable box gets a thumb that shows on hover and takes no width.
+installOverlayScrollbars();
 // Touchpad scrolls 1:1; the mouse wheel keeps Chromium's smooth animation.
 installTouchpadScroll();
 // Ctrl+scroll zooms the window, matching Ctrl+=/Ctrl+-.
