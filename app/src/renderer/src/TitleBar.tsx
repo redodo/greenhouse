@@ -35,7 +35,7 @@ function resolvedColor(prop: string): string {
 // is until the human has navigated at least once.
 function TitleBarNav(): React.ReactElement {
   const nav = useNavControls();
-  const tipOptions = { placement: 'below', align: 'center', estimatedHeight: 28 } as const;
+  const tipOptions = { placement: 'below', align: 'center' } as const;
   const backTip = useHoverTip(`Back (${chordLabel('Alt+←')})`, tipOptions);
   const forwardTip = useHoverTip(`Forward (${chordLabel('Alt+→')})`, tipOptions);
   return (

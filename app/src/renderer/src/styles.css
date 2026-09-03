@@ -2042,7 +2042,13 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   z-index: 70;
   transform: translateY(-50%); /* `top` is the trigger's vertical middle */
   pointer-events: none;
-  max-width: 250px;
+  /* How close a tip comes to the window's edges: HOVER_TIP_MARGIN in
+     hover-tip.tsx, which measures each card once it is laid out and moves it
+     back inside the window. That correction can only place a card the window
+     has room for, so no tip is allowed to grow wider than the window less both
+     insets. */
+  --hover-tip-edge: 4px;
+  max-width: min(250px, calc(100vw - 2 * var(--hover-tip-edge)));
   background: var(--surface-hover);
   border-radius: 6px;
   padding: 4px 8px;
@@ -2099,7 +2105,10 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
    per-row LOC tooltip) share this shape and only differ in the tint below, which
    each picks to match the surface it reports on. */
 .hover-tip-metrics {
-  max-width: none;
+  /* Wider than a chip, but still never wider than the window: see
+     --hover-tip-edge above. (The picture card below needs no such cap; it is
+     already sized by the room the window leaves beside its control.) */
+  max-width: calc(100vw - 2 * var(--hover-tip-edge));
   border-radius: 8px;
   padding: 8px 10px;
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);

@@ -107,3 +107,103 @@ describe('hover tip', () => {
     expect(tipText()).toBe(null);
   });
 });
+
+// ---------------------------------------------------------------------------
+// The window's edges. jsdom lays nothing out, so both the control and the card
+// are given their geometry here: the control's rect as the test states it, and
+// the card's as the browser would paint it, which is the `left`/`top` the hook
+// wrote with the placement's own CSS transform applied (a centered `below` chip
+// is pulled half its width back over the point it is given, styles.css's
+// .hover-tip-center).
+type Box = { left: number; top: number; width: number; height: number };
+
+const rect = ({ left, top, width, height }: Box): DOMRect =>
+  ({
+    x: left,
+    y: top,
+    left,
+    top,
+    right: left + width,
+    bottom: top + height,
+    width,
+    height,
+    toJSON: () => ({}),
+  }) as DOMRect;
+
+function stubLayout(trigger: Box, card: { width: number; height: number }): void {
+  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+    if (!this.classList.contains('hover-tip')) return rect(trigger);
+    return rect({
+      left: parseFloat(this.style.left) - card.width / 2,
+      top: parseFloat(this.style.top),
+      ...card,
+    });
+  });
+}
+
+const cardBox = (): DOMRect => document.querySelector<HTMLElement>('.hover-tip')!.getBoundingClientRect();
+
+// The title bar's Back button and the status bar's Config button, both of which
+// used to have their tip cut off by a window edge.
+function Centered(): React.JSX.Element {
+  const tip = useHoverTip('Back (Alt+←)', { placement: 'below', align: 'center' });
+  return (
+    <button data-testid="btn" {...tip.triggerProps}>
+      ←{tip.tip}
+    </button>
+  );
+}
+
+describe('hover tip placement', () => {
+  const size = (width: number, height: number): void => {
+    for (const [k, v] of Object.entries({ innerWidth: width, innerHeight: height }))
+      Object.defineProperty(window, k, { value: v, configurable: true });
+  };
+
+  beforeEach(() => size(1000, 800));
+  afterEach(() => vi.restoreAllMocks());
+
+  it('moves a chip centered on a control near the left edge back inside the window', () => {
+    stubLayout({ left: 12, top: 4, width: 24, height: 24 }, { width: 132, height: 24 });
+    const { getByTestId } = render(<Centered />);
+    fireEvent.mouseEnter(getByTestId('btn'));
+
+    // Centered on a control 12px from the edge, 66px of the chip would have been
+    // off the left of the window. It comes to rest on HOVER_TIP_MARGIN.
+    expect(cardBox().left).toBe(4);
+    expect(cardBox().right).toBeLessThanOrEqual(1000 - 4);
+  });
+
+  it('moves it back from the right edge too', () => {
+    stubLayout({ left: 964, top: 4, width: 24, height: 24 }, { width: 132, height: 24 });
+    const { getByTestId } = render(<Centered />);
+    fireEvent.mouseEnter(getByTestId('btn'));
+
+    expect(cardBox().right).toBe(1000 - 4);
+    expect(cardBox().left).toBeGreaterThanOrEqual(4);
+  });
+
+  // The Config button's tip: two lines tall, on a control at the foot of the
+  // window. Shifting it up would park it over the button it names, so it goes
+  // above instead.
+  it('puts a card with no room under its control above the control', () => {
+    stubLayout({ left: 300, top: 760, width: 24, height: 24 }, { width: 200, height: 44 });
+    const { getByTestId } = render(<Centered />);
+    fireEvent.mouseEnter(getByTestId('btn'));
+
+    expect(cardBox().bottom).toBeLessThanOrEqual(760);
+    expect(cardBox().top).toBeGreaterThanOrEqual(4);
+  });
+
+  it('leaves a tip that already fits where the placement put it', () => {
+    stubLayout({ left: 500, top: 400, width: 24, height: 24 }, { width: 132, height: 24 });
+    const { getByTestId } = render(<Centered />);
+    fireEvent.mouseEnter(getByTestId('btn'));
+
+    // Centered under the control: `left` is the control's middle, `top` its
+    // bottom plus the 6px gap a `below` tip takes.
+    const card = document.querySelector<HTMLElement>('.hover-tip')!;
+    expect(card.style.left).toBe('512px');
+    expect(card.style.top).toBe('430px');
+  });
+});

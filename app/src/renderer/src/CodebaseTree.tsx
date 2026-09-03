@@ -158,9 +158,9 @@ function StatBadge({
       <dt>{active.label}</dt>
       <dd>{rank}</dd>
     </dl>,
-    // ~200px tall (8 rows) — the tree runs to the bottom of the window, so the
-    // last rows on screen need the tip flipped above instead of clipped below.
-    { placement: 'below', estimatedHeight: 200, className: 'hover-tip-metrics hover-tip-loc' },
+    // The tree runs to the bottom of the window, so for the last rows on screen
+    // this 8-row card goes above the row rather than off the bottom edge.
+    { placement: 'below', className: 'hover-tip-metrics hover-tip-loc' },
   );
   return (
     <span className="tree-loc" {...tip.triggerProps}>

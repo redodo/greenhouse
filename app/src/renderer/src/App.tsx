@@ -2112,11 +2112,11 @@ export default function App({ projectId }: { projectId?: string }): React.ReactE
   const addTip = useHoverTip('Add project');
   // Below-and-centered rather than the rail's to-the-right default: the item
   // sits in the status bar now, where a tip to its right would cover the items
-  // beside it. There is never room under the bar, so `estimatedHeight` flips it
-  // above the icon every time (see hover-tip.tsx).
+  // beside it. There is never room under the bar, so the tip goes above the
+  // icon every time (see hover-tip.tsx).
   const configTip = useHoverTip(
     `${tokenOk ? 'Configuration' : 'No valid Claude token — open Claude login'} (Ctrl/⌘-click or middle-click to open in a new window)`,
-    { placement: 'below', align: 'center', estimatedHeight: 28 },
+    { placement: 'below', align: 'center' },
   );
   // The sidebar highlight tracks `selected` urgently; the detail pane renders
   // off a deferred copy so the (heavy) RequestDetail re-render doesn't block the

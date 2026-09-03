@@ -138,13 +138,12 @@ export default function Shortkeys(): React.ReactElement {
   }, []);
 
   // Above the item rather than beside it: this sits in the status bar, whose
-  // neighbours a right-hand tip would cover. 'below' with an estimatedHeight
-  // flips above whenever there is no room under the control, and at the foot of
-  // the window there never is (see hover-tip.tsx).
+  // neighbours a right-hand tip would cover. A 'below' tip goes above its
+  // control whenever there is no room under it, and at the foot of the window
+  // there never is (see hover-tip.tsx).
   const tip = useHoverTip('Shortkeys — keyboard shortcuts (hold Ctrl+/ to peek)', {
     placement: 'below',
     align: 'center',
-    estimatedHeight: 28,
   });
 
   return (
