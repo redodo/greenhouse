@@ -1,0 +1,261 @@
+# Drawing our own window chrome
+
+Can Greenhouse hide the operating system's title bar and paint that strip
+itself, the way Discord does, and what does that mean for macOS? It works, the
+Windows and Linux half is small, and the macOS half is the expensive one for a
+reason that has nothing to do with how hard the code is.
+
+This note is both the answer and the record of what was then built: every window
+is now created with the OS title bar hidden and paints its own strip
+(`TitleBar.tsx`, rendered once per window in `main.tsx`). The last section says
+what was decided and what is still unverified.
+
+## What Electron gives us
+
+There are two mechanisms, and they are not alternatives so much as two halves of
+one feature.
+
+`titleBarStyle: 'hidden'` removes the title bar and lets the web contents fill
+the whole window. On macOS the traffic lights keep being drawn by the system in
+the upper left. On Windows and Linux nothing is drawn, so the second half is
+needed: `titleBarOverlay`, which asks Electron to paint the minimize, maximize
+and close buttons over our content in colors we choose, and which turns on the
+`navigator.windowControlsOverlay` JavaScript API and the
+`env(titlebar-area-x | -y | -width | -height)` CSS environment variables that say
+where those buttons are. `titleBarOverlay` is documented as Windows and Linux
+only; macOS has no equivalent, because there the buttons are the system's.
+
+![Where the window controls land, per platform](./window-chrome-keepout.svg)
+
+## Measured
+
+Electron 42.11.1 on Linux/X11, which is the version this app pins (see "The
+border around the window" below), driven under the repo's own capture harness
+(`app/scripts/lib/harness.sh` plus openbox, since a window manager has to be
+running for the frame to be a real question). Window content area 1100x780 on a
+1500x950 screen, overlay height requested as 34.
+
+| State | `windowControlsOverlay.visible` | title bar area (CSS px) | Button cluster |
+| --- | --- | --- | --- |
+| Default zoom | `true` | 1004 x 34 at (0, 0) | 96 px wide |
+| Page zoom 1.5 | `true` | 670 x 23 at (0, 0) | 63 px wide |
+| Fullscreen | `true` | 1500 x 34 at (0, 0) | none painted |
+
+Three things follow from that table, and two of them are the reason the Windows
+and Linux side is cheap.
+
+The buttons do not scale with page zoom, but the environment variables are
+reported in the zoomed CSS pixel space (34 physical pixels read back as 23 CSS
+pixels at zoom 1.5, and the 96 pixel cluster as 63). A layout that reserves
+space with `height: env(titlebar-area-height)` therefore stays aligned with the
+buttons at every zoom level on its own, which matters here because this app zooms
+with Ctrl+= and remembers it.
+
+Fullscreen is the one the environment variables do not answer, and the answer
+differs by version. Electron 42 goes on reporting a title bar area across the
+whole screen while Chromium stops painting the buttons there (checked by sending
+a real F11 to the built app), so a strip sized from `env(titlebar-area-height)`
+alone would stay reserved for buttons that are not drawn. Electron 43 reports
+zero and `visible: false` instead. Neither is worth branching on: the main
+process hears `enter-full-screen` either way, and the `data-fullscreen`
+attribute it drives through the renderer is what takes the strip to zero on every
+platform, macOS included.
+
+`win.setTitleBarOverlay({ color, symbolColor })` takes effect at runtime on Linux
+as well as Windows, so the buttons can follow the human's theme instead of being
+fixed at window creation. What it repaints is only the cluster's own rectangle,
+not the strip: setting it to a color our CSS does not also paint leaves a
+visible block in the corner. The theme is defined in the renderer
+(`app/src/renderer/src/styles.css` defines `--nav-rail` per palette, 28 of them
+plus a light mode), and the main process only tracks `settings.devMode` off
+`config:updated` today, so the honest wiring is for the renderer to read its own
+computed `--nav-rail` and hand it to main over IPC on every theme change rather
+than for main to keep a second copy of the palette table.
+
+Not measured: whether edge-drag resizing survives on the desktops people actually
+run. Under Xvfb with openbox the window came up with no decorations, as asked,
+but openbox is not GNOME, KDE or Windows, and a frameless window's resize borders
+are exactly the thing that differs between them.
+
+## What it costs us
+
+The window controls stop being the operating system's problem and become a
+keep-out region in our layout, plus a drag region we have to provide.
+
+There are six window routes (`app/src/renderer/src/main.tsx`): the main app, a
+request popout, the compose form, the config popout, a GitHub PR popout and the
+Live Revision window. Each is created through `createWindow` or `spawnWindow` in
+`app/src/main/index.ts`, so the constructor options are two edits, but each route
+needs somewhere for the strip to go, and each used to rely on the system to show
+the window's title: `spawnWindow` is passed one per window ("Request", `#42`, the
+project's name), and with the title bar hidden only the taskbar entry still shows
+it. That is why the strip renders `document.title`, which every route sets
+already.
+
+The keep-out lands in a different corner per platform, which is the part worth
+looking at the diagram for. On Windows and Linux it is 96 pixels at the top
+right, which in the main window is over the request pane's own header, where
+`.header-actions` and the sticky shrinking title already sit
+([request-header-options.md](./request-header-options.md)). On macOS it is about
+78 pixels at the top left, which is wider than the 56 pixel nav rail. A strip
+that displaces the whole layout, which is what was built, keeps both regions
+clear without either the rail or the request header having to know about them.
+
+Two things are already paid for. The application menu is removed app-wide by
+`Menu.setApplicationMenu(null)`, so hiding the title bar on Windows and Linux
+costs no menu bar (there is none), and `enableDevToolsGuard` already re-implements
+the F12 and Ctrl+Shift+I accelerators that menu used to own. And a drag region is
+one CSS declaration, `app-region: drag`, with `app-region: no-drag` on anything
+interactive inside it.
+
+## macOS specifically
+
+The good news first: the traffic lights stay native. `titleBarStyle: 'hidden'`
+keeps them, `trafficLightPosition` moves them, and `setWindowButtonVisibility`
+hides them, so we never draw a close button ourselves and never get one that
+behaves subtly unlike every other Mac window.
+
+The cost is in what macOS does not give us:
+
+* There is no `titleBarOverlay` and therefore no `env(titlebar-area-*)`. The
+  space the traffic lights need is a constant we would write down (roughly 78 by
+  28 points for `hidden`, more for `hiddenInset`) and maintain against a value
+  Apple can change.
+* The lights disappear in fullscreen, and no environment variable says so, so
+  collapsing the reserved space needs the `enter-full-screen` and
+  `leave-full-screen` events forwarded from main into the renderer. That is the
+  same mechanism Windows and Linux end up using, per the table above.
+* Nobody here can look at it. Releases are cross-built and ad-hoc signed on
+  Linux, and [mac-build-validation.md](./mac-build-validation.md) records how far
+  a Mac-less validation can get: far enough to catch a missing resource in the
+  bundle, nowhere near far enough to tell whether a hard-coded 78 pixel inset
+  lands correctly. A mac-only layout constant would ship unverified until a human
+  with a Mac opens the window.
+
+That asymmetry is the actual answer to "what would be the implications for mac":
+not that it is impossible or even difficult, but that the platform where our
+layout has to reserve space by guesswork is also the platform we cannot test,
+while the two platforms Electron measures for us are the two we can.
+
+## What was built
+
+The cheap version of the two: one strip across the top of every window, painted
+`--nav-rail`, holding the window's title and nothing else, with each route sized
+to what is left of the window under it. No UI of ours sits beside the window
+controls, so neither keep-out region needs per-route reasoning, and the diagram
+above is a description of what to avoid rather than of a layout to maintain.
+
+The pieces, so the diff reads in one pass:
+
+* `titleBarOptions()` in `app/src/main/index.ts` is what both window
+  constructors take their title bar options from, and `TITLE_BAR_HEIGHT` there
+  is the same 34 the renderer falls back to.
+* `--titlebar-h` and `--app-h` in `styles.css` are the two numbers everything
+  else is written against: the strip's height, from `env(titlebar-area-height)`
+  with the macOS constant as its fallback, and what is left of the viewport
+  under it. Every route root is `--app-h` tall instead of `100vh`, and so is
+  anything anchored to the top of the window, which is the side-sheet stack.
+* `TitleBar.tsx` renders the strip, follows `document.title` (which every route
+  already sets), and reports the theme's resolved colors to the main process for
+  the overlay. The colors have to be resolved by the renderer, since a
+  hue-rotated theme's `--nav-rail` is an `hsl()` with `var()` references in it
+  that Electron cannot parse; reading it back off a probe element's
+  `background-color` is what turns it into an `rgb()`.
+* The window's title is the only thing on the strip, left aligned rather than
+  centred. That is a look-and-feel call with nothing technical behind it.
+
+Measured after the change, on Linux: the strip is 34 pixels, each route's root
+is exactly the remaining 746 of a 780 pixel content area with no page scroll,
+the compose window (which sizes itself by content) gets its full 620 pixels
+because `spawnWindow` adds the strip's height to what a content-sized caller
+asks for, and setting the fullscreen attribute takes the strip to zero and the
+route back to the full 780.
+
+Still unverified, and worth knowing before this ships:
+
+* **macOS, all of it.** The 78 pixel inset for the traffic lights, whether 34
+  pixels is a comfortable strip height there, and whether the strip collapses
+  when the window goes fullscreen (the main process sends the event; nobody here
+  can watch it arrive). Everything mac-specific in this change is
+  `env(titlebar-area-*)` fallbacks and one `titleBarStyle` branch, so it fails
+  visibly rather than subtly, but it fails on a machine none of us has.
+* **Dragging and resizing on a real desktop.** `app-region: drag` is applied to
+  the strip and Chromium reports support for it, but whether the window still
+  resizes from its edges, and whether double-clicking the strip maximizes it, is
+  a property of the desktop the app runs on. Xvfb with openbox is not evidence
+  about GNOME, KDE or Windows.
+
+## The border around the window
+
+Hiding the title bar also changes who draws the window's frame, which is visible
+as a band along the left, right and bottom edges that was not there before.
+
+That band is Chromium's, not ours and not the window manager's: a window with no
+server-side decorations gets a four pixel resize frame drawn by Chromium in the
+desktop's GTK colors. Measured under Xvfb: the window is 1108x784 around a
+1100x780 content area, the band is `#bcb9b6` over `#dddad6` under Adwaita light
+and `#282828` under `GTK_THEME=Adwaita:dark`, and it is absent entirely when the
+window is maximized, which is what a resize frame would do.
+
+It is new in the Electron version this app is on, and it is a known upstream
+regression: [electron/electron#52024](https://github.com/electron/electron/issues/52024),
+"Linux: frameless windows have a border on non-compositing X11 WMs, e.g. i3",
+open since June 2026 and reported against 43.0.0-beta.4 with 42.4.1 as the last
+working version. A twelve line app asking for an 800x600 window, run under the
+same Xvfb and window manager, comes out as an 800x600 X window on Electron 42
+(Chromium 148) and an 808x604 one on Electron 43 (Chromium 150), for
+`frame: false` and `titleBarStyle: 'hidden'` alike.
+
+That is also the answer to "how do Discord and VS Code not have this". Both ship
+Electron 42 (42.9.0 and 42.10.0), one major behind the regression, and neither is
+doing anything we are missing:
+
+* Discord's options, read out of its `core.asar`, are `frame: false`,
+  `transparent: false`, with `titleBarStyle` and `trafficLightPosition` set only
+  on darwin. It draws its own window buttons on Windows and Linux.
+* VS Code's, read out of its `out/main.js`, are the same technique as ours: when
+  its title bar is not the native one it sets `titleBarStyle: 'hidden'`, adds
+  `frame: false` off macOS, and asks for the window controls overlay with
+  `{ height: 29, color, symbolColor }`, where the color is its own title bar
+  background and the symbol color is white or black depending on whether that
+  background is dark.
+
+Nothing recolors it except the GTK theme itself. `backgroundColor`,
+`roundedCorners: false`, `frame: false`, `nativeTheme.themeSource = 'dark'` and
+`--gtk-version=3|4` all leave it exactly as it is, each measured. Against a dark
+GTK theme with the app in dark mode it is close to invisible; the combination
+that stands out is a light desktop theme behind a dark app or the reverse.
+
+Going back to Electron 42 removes it too, and costs nothing this app notices.
+Measured on a copy of `app/` with `electron` pinned to 42.11.1: the typecheck
+passes against 42's typings, the test suite and the build pass, and the built app
+launched on the 42 binary comes up as an X window of exactly 1100x780 with the
+title bar strip and the native window buttons working. Chromium 148 supports
+every CSS feature this renderer uses, `corner-shape` for the squircle project
+icons included, and 42.11.1 bundles Node 24.19.0 with `node:sqlite`, which is
+what the packaged build's `ELECTRON_RUN_AS_NODE` orchestrator needs. What a pin
+costs instead is time: the README asks that this stay inside Electron's support
+window of three majors, so 42 stops being an option once 45 ships, and the older
+`extract-zip` in it is the one that silently truncated the download under Node 26
+(README, "Toolchain notes").
+
+One thing in our own code does remove it: `transparent: true`, after which the X
+window measures exactly the content area. The cost is that Electron then reports the window
+controls overlay as not visible, so the minimize, maximize and close buttons
+stop being drawn and the app would have to draw its own, which is what Discord
+does on Windows and Linux. That is a trade about who owns the buttons rather
+than a setting, so it is not made here.
+
+There is no top edge to the band because the strip is drawn to the window's top
+edge, which is the asymmetry a first look at it notices.
+
+## Looking at it
+
+The window's own chrome cannot be screenshotted the usual way. Capture it with
+`cd app && bun run build`, then a capture script that sources
+`scripts/lib/harness.sh`, runs `harness_start .` with a seeded `HOME`, starts
+`openbox` on the harness display and grabs the root window with
+`ffmpeg -f x11grab`. `app/scripts/screenshot.sh` alone cannot show it: that
+captures the web contents over the DevTools protocol, and the window controls
+are not part of them.
+

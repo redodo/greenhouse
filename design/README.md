@@ -138,7 +138,15 @@ where the CLI is a remote client to a `podman machine` VM: the one hard
 breakage, `podman unshare` in workspace teardown, since fixed with a
 host-side delete on darwin, and why the layer's other verbs, builds, mounts,
 ports and signal tail already hold; **fix landed**, the rest awaits a run on
-real hardware).
+real hardware), and
+[`window-chrome.md`](./window-chrome.md) (whether the app could hide the OS
+title bar and paint that strip itself, the way Discord does: what Electron
+measures for us on Windows and Linux, spike numbers for zoom and fullscreen,
+where the window controls' keep-out lands in our layout per platform, and why
+macOS is the expensive half because it is both the platform needing a
+hand-written inset and the one nobody here can look at; **landed** as one strip
+across the top of every window, with everything mac-specific still unverified,
+see its "What was built").
 
 ---
 
