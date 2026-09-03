@@ -2600,8 +2600,9 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
    space between the title and that button is real layout the button can measure
    rather than whatever the two happen to leave each other. The 14px + 30px row
    + 8px this comes to, plus .project-tabs' 30px and its border, is the 83px the
-   request header's collapsed form is sized against (.detail-sticky
-   .detail-head), so changing either padding moves that header too. */
+   request header's collapsed form is sized against, and the row's own center is
+   the line that header puts its title on (.detail-sticky .detail-head), so
+   changing either padding moves that header too. */
 .side-head {
   position: relative;
   display: flex;
@@ -3952,14 +3953,20 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   position: relative; /* offset parent for the FLIPped subhead (see below) */
   gap: calc(10px * (1 - var(--shrink, 0)));
   margin-bottom: calc(16px * (1 - var(--shrink, 0)));
-  /* Symmetric once shrunk, and sized so that the collapsed header ends level
-     with the sidebar's head: 8px + the 28px row the title and the flown subhead
-     share + 8px is 44px, and the 39px tab strip under it (.req-tabs) brings the
-     header to the 83px the sidebar spends on .side-head and .project-tabs. Both
-     panes start at the same y, so the border under these tabs then draws on the
-     same line as the border under the sidebar's. */
-  padding-top: calc(8px * var(--shrink, 0));
-  padding-bottom: calc(8px * var(--shrink, 0));
+  /* Sized so that the collapsed header's own row sits on the line .side-head's
+     controls sit on in the sidebar beside it: both panes start at the same y,
+     .side-head centers its 30px row 29px down (14px of padding + half of 30),
+     and 15px + half of this 28px row is the same 29px. The rest of the
+     header's height is already fixed (it must total the sidebar's 83px for the
+     two borders to meet, and .req-tabs under it is 39px), so what is left under
+     the row is 1px. Changing .side-head's padding, or the strip's height, moves
+     this.
+     The left padding grows to .req-tab's own 14px as the header collapses, so
+     that by the time the title is on that line it also starts at the x the
+     first tab's label starts at. */
+  padding-top: calc(15px * var(--shrink, 0));
+  padding-bottom: calc(1px * var(--shrink, 0));
+  padding-left: calc(10px + 4px * var(--shrink, 0));
 }
 .detail-sticky .detail-title,
 .detail-sticky .title-edit {
@@ -4017,9 +4024,10 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   flex-direction: row;
   align-items: center;
   gap: 12px;
-  /* the compact header's padding (== 8px * --shrink at 1, both sides) */
-  padding-top: 8px;
-  padding-bottom: 8px;
+  /* the compact header's padding (== the calc()s above at --shrink 1) */
+  padding-top: 15px;
+  padding-bottom: 1px;
+  padding-left: 14px;
 }
 .detail-sticky.flip-measuring .title-with-badge {
   /* The title takes what the row leaves, never less than this. A zero basis,
