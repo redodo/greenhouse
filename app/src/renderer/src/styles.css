@@ -1633,11 +1633,43 @@ html.project-dragging body {
 .project-item {
   padding: 4px 2px;
 }
+/* The shape a project's icon is drawn in: a squircle, the superellipse
+   |x|^4 + |y|^4 = 1, rather than the circle it was until now. The rail is a
+   column of icons, and a squircle holds more of the 30px it is given than a
+   circle does, so initials, an emoji and a picture all get more room at the
+   same pitch.
+
+   Every element whose own box is the shape — .rail-avatar here,
+   .project-glyph-shape and .container-row-project below — states it as
+   `corner-shape: squircle` with `border-radius: 50%`, which is Chromium's own
+   superellipse: exact at any size, and applied to the background, the border
+   and the overflow clip together. Two elements drawing the same icon therefore
+   agree to the pixel, which matters because .project-glyph-shape clips a
+   picture over .rail-avatar's painted tint and any disagreement between the two
+   would show as a tinted hairline around the picture.
+
+   --squircle-clip is the same curve as a clip-path, for the one element that
+   cannot use the corner shape: the working animation's ::before, whose morphing
+   polygons are up-scaled past its own box and would be cut by an overflow clip.
+   It is four cubic curves, one per quadrant, with their control points at 0.919
+   of the half-size, the value that minimises the radial error against the true
+   superellipse — 0.46% of the half-size worst case, or 0.07px on a 30px disc.
+   Nothing is painted behind that pseudo-element, so that much is invisible. */
+:root {
+  --squircle-clip: shape(
+    from 100% 50%,
+    curve to 50% 100% with 100% 95.95% / 95.95% 100%,
+    curve to 0% 50% with 4.05% 100% / 0% 95.95%,
+    curve to 50% 0% with 0% 4.05% / 4.05% 0%,
+    curve to 100% 50% with 95.95% 0% / 100% 4.05%
+  );
+}
 .rail-avatar {
   position: relative;
   z-index: 0;
   width: 30px;
   height: 30px;
+  corner-shape: squircle;
   border-radius: 50%;
   /* Identity tint: each project's disc takes a fixed hue hashed from its name
      (App.tsx sets --tint-hue on the item — the letter-avatar convention of
@@ -1666,12 +1698,12 @@ html.project-dragging body {
 /* The project's icon inside that disc (project-icon.tsx's ProjectGlyph). An
    emoji sits on the identity tint the way the initials do, at a size that fills
    the 30px disc without touching its edge; a picked picture covers the disc
-   instead, cropped to the circle, so it reads as the project's own artwork.
-   That crop is a clip-path on the wrapper around the <img>, not a border-radius
-   on the image itself, because the working state below animates it into the
-   loading indicator's own shape. The shape rotates, and an element rotates its
-   content along with its clip, so the two have to be separate elements: the
-   wrapper turns and the picture inside it turns back. */
+   instead, cropped to the squircle, so it reads as the project's own artwork.
+   That crop is on the wrapper around the <img> rather than on the image itself,
+   because the working state below replaces it with the loading indicator's own
+   morphing shape. The shape rotates, and an element rotates its content along
+   with whatever clips it, so the two have to be separate elements: the wrapper
+   turns and the picture inside it turns back. */
 .project-glyph-emoji {
   font-size: 17px;
   line-height: 1;
@@ -1679,7 +1711,9 @@ html.project-dragging body {
 .project-glyph-shape {
   width: 100%;
   height: 100%;
-  clip-path: circle(50%);
+  corner-shape: squircle;
+  border-radius: 50%;
+  overflow: hidden;
 }
 .project-glyph-img {
   display: block;
@@ -1711,9 +1745,9 @@ html:not([data-project-icon-anim='off']) .rail-avatar.working::before {
      its colour whether the morph is on or off — --tint-hue inherits into the
      pseudo-element from the item */
   background: oklch(from var(--panel2) calc(l * 0.55 + 0.26) 0.1 var(--tint-hue, 0));
-  clip-path: circle(50%);
+  clip-path: var(--squircle-clip);
   /* baseline for the fallbacks below (pulse leaves `scale` untouched → exact
-     30px circle); the morph animation drives it up to 1.2 via m3-scale. */
+     30px squircle); the morph animation drives it up to 1.2 via m3-scale. */
   scale: 1;
   animation:
     m3-morph 4.2s var(--m3-emphasized) infinite,
@@ -1741,6 +1775,10 @@ html:not([data-project-icon-anim='off']) .rail-avatar.working:has(.project-glyph
 }
 html:not([data-project-icon-anim='off']) .rail-avatar.working .project-glyph-shape {
   background: oklch(from var(--panel2) calc(l * 0.55 + 0.26) 0.1 var(--tint-hue, 0));
+  /* the animation's clip-path is the shape here, and it is up-scaled past this
+     box, so the rest state's corner shape has to stop clipping it */
+  border-radius: 0;
+  overflow: visible;
   scale: 1;
   animation:
     m3-morph 4.2s var(--m3-emphasized) infinite,
@@ -1752,12 +1790,12 @@ html:not([data-project-icon-anim='off']) .rail-avatar.working .project-glyph-img
 }
 /* Match .spinner's fallbacks: the breathing-dot indicator and reduced-motion
    both drop the morph for a gently pulsing disc (kept at the exact 30px size —
-   a circle contains the letters without the up-scale the morph needs). The
-   picture pulses in its circle along with it, and stops turning back: there is
+   a squircle contains the letters without the up-scale the morph needs). The
+   picture pulses in that shape along with it, and stops turning back: there is
    no turn left to cancel. */
 html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-avatar.working::before,
 html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-avatar.working .project-glyph-shape {
-  clip-path: circle(50%);
+  clip-path: var(--squircle-clip);
   animation: pulse 1.2s ease-in-out infinite;
 }
 html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-avatar.working .project-glyph-img {
@@ -1766,7 +1804,7 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
 @media (prefers-reduced-motion: reduce) {
   html:not([data-project-icon-anim='off']) .rail-avatar.working::before,
   html:not([data-project-icon-anim='off']) .rail-avatar.working .project-glyph-shape {
-    clip-path: circle(50%);
+    clip-path: var(--squircle-clip);
     animation: pulse 1.2s ease-in-out infinite;
   }
   html:not([data-project-icon-anim='off']) .rail-avatar.working .project-glyph-img {
@@ -2312,6 +2350,7 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   flex: 0 0 16px;
   width: 16px;
   height: 16px;
+  corner-shape: squircle;
   border-radius: 50%;
   display: flex;
   align-items: center;

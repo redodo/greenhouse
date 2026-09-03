@@ -51,7 +51,7 @@ export function isImageIcon(icon: string | null | undefined): boolean {
 
 // What sits inside the disc: the picture, the emoji, or the initials. The
 // picture fills the disc rather than sitting on the tint, so a photo reads as
-// the project's own artwork instead of a stamp on a coloured circle.
+// the project's own artwork instead of a stamp on a coloured disc.
 //
 // An emoji keeps the tint under it, which is what makes a coloured mark
 // ('🔵', '🟢') still tell two projects apart at rail size.
@@ -65,8 +65,8 @@ export function isImageIcon(icon: string | null | undefined): boolean {
 // or an emoji, neither of which the browser offers to drag.
 //
 // The picture gets a wrapper of its own because the wrapper is what holds the
-// clip: a circle at rest, and the loading indicator's morphing shape while the
-// project has an agent working (styles.css's .project-glyph-shape). The two
+// crop: a squircle at rest, and the loading indicator's morphing shape while
+// the project has an agent working (styles.css's .project-glyph-shape). The two
 // cannot be the same element, because that shape rotates and an <img> that
 // rotates rotates the picture with it. The wrapper turns, and the picture
 // inside it turns back by the same angle.
