@@ -1304,13 +1304,19 @@ samp {
      project list from running underneath it. */
   padding: 10px 6px calc(var(--status-bar-h) + 2 * var(--status-bar-inset)) 6px;
   gap: 4px;
+  /* Nothing in the strip is text anyone reads, let alone copies: a project item
+     draws two initials or an icon, the logo is a glyph, and Add project is a
+     plus. A selection dragged in from the pane beside it used to take those
+     initials along and leave them highlighted, which is the same reason
+     .sidebar switches selection off wholesale further down. The hover tips are
+     portaled to <body>, so their own text stays selectable. */
+  user-select: none;
 }
 .rail-logo {
   display: flex;
   justify-content: center;
   padding: 6px 0 10px;
   color: var(--muted);
-  user-select: none;
 }
 
 .rail-item {
@@ -1404,16 +1410,21 @@ samp {
 /* Selection indicator: the accent stripe on the selected project's left edge,
    paired with the item's --rail-active fill — the same 3px rounded bar the
    request list's selected row and the tab strips draw
-   (.task-item.active::before, .project-tab::after, .req-tab::after), with the
-   row bar's own gutter arithmetic (2px of bare rail, then the 3px stripe),
-   sitting in .rail-projects' 6px padding so it never collides with the item's
-   fills. Like the row's, the bar is always present and transparent, so
-   selecting a project only recolors it: no layout shift, and it can fade
-   rather than snap. Unread requests put no mark on the rail for now. */
+   (.task-item.active::before, .project-tab::after, .req-tab::after). The gutter
+   it sits in is 8px of bare rail: .rail-projects' 6px of padding plus the
+   item's own 2px margin. Reading that gutter outwards-in the way the request
+   row's own does (see --row-rail-gap): 3px of rail, the 3px bar, then the 2px
+   the row keeps between its bar and its fill, so the bar never collides with
+   the item's fills and does not touch them either.
+   Like the row's, the bar is always present and transparent, so selecting a
+   project only recolors it: no layout shift, and it can fade rather than snap.
+   Unread requests put no mark on the rail for now. */
 .project-item::before {
   content: '';
   position: absolute;
-  left: -4px;
+  /* From the padding box, so 1px of border and the 2px margin come off first:
+     -6px is 3px of rail, which is where this bar has always been drawn. */
+  left: -6px;
   top: 6px;
   bottom: 6px;
   width: 3px;
@@ -1442,6 +1453,10 @@ samp {
    another set can be tried on. */
 .rail-badge {
   position: absolute;
+  /* Over the hit-area overlay (.project-item::after), a later sibling that
+     would otherwise take the pointer off the badge, and with it the `title`
+     saying what the count means. */
+  z-index: 1;
   top: 4px;
   right: 4px;
   min-width: 11px;
@@ -1627,11 +1642,55 @@ html.project-dragging body {
 
 /* A project item is the compact strip's unit: a disc with no label under it
    (the full name is the item's instant hover tip), so the row shrinks to the
-   disc plus breathing room — 4px padding on a 30px disc is a ~44px pitch
+   disc plus breathing room: 4px padding on a 30px disc is a ~44px pitch
    against the old labelled row's ~64px, half again as many projects per
-   screen. */
+   screen.
+   That padding makes the box 40px tall, and the margin makes it 40px wide, so
+   the fill it paints when hovered, selected or right-clicked is a square rather
+   than the 4px-wider-than-tall rectangle it was. The width is stated as 2px off
+   each side rather than as a width because the column stretches an item to the
+   44px .rail-projects gives it less whatever margin the item asks for: the
+   strip stays one column of items that fills it, and the pitch, every disc's
+   position and the number of projects the strip holds are all untouched. Of the
+   two things measured from this box, the selection stripe is pinned back to the
+   pixels it was on (::before above) and the running-request badge follows the
+   box, covering a little more of the disc. */
 .project-item {
   padding: 4px 2px;
+  margin: 0 2px;
+}
+/* That box is what the item *draws*; what it *answers to* is bigger. The item
+   is 44px of a 56px rail (the rail's own 6px of padding on either side is not
+   part of it, and neither is the 2px the item keeps off each of its own sides),
+   with a 4px gap to the next one, so a press in any of those margins, or in the
+   gap between two discs, used to land on the rail itself and do nothing. An
+   overlay pseudo-element extends the hit area over all of them. It paints
+   nothing, so every fill, the selection stripe and the badge keep the size and
+   shape they have, and a press on it dispatches on the button it belongs to,
+   drag gesture included.
+   The insets are measured from the item's *padding* box, which is the
+   containing block an absolutely positioned child gets and which sits 1px
+   inside the item's border box (.rail-item's always-present transparent border,
+   the one :focus-visible colours). So 6 + 2 + 1 out to each side, being the
+   rail's padding plus the item's own margin plus that border, reaches exactly
+   the rail's edges; and 2 + 1 above and below is half the gap, so two
+   neighbours' areas meet along the gap's midline and no point in the rail
+   belongs to two projects or to neither.
+   ::before is the selection stripe, hence ::after; the badge is raised over it
+   (.rail-badge's z-index) so its own title still answers the pointer. */
+.project-item::after {
+  content: '';
+  position: absolute;
+  inset: -3px -9px;
+}
+/* Not past the end of the list: .rail-scroll clips its own box, so the 2px
+   below the last project would count as scrollable content, which is enough to
+   make the list scroll where it otherwise wouldn't and to start the bottom edge
+   fade. -1px is that item's border edge, exactly where the list's content ends.
+   Its opposite number needs no rule of its own: the 2px above the first project
+   sits over the scroll origin, which no scroll can reach. */
+.project-item:last-child::after {
+  bottom: -1px;
 }
 /* The shape a project's icon is drawn in: a squircle, the superellipse
    |x|^4 + |y|^4 = 1, rather than the circle it was until now. The rail is a
