@@ -1305,16 +1305,29 @@ samp {
   z-index: 9999;
   overflow: hidden;
 }
-/* Starts where the platform's own controls end and stops where they begin
-   again: on Windows and Linux those two are measured (the cluster is normally
-   on the right, but a Linux theme can put it on the left, which moves
-   titlebar-area-x instead of shortening the width). The fallbacks are macOS,
-   where nothing is measurable and the traffic lights need about 78px. */
+/* Centred in the window rather than in the space left over beside the window
+   controls, so the title sits on the window's own midline whichever side the
+   controls are on. Keeping it clear of them is then a width limit: reserve the
+   larger of the two gaps on both sides, so a title long enough to hit the limit
+   is truncated before it reaches the buttons. --titlebar-left and
+   --titlebar-right measure those gaps on Windows and Linux (the cluster is
+   normally on the right, but a Linux theme can put it on the left, which moves
+   titlebar-area-x instead of shortening the width); their fallbacks are macOS,
+   where nothing is measurable and the traffic lights need about 78px on the
+   left and nothing on the right. */
 .titlebar-title {
-  margin-left: env(titlebar-area-x, 78px);
-  max-width: env(titlebar-area-width, calc(100% - 78px));
+  --titlebar-left: env(titlebar-area-x, 78px);
+  --titlebar-right: calc(
+    100% - env(titlebar-area-x, 78px) - env(titlebar-area-width, calc(100% - 78px))
+  );
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  max-width: calc(100% - 2 * max(var(--titlebar-left), var(--titlebar-right)));
   padding-inline: 12px;
   font-size: 12px;
+  font-weight: 600;
   color: var(--muted);
   white-space: nowrap;
   overflow: hidden;

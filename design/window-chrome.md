@@ -161,8 +161,15 @@ The pieces, so the diff reads in one pass:
   hue-rotated theme's `--nav-rail` is an `hsl()` with `var()` references in it
   that Electron cannot parse; reading it back off a probe element's
   `background-color` is what turns it into an `rgb()`.
-* The window's title is the only thing on the strip, left aligned rather than
-  centred. That is a look-and-feel call with nothing technical behind it.
+* The window's title is the only thing on the strip, centred on the window's own
+  midline (not on the space left over beside the window controls) and set in
+  semibold. Centring it means the title is positioned independently of the
+  controls, so keeping the two apart is a width limit instead: the title reserves
+  the larger of the two gaps `env(titlebar-area-x)` and
+  `env(titlebar-area-width)` describe on *both* sides, and a title longer than
+  what is left is truncated with an ellipsis. On Linux at a 1100 pixel content
+  width, with the 96 pixel cluster on the right, that is a limit of 908 pixels
+  ending exactly where the buttons begin.
 
 Measured after the change, on Linux: the strip is 34 pixels, each route's root
 is exactly the remaining 746 of a 780 pixel content area with no page scroll,
