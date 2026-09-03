@@ -2598,7 +2598,10 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
 /* `position: relative` for the New request button's hidden measuring copies,
    which are absolute inside this row (.new-btn-probe below), and `gap` so the
    space between the title and that button is real layout the button can measure
-   rather than whatever the two happen to leave each other. */
+   rather than whatever the two happen to leave each other. The 14px + 30px row
+   + 8px this comes to, plus .project-tabs' 30px and its border, is the 83px the
+   request header's collapsed form is sized against (.detail-sticky
+   .detail-head), so changing either padding moves that header too. */
 .side-head {
   position: relative;
   display: flex;
@@ -3949,7 +3952,14 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   position: relative; /* offset parent for the FLIPped subhead (see below) */
   gap: calc(10px * (1 - var(--shrink, 0)));
   margin-bottom: calc(16px * (1 - var(--shrink, 0)));
+  /* Symmetric once shrunk, and sized so that the collapsed header ends level
+     with the sidebar's head: 8px + the 28px row the title and the flown subhead
+     share + 8px is 44px, and the 39px tab strip under it (.req-tabs) brings the
+     header to the 83px the sidebar spends on .side-head and .project-tabs. Both
+     panes start at the same y, so the border under these tabs then draws on the
+     same line as the border under the sidebar's. */
   padding-top: calc(8px * var(--shrink, 0));
+  padding-bottom: calc(8px * var(--shrink, 0));
 }
 .detail-sticky .detail-title,
 .detail-sticky .title-edit {
@@ -4007,7 +4017,9 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   flex-direction: row;
   align-items: center;
   gap: 12px;
-  padding-top: 8px; /* the compact header's top padding (== 8px * --shrink at 1) */
+  /* the compact header's padding (== 8px * --shrink at 1, both sides) */
+  padding-top: 8px;
+  padding-bottom: 8px;
 }
 .detail-sticky.flip-measuring .title-with-badge {
   /* The title takes what the row leaves, never less than this. A zero basis,
@@ -4423,6 +4435,14 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
 .req-tabs {
   display: flex;
   gap: 4px;
+  /* Stated rather than derived, and a whole number of pixels: a tab's own
+     padding and 19.5px line box come to 38.5px with the border, and the header
+     it ends must total exactly 83px to line its border up with the sidebar's
+     (see .detail-sticky .detail-head). Half a pixel is enough to break that,
+     because sticky-head.ts pins the head above this strip to an integer height
+     (offsetHeight). The tabs stretch to the extra half pixel; nothing else
+     about the strip changes. */
+  height: 39px;
   border-bottom: 1px solid var(--border);
   box-shadow: 0 8px 8px -8px rgba(0, 0, 0, calc(0.35 * var(--shrink, 0)));
 }
