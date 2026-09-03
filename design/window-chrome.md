@@ -141,9 +141,11 @@ while the two platforms Electron measures for us are the two we can.
 
 The cheap version of the two: one strip across the top of every window, painted
 `--nav-rail`, holding the window's title and nothing else, with each route sized
-to what is left of the window under it. No UI of ours sits beside the window
-controls, so neither keep-out region needs per-route reasoning, and the diagram
-above is a description of what to avoid rather than of a layout to maintain.
+to what is left of the window under it. No UI of ours sat beside the window
+controls, so neither keep-out region needed per-route reasoning, and the diagram
+above was a description of what to avoid rather than of a layout to maintain.
+The back and forward buttons below have since taken the left corner of the main
+window's strip, which is the one place that is no longer true of.
 
 The pieces, so the diff reads in one pass:
 
@@ -161,15 +163,14 @@ The pieces, so the diff reads in one pass:
   hue-rotated theme's `--nav-rail` is an `hsl()` with `var()` references in it
   that Electron cannot parse; reading it back off a probe element's
   `background-color` is what turns it into an `rgb()`.
-* The window's title is the only thing on the strip, centred on the window's own
-  midline (not on the space left over beside the window controls) and set in
-  semibold. Centring it means the title is positioned independently of the
-  controls, so keeping the two apart is a width limit instead: the title reserves
-  the larger of the two gaps `env(titlebar-area-x)` and
-  `env(titlebar-area-width)` describe on *both* sides, and a title longer than
-  what is left is truncated with an ellipsis. On Linux at a 1100 pixel content
-  width, with the 96 pixel cluster on the right, that is a limit of 908 pixels
-  ending exactly where the buttons begin.
+* The window's title is centred on the window's own midline (not on the space
+  left over beside the window controls) and set in semibold. Centring it means
+  the title is positioned independently of the controls, so keeping the two apart
+  is a width limit instead: the title reserves the larger of the two gaps
+  `env(titlebar-area-x)` and `env(titlebar-area-width)` describe on *both* sides,
+  and a title longer than what is left is truncated with an ellipsis. On Linux at
+  a 1100 pixel content width, with the 96 pixel cluster on the right, that is a
+  limit of 908 pixels ending exactly where the buttons begin.
 
 Measured after the change, on Linux: the strip is 34 pixels, each route's root
 is exactly the remaining 746 of a 780 pixel content area with no page scroll,
@@ -191,6 +192,44 @@ Still unverified, and worth knowing before this ships:
   resizes from its edges, and whether double-clicking the strip maximizes it, is
   a property of the desktop the app runs on. Xvfb with openbox is not evidence
   about GNOME, KDE or Windows.
+
+## Back and forward in the strip
+
+The strip now holds two buttons as well as the title: back and forward over the
+window's own navigation history (`nav-history.ts`), in its top-left corner, the
+way Discord puts the same pair over its column of servers.
+
+They are in a band exactly `--rail-w` wide, and the two of them fill it inside
+the rail's own 6 pixel gutters, so the pair straddles the column of project
+discs below. Measured on Linux at the default zoom: the band is 0 to 56, the
+buttons 6 to 26 and 30 to 50, and the project avatar under them 13 to 43.
+
+The title goes on being centred on the window's midline, which the band does not
+displace: it is positioned rather than laid out beside it. What the band does
+change is the gap the title has to keep clear on its left, so with the buttons
+present `--titlebar-left` is the window controls' own gap plus the band, and the
+rule that reserves the larger of the two gaps on both sides then answers for
+both. On Linux the right-hand cluster's 96 pixels is the larger of the two
+either way, so the title's 908 pixel limit is unchanged; on macOS the reserve
+goes from 78 to 134, which is exactly where the band ends.
+
+This is the first thing of ours to sit in a keep-out region, and it makes the
+per-platform asymmetry above concrete rather than theoretical. On Windows and
+Linux `env(titlebar-area-x)` is 0, the controls are at the right, and the
+alignment with the rail is exact. On macOS the traffic lights are in that corner
+and need about 78 pixels, which is wider than the 56 pixel rail, so the band
+starts after them and the buttons cannot line up with the projects at all: they
+are simply the leftmost thing after the traffic lights. Both cases come out of
+the same declaration, `margin-left: env(titlebar-area-x, 78px)` on the band, and
+nobody here can look at the macOS one (see "macOS specifically" above).
+
+Two smaller consequences. The strip is one drag region, so the band needs
+`app-region: no-drag` or its buttons would not be clickable at all. And which
+windows get the pair is decided in `main.tsx` rather than in `TitleBar.tsx`,
+where the route is already known: the history belongs to `App`, which is loaded
+as its own lazy chunk, so leaving the strip to notice a history appearing would
+have the buttons arrive a beat after the window painted (and, on macOS, the
+title re-truncate when they did).
 
 ## The border around the window
 

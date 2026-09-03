@@ -25,6 +25,7 @@ import { DEFAULT_METRIC, type MetricId } from './codebase-metrics';
 import { isTypingTarget } from './typing-target';
 import { overlayHoldsKeyboard } from './overlay-escape';
 import { useScrollFade, useScrollShadow } from './scroll-shadow';
+import { useNavHistory } from './nav-history';
 import { useProjectDrag } from './project-drag';
 import { ProjectGlyph, tintHue } from './project-icon';
 import { useHoverTip } from './hover-tip';
@@ -110,6 +111,23 @@ const PROJECT_PAGES = [
   { key: 'codebase', label: 'Codebase', icon: CodeIcon, boundary: 'file view' },
 ] as const;
 type ProjectPage = (typeof PROJECT_PAGES)[number]['key'];
+
+// Where the window is, as back and forward see it: the project, its page, and
+// what that page has open. Nothing else App holds belongs here — the sidebar
+// width and the Codebase tab's revision are how the window is set up rather than
+// where it is, and going back to a request should not also undo them.
+type NavLocation = {
+  projectId: string | null;
+  page: ProjectPage;
+  taskId: string | null;
+  prNumber: number | null;
+  codebaseFile: string | null;
+};
+// Two locations are the same place when every field matches. Joined on NUL,
+// which no id, page key or file path can contain, so no pair of different
+// locations can spell the same key.
+const navKey = (l: NavLocation): string =>
+  [l.projectId, l.page, l.taskId, l.prNumber, l.codebaseFile].join('\0');
 
 // A project's GitHub PRs page exists only if its repo is on GitHub *and* the
 // per-project toggle is on — the two are
@@ -1242,6 +1260,18 @@ export default function App({ projectId }: { projectId?: string }): React.ReactE
       prev[usage.taskId] ? { ...prev, [usage.taskId]: withUsage(prev[usage.taskId], usage) } : prev,
     );
 
+  // How the Codebase tab is set up for a project — which directories are
+  // unfolded, which revision it shows, which statistic sits on its rows — as
+  // that project's row remembers it. Split out of selectProject below because
+  // back/forward has to restore it too when it returns to another project,
+  // while taking the page and the open request from the history entry rather
+  // than from the project row.
+  const restoreCodebaseView = (id: string) => {
+    setCodebaseExpanded(parseExpandedDirs(projects[id]?.codebase_expanded_dirs));
+    setCodebaseRevision(projects[id]?.codebase_revision ?? null);
+    setCodebaseMetric((projects[id]?.codebase_metric as MetricId) ?? DEFAULT_METRIC);
+  };
+
   // Switching projects: the previously-selected task belongs to the old
   // project and would otherwise keep showing in the detail pane even though
   // it's no longer in the (now differently-scoped) sidebar list. Restore
@@ -1253,9 +1283,7 @@ export default function App({ projectId }: { projectId?: string }): React.ReactE
     const remembered = projects[id]?.last_selected_task_id;
     setSelected(remembered && tasks[remembered]?.project_id === id ? remembered : null);
     setCodebaseFile(projects[id]?.codebase_active_file ?? null);
-    setCodebaseExpanded(parseExpandedDirs(projects[id]?.codebase_expanded_dirs));
-    setCodebaseRevision(projects[id]?.codebase_revision ?? null);
-    setCodebaseMetric((projects[id]?.codebase_metric as MetricId) ?? DEFAULT_METRIC);
+    restoreCodebaseView(id);
   };
 
   useEffect(() => {
@@ -1427,6 +1455,38 @@ export default function App({ projectId }: { projectId?: string }): React.ReactE
   const projectPage: ProjectPage = visiblePages.some((p) => p.key === selectedPage)
     ? selectedPage
     : 'requests';
+  // The window's back/forward history (nav-history.ts), which the title bar's
+  // two arrows and Alt+←/→ below both step through. `ready` is the initial load
+  // having landed: everything before that is the window restoring where it was
+  // left, not somewhere anyone navigated to. A place is unreachable once its
+  // project or its request is gone — including a draft the app itself deleted
+  // for being untouched when it was navigated away from — and stepping skips it.
+  //
+  // `apply` sets the states a location is made of directly rather than going
+  // through selectProject: that one restores the *project's* remembered page and
+  // request, which is right for clicking a project in the rail and wrong here,
+  // where the entry says where to land. What it does still owe a project it
+  // returns to is the Codebase tab's own setup, which is not part of a location.
+  const nav = useNavHistory<NavLocation>({
+    ready: projectsLoaded,
+    location: {
+      projectId: selectedProject,
+      page: projectPage,
+      taskId: selected,
+      prNumber: selectedPr,
+      codebaseFile,
+    },
+    key: navKey,
+    usable: (l) => (!l.projectId || !!projects[l.projectId]) && (!l.taskId || !!tasks[l.taskId]),
+    apply: (l) => {
+      if (l.projectId && l.projectId !== selectedProject) restoreCodebaseView(l.projectId);
+      setSelectedProject(l.projectId);
+      setSelectedPage(l.page);
+      setSelected(l.taskId);
+      setSelectedPr(l.prNumber);
+      setCodebaseFile(l.codebaseFile);
+    },
+  });
   // How many tasks an agent is actively working on right now, per project (same
   // running-and-not-paused test that shows the per-task spinner). Any at all and
   // the project's rail avatar morphs with the selected loader instead of sitting
@@ -1819,6 +1879,26 @@ export default function App({ projectId }: { projectId?: string }): React.ReactE
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [projectPage, visiblePages]);
+
+  // Step the window's own history with Alt+←/→, the chord browsers and Discord
+  // both use, and the same two moves as the title bar's arrows (nav-history.ts).
+  // Alt is otherwise unclaimed here, and every neighbouring handler rejects it,
+  // so nothing else answers this. It stands down while typing — Alt+← is
+  // word-left in a text field on a Mac — and while an overlay holds the
+  // keyboard, for the same reason the handlers above do: navigating would
+  // unmount the pane the scrim is covering along with the sheet on top of it.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+      if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+      if (isTypingTarget(e) || overlayHoldsKeyboard()) return;
+      e.preventDefault();
+      if (e.key === 'ArrowLeft') nav.back();
+      else nav.forward();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [nav.back, nav.forward]);
 
   // Remember which PR is open, for this project and across restarts — same shape
   // as the last-selected-request effect above.

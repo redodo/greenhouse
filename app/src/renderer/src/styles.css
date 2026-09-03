@@ -216,6 +216,12 @@
      there lands past 3:1 in every palette. */
   --control-border: color-mix(in oklab, var(--muted) 72%, var(--panel2));
 
+  /* The nav rail's width (.nav-rail below). Named because the title bar's
+     back/forward buttons sit in a band of exactly this width at the top left,
+     which is what puts them over the rail's column of projects; App.tsx
+     restates it as RAIL_W for the status bar, whose width is React state. */
+  --rail-w: 56px;
+
   /* The status bar's geometry, not a colour: the height of the card at the foot
      of the rail and sidebar and the gap it keeps from the window's edges. Both
      are read by the rail and the sidebar, which reserve exactly that much room
@@ -1328,6 +1334,57 @@ samp {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+/* The window's back and forward buttons, in the main window only (TitleBar.tsx).
+   The band is the nav rail's own width and the pair fills it edge to edge inside
+   the rail's 6px gutters, so the two arrows straddle the column of project discs
+   below them — Discord's arrangement over its column of servers, which is what
+   was asked for. It begins where the platform's own controls end: everywhere but
+   macOS that is the window's left edge, and on macOS the traffic lights own that
+   corner and are wider than the rail, so there the pair sits to the right of
+   them and the alignment is the one thing this cannot have
+   (design/window-chrome.md). */
+.titlebar-nav {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  width: var(--rail-w);
+  padding-inline: 6px;
+  margin-left: env(titlebar-area-x, 78px);
+  app-region: no-drag;
+}
+/* The title stays centred on the window's midline with the buttons there: what
+   changes is the gap it has to keep clear on the left, which is now the window
+   controls plus the band. Redefining --titlebar-left is the whole of it — the
+   rule above reserves the larger of the two gaps on both sides off that
+   variable, so the ellipsis lands right for a left-hand cluster (Linux themes
+   that move it) and for the macOS traffic lights alike. */
+.titlebar.has-nav .titlebar-title {
+  --titlebar-left: calc(env(titlebar-area-x, 78px) + var(--rail-w));
+}
+.titlebar-nav-btn {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 22px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: none;
+  color: var(--muted);
+}
+.titlebar-nav-btn:hover:not(:disabled) {
+  background: var(--rail-hover);
+  border-color: transparent; /* the global button:hover paints an accent one */
+  color: var(--text);
+}
+.titlebar-nav-btn:focus-visible:not(:disabled) {
+  border-color: var(--accent);
+  outline: none;
+}
 
 /* layout: nav rail + sidebar + detail */
 .layout {
@@ -1348,8 +1405,8 @@ samp {
    tip), so the strip needs only the disc plus gutters, and the width saved
    goes back to the content. */
 .nav-rail {
-  flex: 0 0 56px;
-  width: 56px;
+  flex: 0 0 var(--rail-w);
+  width: var(--rail-w);
   background: var(--nav-rail); /* slightly lighter than the sidebar (--panel) */
   /* No right border/divider: this fill and the sidebar's --panel are a step
      apart in luminance, so the two surfaces already separate without a line

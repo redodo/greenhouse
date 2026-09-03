@@ -1,4 +1,8 @@
 import React, { useEffect, useState } from 'react';
+import { ArrowLeftIcon, ArrowRightIcon } from './icons';
+import { useHoverTip } from './hover-tip';
+import { chordLabel } from './shortkey-list';
+import { useNavControls } from './nav-history';
 
 // The app's own title bar (design/window-chrome.md): every window is created
 // with the operating system's hidden, so this strip is what replaces it. It is
@@ -25,7 +29,52 @@ function resolvedColor(prop: string): string {
   return color;
 }
 
-export default function TitleBar(): React.ReactElement {
+// Back and forward, in the strip's top-left corner over the nav rail's column of
+// projects — where Discord puts the same pair over its column of servers. Both
+// are disabled until there is somewhere to go, which on a freshly opened window
+// is until the human has navigated at least once.
+function TitleBarNav(): React.ReactElement {
+  const nav = useNavControls();
+  const tipOptions = { placement: 'below', align: 'center', estimatedHeight: 28 } as const;
+  const backTip = useHoverTip(`Back (${chordLabel('Alt+←')})`, tipOptions);
+  const forwardTip = useHoverTip(`Forward (${chordLabel('Alt+→')})`, tipOptions);
+  return (
+    <div className="titlebar-nav">
+      <button
+        className="titlebar-nav-btn"
+        aria-label="Back"
+        disabled={!nav?.canBack}
+        onClick={() => {
+          backTip.hide();
+          nav?.back();
+        }}
+        {...backTip.triggerProps}
+      >
+        <ArrowLeftIcon />
+        {backTip.tip}
+      </button>
+      <button
+        className="titlebar-nav-btn"
+        aria-label="Forward"
+        disabled={!nav?.canForward}
+        onClick={() => {
+          forwardTip.hide();
+          nav?.forward();
+        }}
+        {...forwardTip.triggerProps}
+      >
+        <ArrowRightIcon />
+        {forwardTip.tip}
+      </button>
+    </div>
+  );
+}
+
+// `nav` asks for those two buttons. It is the route's business rather than the
+// strip's — only the main app has anywhere to go back to — and main.tsx answers
+// it there, so the pair has its place in the strip from the first paint instead
+// of pushing the title sideways once App's chunk has loaded.
+export default function TitleBar({ nav = false }: { nav?: boolean }): React.ReactElement {
   const [title, setTitle] = useState(document.title);
 
   // Every route sets document.title for the taskbar entry, so the strip follows
@@ -62,7 +111,8 @@ export default function TitleBar(): React.ReactElement {
   );
 
   return (
-    <div className="titlebar">
+    <div className={`titlebar${nav ? ' has-nav' : ''}`}>
+      {nav && <TitleBarNav />}
       <span className="titlebar-title">{title}</span>
     </div>
   );

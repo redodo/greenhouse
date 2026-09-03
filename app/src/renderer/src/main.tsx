@@ -103,6 +103,11 @@ const liveSource = ((): LiveRevisionSource | null => {
     return null;
   }
 })();
+// Whether this window is the main app, which is what the chain below falls
+// through to once every popout's hash has been ruled out. It is the one route
+// that has anywhere to go back to, so it is the one whose title bar gets the
+// back/forward buttons (nav-history.ts).
+const appWindow = !newMatch && hash !== 'config' && !taskMatch && !prMatch && !liveMatch;
 const root = newMatch ? (
   <NewRequestWindow
     projectId={newParams.get('project') ?? ''}
@@ -149,7 +154,7 @@ const root = newMatch ? (
 createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
     <ErrorBoundary>
-      <TitleBar />
+      <TitleBar nav={appWindow} />
       <RendererCrashBanner />
       <Suspense fallback={null}>{root}</Suspense>
     </ErrorBoundary>

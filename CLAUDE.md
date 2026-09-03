@@ -264,7 +264,12 @@ Renderer (React, app/src/renderer)  ──ipcRenderer.invoke──►  Main (Ele
   the window, and the strip's height comes from `env(titlebar-area-height)` where
   the platform reports one, which is everywhere except macOS. What each platform
   does and does not report, and which parts nobody here can verify, is
-  [`window-chrome.md`](./design/window-chrome.md).
+  [`window-chrome.md`](./design/window-chrome.md). The main window's strip also
+  holds **back and forward** over that window's own navigation history
+  (`nav-history.ts`, Alt+←/→): App records where it is by watching the states a
+  location is made of rather than at each call that changes one, so a new
+  navigable dimension is one field in its `NavLocation` and nothing at the call
+  sites.
 - The orchestrator runs as its own process: in a dev checkout under **system
   Node** (spawned with `--experimental-sqlite`), historically because Electron's
   bundled Node lacked `node:sqlite` — the origin of the app/orchestrator split

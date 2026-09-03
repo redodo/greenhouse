@@ -52,9 +52,11 @@ export type Shortkey = {
 // component tests see a stable 'Ctrl'.
 const MAC = /Mac|iP(?:hone|ad|od)/.test(navigator.platform || navigator.userAgent);
 
-/** A chord with its `Mod` token resolved to this platform's modifier key. */
+/** A chord with its `Mod` and `Alt` tokens resolved to this platform's own keys.
+    `Alt` is one key on every platform — it is what sets `e.altKey` — but a Mac
+    keyboard prints ⌥ on it rather than the word. */
 export function chordLabel(chord: string): string {
-  return chord.replace(/\bMod\b/g, MAC ? '⌘' : 'Ctrl');
+  return chord.replace(/\bMod\b/g, MAC ? '⌘' : 'Ctrl').replace(/\bAlt\b/g, MAC ? '⌥' : 'Alt');
 }
 
 export type ShortkeySection = {
@@ -71,6 +73,8 @@ export const SHORTKEY_SECTIONS: ShortkeySection[] = [
     keys: [
       { chords: ['R'], what: 'New request' },
       { chords: ['C'], what: 'Open Configuration' },
+      { chords: ['Alt+←'], what: 'Back' },
+      { chords: ['Alt+→'], what: 'Forward' },
       { chords: ['U'], what: 'Usage limits', note: 'hold' },
       { chords: ['Mod+/'], what: 'Shortkey list', note: 'hold' },
       { chords: ['Escape'], what: 'Close the topmost overlay' },
