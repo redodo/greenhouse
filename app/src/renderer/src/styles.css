@@ -222,8 +222,15 @@
      under themselves, so the three can never disagree. The width is the one
      part that isn't here: it follows the resizable sidebar, so App.tsx sets it
      inline. */
-  --status-bar-h: 46px;
+  --status-bar-h: 64px;
   --status-bar-inset: 6px;
+  /* The inset the bar keeps between its own border and the items inside it, on
+     all four sides, and equally the gap between one item and the next. One
+     value rather than four, so no edge of an item is closer to the card than
+     another. --status-bar-h is what that costs: the tallest item is a 20px icon
+     over an 11px label inside 8px of its own padding (54.5px), which with this
+     inset and the border on both sides rounds to 64. */
+  --status-bar-pad: 4px;
   /* The rail-coloured frame .workspace draws around the sidebar + detail. Named
      because the status bar is positioned against the window while the sidebar's
      lists are inside that frame, so working out how much of a list the card
@@ -1981,24 +1988,27 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   z-index: 6;
   display: flex;
   align-items: center;
-  justify-content: space-evenly;
-  padding: 0 6px;
+  justify-content: space-between;
+  padding: var(--status-bar-pad);
   border-radius: 10px;
   background: var(--panel2);
   border: 1px solid var(--border);
   box-shadow: 0 2px 10px rgba(0, 0, 0, 0.25);
 }
 /* The bar's own four items, in their own flex row so the container overview
-   beside them keeps the right end of the bar to itself: with all five as direct
-   children, space-evenly would spread the overview through the middle with the
-   rest. The row takes the width the overview leaves and distributes it the way
-   the bar used to distribute its whole width. */
+   beside them keeps the right end of the bar to itself. They sit against the
+   left edge, one --status-bar-pad apart, rather than being spread over the
+   width the overview leaves: the bar is as wide as the sidebar, so spreading
+   them meant the distance between two items changed whenever the sidebar was
+   resized. The row still takes that whole width (flex: 1), which is what holds
+   the overview against the right edge. */
 .status-bar-items {
   flex: 1;
   min-width: 0;
   display: flex;
   align-items: center;
-  justify-content: space-evenly;
+  justify-content: flex-start;
+  gap: var(--status-bar-pad);
 }
 
 /* The count over the container overview's icon. It follows .rail-badge's shape
@@ -2031,11 +2041,16 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   position: relative;
 }
 
-/* The same rail items, now side by side rather than stacked: the vertical
-   padding comes down to what the bar's height allows and goes into the sides
-   instead, which is also what spaces the four apart. */
+/* The same rail items, now side by side rather than stacked, and with the same
+   padding on all four sides so an item's hover fill sits evenly around the icon
+   and label rather than against them. --status-bar-h is sized to hold that, so
+   the padding chosen here is what makes the bar as tall as it is.
+   8px rather than more because the bar is only as wide as the sidebar: at the
+   narrowest the resizer allows (220px, see App.tsx's startResize), a wider item
+   leaves the four of them wider than the room the container overview leaves
+   them, and the last of them is painted over the overview's own hover fill. */
 .status-bar .rail-item {
-  padding: 3px 10px;
+  padding: 8px;
 }
 /* .rail-item's resting hover fill is --panel2, which is the bar's own
    background, so it would be invisible here. Its items step up one surface
@@ -2045,16 +2060,17 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
 }
 /* Half-height rail item, for Shortkeys. A regular .rail-item is ~50px tall
    (8+8 padding, a 20px icon, a 3px gap, its ~11px label); this drops the label
-   entirely and halves the rest, to 4 + 17 + 4 = 25px. In the bar it keeps only
-   the missing label: its neighbours' side padding applies to it too, so the
-   four items sit on one rhythm. */
+   entirely and halves the rest, to 4 + 17 + 4 = 25px. In the bar it takes its
+   neighbours' padding instead, so the four items sit on one rhythm; it stays
+   the shortest of them because its icon is the shorter one and it has no
+   label. */
 .rail-item.rail-half {
   padding: 4px 2px;
   gap: 0;
   border-radius: 8px;
 }
 .status-bar .rail-item.rail-half {
-  padding: 4px 10px;
+  padding: 8px;
 }
 .rail-item.rail-half .rail-icon {
   height: 17px;

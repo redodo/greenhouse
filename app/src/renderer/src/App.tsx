@@ -2118,8 +2118,8 @@ export default function App({ projectId }: { projectId?: string }): React.ReactE
           window has no rail and no cluster, hence no bar either. */}
       {!projectId && (
         <div className="status-bar" style={{ width: RAIL_W + sidebarW - 2 * STATUS_BAR_INSET }}>
-          {/* The bar's own items, spread evenly across whatever width the
-              container overview at the far right leaves them. */}
+          {/* The bar's own items, against its left edge, in front of the
+              container overview at the far right. */}
           <div className="status-bar-items">
             {/* Claude login is Configuration's first section, so the item that
                 opens it shows the missing-token warning the Token item used to:
@@ -2148,7 +2148,7 @@ export default function App({ projectId }: { projectId?: string }): React.ReactE
             <Shortkeys />
           </div>
           {/* Kept out of the group above so it sits at the right end of the bar
-              rather than in that group's even spacing. */}
+              rather than beside that group at the left end. */}
           <ContainerStatus projects={projects} />
         </div>
       )}
