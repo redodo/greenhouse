@@ -144,8 +144,9 @@ The cheap version of the two: one strip across the top of every window, painted
 to what is left of the window under it. No UI of ours sat beside the window
 controls, so neither keep-out region needed per-route reasoning, and the diagram
 above was a description of what to avoid rather than of a layout to maintain.
-The back and forward buttons below have since taken the left corner of the main
-window's strip, which is the one place that is no longer true of.
+The main window's strip has since stopped being only a title: the back and
+forward buttons below took its left corner, and the search box below those took
+its middle.
 
 The pieces, so the diff reads in one pass:
 
@@ -231,6 +232,45 @@ as its own lazy chunk, so leaving the strip to notice a history appearing would
 have the buttons arrive a beat after the window painted (and, on macOS, the
 title re-truncate when they did).
 
+## The search box in the strip
+
+The middle of the strip is the other place something of ours has since gone: in
+the main window it holds a search box over the install's requests
+(`TitleBarSearch.tsx`) rather than the window's title, which is where Slack and
+VS Code both put theirs. Nothing is lost by displacing the title there, because
+the main window's title is the application's name and the operating system shows
+it in the taskbar anyway; every other window is unchanged and still shows its
+own title, which for a request popout or a project window is the thing being
+looked at.
+
+The box is centred on the window's midline by the same rule the title is, and
+keeps clear of the window controls the same way, so the arithmetic above holds
+unchanged: it reserves the larger of the two gaps on both sides and is capped at
+440 pixels besides, since a field wider than that reads as a toolbar rather than
+as a strip. Measured on Linux at a 1100 pixel content width: the strip is 34
+pixels, the box 440 by 24 at x=330, and the back/forward band is where it was, 0
+to 56.
+
+A window that has the box is a window that also has the Shortkeys button in the
+opposite corner (below), so the right-hand gap it reserves is the window
+controls plus that band, exactly as the title reserves it. Which side wins only
+becomes visible below about 700 pixels, where the cap stops binding: at the 600
+pixel minimum the box ends at 464 and the button's band begins at 472, where
+reserving only the controls would have run the box 24 pixels underneath it.
+
+Two things about it are not layout. The list under the box is rendered into
+`document.body` rather than inside the strip, because the strip clips its own
+overflow (`.titlebar { overflow: hidden }`) and a list drawn inside it would be
+cut off at its bottom edge; it is placed at the box's own x and width, and
+z-indexed just under the strip, so the window controls and the drag region stay
+reachable while it is open. And which windows get a box is decided by whether
+`App` has published anything to search (`title-search.ts`), which is the opposite
+of how the back and forward pair is decided (`main.tsx`, from the route). The
+reason is that the box has nothing to draw until App has loaded anyway, its
+contents being App's own request list, and two windows that are Apps deliberately
+publish nothing: a project window, which is pinned to one project and so has
+nowhere to open a result from another, and a window showing the welcome screen,
+where there is not yet a project to search.
 ## A route's own button in the strip
 
 The Live Revision window (`design/live-revision-spike.md` §5.3) frames a whole
@@ -278,11 +318,12 @@ there, it goes to the window's edge. Measured on Linux at the default zoom in an
 button 978 to 998.
 
 This is also the one arrangement that reserves a band on *both* sides of the
-title, since a window with back and forward is exactly a window with this
-button. On that Linux window the title's limit goes from 908 to 844 pixels: each
-side now reserves the 96 pixel cluster plus our 32, and the rule that takes the
-larger of the two gaps answers with that for the left as well, where the rail's
-56 pixels is the smaller.
+middle, since a window with back and forward is exactly a window with this
+button. On that Linux window the limit for whatever stands in the middle, which
+in the main window is the search box above and elsewhere the title, goes from
+908 to 844 pixels: each side now reserves the 96 pixel cluster plus our 32, and
+the rule that takes the larger of the two gaps answers with that for the left as
+well, where the rail's 56 pixels is the smaller.
 
 Both ways in are unchanged by the move. Clicking the button pins the card until
 Escape, ✕ or the scrim; holding `Ctrl+/` peeks at it anywhere in the window. The

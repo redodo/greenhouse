@@ -71,11 +71,12 @@ describe('Shortkeys rail item', () => {
       expect(chordLabel('Mod+Shift+↓')).toBe('⌘+Shift+↓');
 
       const labelled = mac.flatMap((s) => s.keys.flatMap((k) => k.chords.map(chordLabel)));
-      // Nothing reads Ctrl on a Mac: every modified chord's handler takes either
-      // modifier. A `Ctrl` showing up here is either a handler that still
-      // rejects ⌘ (fix the handler) or a chord that wasn't switched to `Mod`
-      // along with its handler.
-      expect(labelled.filter((c) => c.includes('Ctrl'))).toEqual([]);
+      // One binding reads Ctrl on a Mac, and it is the one whose handler rejects
+      // ⌘ because macOS takes ⌘+Space for Spotlight (TitleBarSearch.tsx). Every
+      // other modified chord's handler takes either modifier, so a second `Ctrl`
+      // showing up here is either a handler that still rejects ⌘ (fix the
+      // handler) or a chord that wasn't switched to `Mod` along with its handler.
+      expect(labelled.filter((c) => c.includes('Ctrl'))).toEqual(['Ctrl+Space']);
     } finally {
       vi.restoreAllMocks();
       vi.resetModules();

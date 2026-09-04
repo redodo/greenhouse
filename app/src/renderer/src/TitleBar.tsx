@@ -1,8 +1,10 @@
 import React, { Suspense, useEffect, useState } from 'react';
 import { ArrowLeftIcon, ArrowRightIcon } from './icons';
+import TitleBarSearch from './TitleBarSearch';
 import { useHoverTip } from './hover-tip';
 import { chordLabel } from './shortkey-list';
 import { useNavControls } from './nav-history';
+import { useSearchControls } from './title-search';
 import { useTitleBarAction, type TitleBarAction } from './titlebar-action';
 
 // The Shortkeys button and the card it opens, in the strip's right-hand corner.
@@ -115,6 +117,13 @@ export default function TitleBar({ nav = false }: { nav?: boolean }): React.Reac
   // once the route has something to offer (a Live Revision that is running),
   // which is minutes after the window painted.
   const action = useTitleBarAction();
+  // The middle of the strip holds the search box where there is something to
+  // search, and the window's title everywhere else (TitleBarSearch.tsx). The two
+  // are exclusive because they want the same place: the window's own midline,
+  // which is where Slack and VS Code both put a search box. Nothing is lost with
+  // it there, since the title of the main window is the application's name and
+  // the operating system shows it anyway.
+  const searchable = !!useSearchControls();
 
   // Every route sets document.title for the taskbar entry, so the strip follows
   // that rather than being told the title a second way.
@@ -153,7 +162,7 @@ export default function TitleBar({ nav = false }: { nav?: boolean }): React.Reac
     <div className={`titlebar${nav ? ' has-nav' : ''}${action ? ' has-action' : ''}`}>
       {nav && <TitleBarNav />}
       {action && <TitleBarActionButton action={action} />}
-      <span className="titlebar-title">{title}</span>
+      {searchable ? <TitleBarSearch /> : <span className="titlebar-title">{title}</span>}
       {nav && (
         <div className="titlebar-shortkeys">
           <Suspense fallback={null}>

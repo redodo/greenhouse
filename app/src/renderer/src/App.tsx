@@ -24,6 +24,7 @@ import { isTypingTarget } from './typing-target';
 import { overlayHoldsKeyboard } from './overlay-escape';
 import { useScrollFade, useScrollShadow } from './scroll-shadow';
 import { useNavHistory } from './nav-history';
+import { usePublishSearchControls } from './title-search';
 import { fmtWhen } from './time-ago';
 import { useProjectDrag } from './project-drag';
 import { ProjectGlyph, tintHue } from './project-icon';
@@ -254,10 +255,10 @@ function RailProject({
 
 // Active requests first, adopted/merged ones below them, given-up ones last of
 // all; each group stays newest-first by updated_at. isResolved/isAbandoned are
-// lifecycle.ts's, so that more than one surface can ask them; abandoned is
-// checked *before* needsAttention everywhere below, since a request abandoned
-// while it was waiting on the human keeps `waiting_for` and "needs you" is
-// exactly what it no longer does.
+// lifecycle.ts's, shared with the title bar's search box; abandoned is checked
+// *before* needsAttention everywhere below, since a request abandoned while it
+// was waiting on the human keeps `waiting_for` and "needs you" is exactly what
+// it no longer does.
 function inboxRank(t: Task): number {
   return isAbandoned(t) ? 2 : isResolved(t) ? 1 : 0;
 }
@@ -1473,6 +1474,30 @@ export default function App({ projectId }: { projectId?: string }): React.ReactE
       setCodebaseFile(l.codebaseFile);
     },
   });
+  // Opening a request the title bar's search box found (title-search.ts). The
+  // box searches every project, not just the selected one, so this goes to where
+  // the request is rather than only selecting it: its project, that project's
+  // Requests page, then the row. Switching project also owes that project the
+  // rest of what selectProject would have restored, minus the request it
+  // remembers, which is the one thing this call overrides.
+  //
+  // Held in a ref so the published `open` can be the same function for the
+  // window's life: what it does is rebuilt from every render's state, while
+  // publishing a new one would re-render the box on every task update.
+  const openFoundRef = useRef<(taskId: string) => void>(() => {});
+  openFoundRef.current = (taskId: string) => {
+    const task = tasks[taskId];
+    if (!task) return;
+    if (task.project_id !== selectedProject) {
+      restoreCodebaseView(task.project_id);
+      setSelectedProject(task.project_id);
+      setSelectedPr(projects[task.project_id]?.last_selected_pr ?? null);
+      setCodebaseFile(projects[task.project_id]?.codebase_active_file ?? null);
+    }
+    setSelectedPage('requests');
+    setSelected(taskId);
+  };
+  const openFound = useCallback((taskId: string) => openFoundRef.current(taskId), []);
   // How many tasks an agent is actively working on right now, per project (same
   // running-and-not-paused test that shows the per-task spinner). Any at all and
   // the project's rail avatar morphs with the selected loader instead of sitting
@@ -2104,6 +2129,20 @@ export default function App({ projectId }: { projectId?: string }): React.ReactE
   // the main window only: a project window is opened on a project, which means
   // there is one.
   const showWelcome = !projectId && (devWelcome || (projectsLoaded && projectList.length === 0));
+  // What the title bar's search box searches (title-search.ts). Two windows
+  // publish nothing and keep their title in the strip instead: a project window,
+  // which pins its project and so has nowhere to open a result from another one,
+  // and a window showing the welcome screen, where there is not yet a project to
+  // search.
+  usePublishSearchControls(
+    useMemo(
+      () =>
+        projectId || showWelcome
+          ? null
+          : { tasks, projects, projectId: selectedProject, open: openFound },
+      [projectId, showWelcome, tasks, projects, selectedProject, openFound],
+    ),
+  );
   // Add project is the one rail item with no label under it (it is deliberately
   // smaller than a project, see .rail-add), so its tip is what names it.
   const addTip = useHoverTip('Add project');

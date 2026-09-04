@@ -31,10 +31,9 @@
 // and so work with either — it renders as ⌘ on a Mac and Ctrl everywhere else.
 // A chord that says `Ctrl` outright means exactly that: ⌘ is explicitly
 // rejected, so on a Mac it would still read Ctrl rather than claim a ⌘ chord
-// that does nothing. Every modified chord here currently takes either, so the
-// list reads ⌘ throughout on a Mac — the `Ctrl` spelling is kept for a binding
-// that one day genuinely can't have ⌘ (see Shortkeys.test.tsx, which asserts
-// there is no such binding today).
+// that does nothing. Ctrl+Space, which focuses the title bar's search box, is
+// the one binding spelled that way: macOS takes ⌘+Space for Spotlight, so it
+// never reaches a window (Shortkeys.test.tsx asserts it is the only one).
 
 export type Shortkey = {
   /** Equivalent chords for the same action, rendered as "A or B". One <kbd> per
@@ -73,6 +72,9 @@ export const SHORTKEY_SECTIONS: ShortkeySection[] = [
     keys: [
       { chords: ['R'], what: 'New request' },
       { chords: ['C'], what: 'Open Configuration' },
+      // Ctrl on every platform, not `Mod`: ⌘+Space is Spotlight on macOS and
+      // never reaches a window, so TitleBarSearch's handler rejects ⌘ outright.
+      { chords: ['Ctrl+Space'], what: 'Search requests' },
       { chords: ['Alt+←'], what: 'Back' },
       { chords: ['Alt+→'], what: 'Forward' },
       { chords: ['U'], what: 'Usage limits', note: 'hold' },

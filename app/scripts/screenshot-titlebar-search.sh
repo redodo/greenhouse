@@ -1,0 +1,260 @@
+#!/usr/bin/env bash
+# Headless capture of the title bar's search box (TitleBarSearch.tsx): the real
+# app under Xvfb, driven over the DevTools protocol the same way
+# scripts/screenshot-row-context-menu.sh drives it, because what the box shows is
+# the requests the orchestrator serves and no static harness holds those.
+#
+# Two app launches against a throwaway HOME, as that script does: the first
+# creates a couple of projects and their requests through the real
+# `window.api`, then the lifecycles, unread flags and timestamps that make the
+# list worth searching are written straight into the scratch SQLite database
+# (nothing else sets them without an agent and a container), and the second
+# launch is the one that is filmed.
+#
+# The sequence: the strip at rest → Ctrl+Space (the box opens holding
+# `project:"<project>"`, the project's requests under it, newest first) → a
+# qualifier typed (its values are offered, and one is picked with the arrow keys)
+# → the arrow keys and Enter again (the request opens in this window).
+#
+# Output ending in .gif is that whole sequence (needs ffmpeg); otherwise a PNG of
+# the open box. Always also writes, from the same captured frames:
+#   <out>-rest.png    the strip with the box unfocused (2x crop)
+#   <out>-values.png  the box mid-qualifier, its values under it (2x crop)
+#   <out>-open.png    the box holding a query, its results under it (2x crop)
+#   <out>-window.png  the whole window with that list open
+#
+# Usage: scripts/screenshot-titlebar-search.sh [output.gif|output.png]
+set -euo pipefail
+cd "$(dirname "$0")/.."
+REPO_ROOT="$(cd .. && pwd)"
+source scripts/lib/harness.sh
+
+OUT="${1:-$REPO_ROOT/.agent/attachments/titlebar-search.gif}"
+SCREEN="${SCREEN:-1280x800}"
+MODE="${MODE:-dark}"
+mkdir -p "$(dirname "$OUT")"
+OUTBASE="${OUT%.*}"
+KIND=png; [[ "$OUT" == *.gif ]] && KIND=gif
+TMPHOME="$(mktemp -d)"
+
+[ -d out ] || { echo "no build output; run 'bun run build' first" >&2; exit 1; }
+
+harness_setup titlebar-search "$SCREEN"
+harness_atexit "rm -rf '$TMPHOME'"
+mkdir -p "$TMPHOME/.greenhouse"
+# The "No agent signed in" banner otherwise sits across the pane a picked request
+# opens into. One account of any kind is what silences it (Orchestrator's
+# getTokenStatus), and the credential is never used, because no turn runs here.
+cat > "$TMPHOME/.greenhouse/accounts.json" <<'JSON'
+[
+  {
+    "id": "capture01",
+    "label": "Capture",
+    "type": "login",
+    "accessToken": "not-a-token",
+    "refreshToken": "not-a-token",
+    "expiresAt": 4102444800000,
+    "default": true
+  }
+]
+JSON
+chmod 600 "$TMPHOME/.greenhouse/accounts.json"
+HARNESS_ENV="HOME=$TMPHOME" harness_start .
+
+CDP_PORT="$PORT" GITDIR="$REPO_ROOT/.git" node --input-type=module <<'EOF'
+import { run } from './scripts/lib/cdp.mjs';
+
+// Two projects, so a query that names one is doing something visible, and
+// enough requests that the list is a list. Titles are this repo's own kind of
+// work; none of them is a real request id or a real person.
+const PROJECTS = ['Greenhouse', 'Orchid & Oak'];
+const REQUESTS = {
+  Greenhouse: [
+    'Search box in the middle of the title bar',
+    'Speak the moment an agent hands a turn back',
+    'Read a wrapping code span as one span when highlighting Markdown',
+    'Light up a searchable token where no language server is set up',
+    'Keep the review’s sticky header from jumping on scroll',
+    'Step out of the reply box once a message is sent',
+    'Draw our own window chrome on every platform',
+  ],
+  'Orchid & Oak': ['Move the roles into a new entitlement', 'Retire the old delivery forecast'],
+};
+
+await run(async (page) => {
+  const gitDir = process.env.GITDIR;
+  await page.wait(1200); // React shell + orchestrator handshake
+  for (const name of PROJECTS) {
+    await page.evalJs(
+      `window.api.createProject({ name: ${JSON.stringify(name)}, hostGitDir: ${JSON.stringify(gitDir)} })`,
+    );
+    await page.waitFor(`!!document.querySelector('.rail-projects [aria-label=${JSON.stringify(name)}]')`, {
+      what: `the project ${name}`,
+    });
+  }
+  await page.evalJs(`(async () => {
+    const projects = await window.api.listProjects();
+    const requests = ${JSON.stringify(REQUESTS)};
+    for (const p of projects) {
+      for (const title of requests[p.name] ?? []) {
+        const id = await window.api.createDraft(p.id);
+        await window.api.updateDraft(id, { title, request_text: title + '.' });
+      }
+    }
+  })()`);
+  await page.wait(1200);
+});
+EOF
+
+kill -9 -- "-$ELECTRON_PID" 2>/dev/null || true
+sleep 1
+
+# What an install looks like after a few weeks: a spread of lifecycles, one
+# request still running, one unread, and activity timestamps far enough apart
+# that "most recently active first" is a visible order rather than a claim.
+HOME="$TMPHOME" node --experimental-sqlite --input-type=module <<'EOF'
+import { DatabaseSync } from 'node:sqlite';
+import path from 'node:path';
+
+const db = new DatabaseSync(path.join(process.env.HOME, '.greenhouse', 'orchestrator.db'));
+const rows = db.prepare(`SELECT id, title FROM task`).all();
+const state = {
+  'Search box': { lifecycle: 'WORKING', run_state: 'running', ago: 2 },
+  Speak: { lifecycle: 'AWAITING_REVIEW', unread: 1, ago: 40 },
+  Read: { lifecycle: 'MERGED', ago: 60 * 6 },
+  Light: { lifecycle: 'MERGED', ago: 60 * 30 },
+  Keep: { lifecycle: 'AWAITING_REVIEW', ago: 60 * 50 },
+  Step: { lifecycle: 'ADOPTED', ago: 60 * 90 },
+  Draw: { lifecycle: 'ABANDONED', ago: 60 * 24 * 9 },
+  Move: { lifecycle: 'AWAITING_REVIEW', ago: 60 * 3 },
+  Retire: { lifecycle: 'MERGED', ago: 60 * 24 * 3 },
+};
+const update = db.prepare(
+  `UPDATE task SET lifecycle=?, run_state=?, unread=?, updated_at=?, created_at=? WHERE id=?`,
+);
+for (const row of rows) {
+  const key = Object.keys(state).find((k) => row.title.startsWith(k));
+  if (!key) continue;
+  const s = state[key];
+  const when = Date.now() - s.ago * 60_000;
+  update.run(s.lifecycle, s.run_state ?? 'idle', s.unread ?? 0, when, when - 3_600_000, row.id);
+}
+console.log('seeded', rows.length, 'requests');
+EOF
+
+PORT=$(( PORT + 1 ))
+HARNESS_ENV="HOME=$TMPHOME" harness_electron .
+
+CDP_PORT="$PORT" OUTBASE="$OUTBASE" MODE="$MODE" FRAMEDIR="$FRAMEDIR" \
+  node --input-type=module <<'EOF'
+import fs from 'node:fs';
+import { run } from './scripts/lib/cdp.mjs';
+
+// Ctrl+Space as the window really receives it: CDP wants the literal character,
+// its physical key and the virtual key code, plus the modifier bitmask (2 is
+// Ctrl) — without the mask the chord arrives as a bare space.
+const ctrlSpace = (page) => page.press(' ', 'Space', 32, 2);
+
+await run(async (page) => {
+  await page.waitFor(`!!document.querySelector('.task-list .task-item')`, { what: 'the request list' });
+  await page.evalJs(`window.api.saveSettings({ mode: ${JSON.stringify(process.env.MODE)} })`);
+  await page.wait(700);
+
+  const query = () => page.evalJs(`document.querySelector('.tbs-input').value`);
+  const results = () =>
+    page.evalJs(`[...document.querySelectorAll('.tbs-row .tbs-title')].map((r) => r.textContent).join(' | ')`);
+
+  const cast = await page.screencast();
+  await page.wait(700); // a few idle frames of the strip at rest
+
+  await ctrlSpace(page);
+  await page.waitFor(`!!document.querySelector('.tbs-results')`, { what: 'the results list' });
+  console.log('opened with:', await query());
+  console.log('found:', await results());
+  await page.wait(1400);
+
+  // Typed a character at a time, which is what the painting has to keep up with.
+  for (const ch of 'status:') {
+    await page.insertText(ch);
+    await page.wait(90);
+  }
+  // The caret is in a qualifier's value now, so the list offers that
+  // qualifier's values: pick one with the arrow keys and it is written in.
+  await page.waitFor(`!!document.querySelector('.tbs-row .tbs-count')`, { what: 'the value list' });
+  const tValues = Date.now();
+  console.log('values offered:', await results());
+  await page.wait(1500);
+  await page.press('ArrowDown', 'ArrowDown', 40);
+  await page.wait(700);
+  await page.press('Enter', 'Enter', 13);
+  await page.wait(1500);
+  const tOpen = Date.now();
+  console.log('narrowed to:', await query(), '->', await results());
+
+  await page.press('ArrowDown', 'ArrowDown', 40);
+  await page.wait(900);
+  await page.press('Enter', 'Enter', 13);
+  await page.waitFor(`!!document.querySelector('.task-item.active')`, { what: 'the request opening' });
+  // The pane's own chunk is read off disk on the first open, so the sequence
+  // ends when the request is on screen rather than when the row lights up.
+  await page.waitFor(`!document.querySelector('.detail-loading')`, { what: 'the request pane' });
+  await page.wait(1600);
+  console.log('opened:', await page.evalJs(`document.querySelector('.task-item.active .ti-title').textContent`));
+
+  await cast.stop();
+  const dir = process.env.FRAMEDIR;
+  const frames = cast.resample(dir, 125); // 8fps, so the typing runs at the speed it happened
+  // The frames the last step paints all arrive inside one 125ms tick (the pane
+  // is on screen 62ms after Enter), and resample's axis ends at the last frame
+  // rather than at the hold after it — so without this the sequence ends on the
+  // list still open, and the request opening is never shown.
+  for (let i = 0; i < 12; i++) {
+    fs.writeFileSync(`${dir}/${String(frames + i).padStart(5, '0')}.png`, cast.last().buf);
+  }
+  // `at`, not a bare instant: both are held states, and the screencast only
+  // pushes a frame when something recomposites (see cdp.mjs).
+  cast.save(`${process.env.OUTBASE}-window.png`, cast.at(tOpen));
+  cast.save(`${process.env.OUTBASE}-values-full.png`, cast.at(tValues + 800));
+  console.log('captured', cast.frames.length, 'screencast frames');
+
+  // The stills are crops of the strip and of the box with a list under it, at
+  // 2x: the box is 24px tall in a 1280px-wide window, which is unreadable in a
+  // whole-window shot of it.
+  await ctrlSpace(page);
+  await page.waitFor(`!!document.querySelector('.tbs-results')`, { what: 'the results list again' });
+  await page.insertText('is:');
+  await page.waitFor(`!!document.querySelector('.tbs-row .tbs-count')`, { what: 'the value list again' });
+  await page.wait(400);
+  await page.shot(`${process.env.OUTBASE}-values.png`, {
+    clip: await page.clipOfAll(['.titlebar-search', '.tbs-results'], { pad: 14, scale: 2 }),
+  });
+  await page.insertText('unread status:merged');
+  await page.evalJs(`(() => {
+    // Past the end of the last term, so the list is the requests again rather
+    // than the values of the qualifier the caret would otherwise be inside.
+    const el = document.querySelector('.tbs-input');
+    el.setSelectionRange(el.value.length, el.value.length);
+    el.dispatchEvent(new Event('select', { bubbles: true }));
+  })()`);
+  await page.wait(500);
+  await page.shot(`${process.env.OUTBASE}-open.png`, {
+    clip: await page.clipOfAll(['.titlebar-search', '.tbs-results'], { pad: 14, scale: 2 }),
+  });
+  // At rest: the box empties when it is left, so this is the strip as a window
+  // sits with nobody searching.
+  await page.pressEscape();
+  await page.waitFor(`document.querySelector('.tbs-input').value === ''`, { what: 'the box emptying' });
+  await page.wait(400);
+  await page.shot(`${process.env.OUTBASE}-rest.png`, {
+    clip: await page.clipOf('.titlebar', { scale: 2 }),
+  });
+});
+EOF
+
+if [ "$KIND" = "gif" ]; then
+  harness_gif "$FRAMEDIR" "$OUT" 8 1000
+  echo "wrote $OUT (+ ${OUTBASE}-rest.png / -open.png)"
+else
+  cp "${OUTBASE}-open.png" "$OUT"
+  echo "wrote $OUT (+ ${OUTBASE}-rest.png)"
+fi

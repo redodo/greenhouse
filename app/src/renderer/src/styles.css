@@ -1395,8 +1395,9 @@ body {
 
 /* The app's own title bar: one strip across the top of every window, painted in
    the nav rail's color so the window reads as one surface from its top edge
-   down. It holds the window's title and nothing else, and the whole strip is a
-   drag region (anything interactive put here later needs `app-region: no-drag`).
+   down. It holds the window's title, or, in the main window, the search box that
+   takes the title's place there (.titlebar-search below), and the whole strip is
+   a drag region (anything interactive in it needs `app-region: no-drag`).
    The window controls are drawn *over* it: by Electron on Windows and Linux, by
    macOS itself on the left. Rendered once per window in main.tsx, above every
    route, and z-indexed over the sheet scrims so the drag region and the buttons
@@ -1547,6 +1548,210 @@ body {
 .titlebar-btn:focus-visible:not(:disabled) {
   border-color: var(--accent);
   outline: none;
+}
+
+/* The search box in the middle of the main window's strip (TitleBarSearch.tsx),
+   where Slack and VS Code both put theirs. It takes the place of the title,
+   centred on the same midline and keeping clear of the window controls the same
+   way (see .titlebar-title above for what the two custom properties measure),
+   capped at a width that leaves the strip readable as a strip rather than as a
+   toolbar. The whole strip is a drag region, so the box opts out of it. */
+.titlebar-search {
+  --titlebar-left: env(titlebar-area-x, 78px);
+  --titlebar-right: calc(
+    100% - env(titlebar-area-x, 78px) - env(titlebar-area-width, calc(100% - 78px))
+  );
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  width: min(440px, calc(100% - 2 * max(var(--titlebar-left), var(--titlebar-right)) - 16px));
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 24px;
+  padding: 0 7px;
+  border: 1px solid var(--control-border);
+  border-radius: 7px;
+  background: var(--panel);
+  app-region: no-drag;
+}
+.titlebar.has-nav .titlebar-search {
+  --titlebar-left: calc(env(titlebar-area-x, 78px) + var(--rail-w));
+  /* And the Shortkeys band on the right, exactly as the title reserves it: a
+     window with the search box is a main window, so it always has that button
+     too, and without this the box would sit under it below about 700px. */
+  --titlebar-right: calc(
+    100% - env(titlebar-area-x, 78px) - env(titlebar-area-width, calc(100% - 78px)) +
+      var(--titlebar-band-w)
+  );
+}
+.titlebar-search:focus-within {
+  border-color: var(--accent);
+  background: var(--panel2);
+}
+.tbs-icon {
+  display: flex;
+  flex: 0 0 auto;
+  color: var(--muted);
+}
+/* The field is two layers: the query painted term by term, and a transparent
+   input over it holding the caret and the selection. They must agree on every
+   metric that decides where a character lands (font, size, line height, padding,
+   white space), or the paint slides out of line with what is being typed. */
+.tbs-field {
+  position: relative;
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 100%;
+}
+.tbs-paint,
+.tbs-input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: 12px;
+  line-height: 22px;
+  white-space: pre;
+  overflow: hidden;
+}
+.tbs-paint {
+  color: var(--text);
+  pointer-events: none;
+}
+/* Transparent rather than hidden: the selection highlight is still the input's,
+   and it has to fall on the characters the paint layer shows. */
+.tbs-input {
+  color: transparent;
+  caret-color: var(--text);
+  border-radius: 0;
+}
+.tbs-input::placeholder {
+  color: var(--muted);
+}
+.tbs-input:focus {
+  outline: none;
+  border: 0;
+  box-shadow: none; /* the app-wide input focus edge; this box paints its own */
+}
+/* One term of the query. The qualifier reads in the accent color and its value
+   in the text color, so `project:` and what it was given are told apart at a
+   glance; a plain word is left as ordinary text, since searching the title is
+   what the box does when nothing else was asked for. Colour and nothing else:
+   the accent is 4.50:1 on --panel2 at its worst across the 28 palettes
+   (scripts/check-contrast.sh --tokens), which is AA for small text with nothing
+   to spare, so a wash behind these to mark them as terms would take them under
+   it. */
+.tbs-key {
+  color: var(--accent);
+}
+.tbs-val {
+  color: var(--text);
+}
+/* A qualifier nobody filters on, or a value outside a closed set (`is:runing`).
+   Both still search the title, so this says "not the filter you meant" rather
+   than "no results". The underline is what says it where the colour cannot: at
+   9 to 13px the error red and the accent are not far apart, and one of the two
+   is not a colour anyone reads as an error on its own. */
+.tbs-bad {
+  color: var(--status-error);
+  text-decoration: underline wavy currentColor 1px;
+  text-underline-offset: 2px;
+}
+.tbs-chord {
+  flex: 0 0 auto;
+  padding: 0 4px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  color: var(--muted);
+  font-size: 10px;
+  line-height: 15px;
+}
+/* The results, rendered into document.body: the strip clips its own overflow, so
+   a list drawn inside it would be cut off at the strip's bottom edge. Just under
+   the strip's own z-index, which keeps the window controls and the drag region
+   reachable while the list is open. */
+.tbs-results {
+  position: fixed;
+  z-index: 9998;
+  max-height: min(60vh, 420px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 4px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+  transform-origin: top center;
+  animation: popover-in 120ms var(--m3-emphasized-decelerate);
+}
+.tbs-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 8px;
+  border-radius: 6px;
+  color: var(--text);
+  font-size: 12px;
+  cursor: pointer;
+}
+.tbs-row.active {
+  background: var(--panel2);
+}
+.tbs-row .dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex: 0 0 8px;
+}
+.tbs-title {
+  flex: 1 1 auto;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.tbs-project,
+.tbs-when,
+.tbs-count {
+  flex: 0 0 auto;
+  color: var(--muted);
+  font-size: 11px;
+}
+/* A value row's `qualifier:`, so a list of values says what it is a list of on
+   every line rather than only in the box above it. Fixed to the same colour and
+   font as the paint layer's, which is what the value is about to be written
+   into. */
+.tbs-row .tbs-key {
+  flex: 0 0 auto;
+  font-family: var(--font-mono);
+  font-variant-ligatures: var(--mono-ligatures);
+  font-size: 11px;
+}
+.tbs-empty {
+  padding: 6px 8px;
+  color: var(--muted);
+  font-size: 12px;
+}
+/* What else can be typed, which is the whole of this box's discoverability now
+   that there is no filter interface to read the options off. */
+.tbs-hint {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 4px;
+  padding: 5px 8px 1px;
+  border-top: 1px solid var(--border);
+  color: var(--muted);
+  font-size: 11px;
+}
+.tbs-hint-keys {
+  font-family: var(--font-mono);
+  font-variant-ligatures: var(--mono-ligatures);
 }
 
 /* layout: nav rail + sidebar + detail */

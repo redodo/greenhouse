@@ -39,6 +39,7 @@ export const SCROLLERS = [
   '.container-popover',
   '.codebase-rev-menu',
   '.codebase-results',
+  '.tbs-results',
   '.task-list',
   '.detail',
   '.tab-body',
