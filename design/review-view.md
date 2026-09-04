@@ -51,7 +51,7 @@ agent responds to. This document defines the persistent data model and the
   action (GitHub "review" semantics). Submitting a review is what thaws the
   container and resumes the agent with the batch.
 - **Per-file view state** — how far through the diff the human is, as opposed to
-  what they said about it. Three kinds, deliberately persisted to three
+  what they said about it. Four kinds, deliberately persisted to three
   different lifetimes, because a review reload (which every comment, viewed
   toggle and agent message triggers) must not undo any of them:
   - *viewed* — a review **mark**, so it lives on the task row
@@ -72,6 +72,9 @@ agent responds to. This document defines the persistent data model and the
     `FileDiff`, keyed on the file's content rather than its object identity so a
     reload of an unchanged diff keeps it). Reopening the review starts from the
     diff again.
+  - *folds*, which have the lifetime of expanded context for the same reason:
+    React state in the surface that folds, keyed on the diff's content and on
+    the layout (§10).
 
 Key invariant: **the anchor is immutable source-of-truth; the display position is
 always derived.** A bad migration is therefore a display bug, never data loss.
@@ -581,7 +584,50 @@ the step is about to put them.
 
 ---
 
-## 10. Syntax highlighting is a function of the whole file
+## 10. Folding
+
+Every surface that shows a whole run of a file folds the way VS Code does: the
+review diff in both layouts, the Codebase tab's file view and the file sheet. A
+row that starts an **indentation region** (the rows under it are indented
+deeper) shows a chevron in the gutter beside its line number. The chevrons
+show while the pointer is over the gutter and stay out of the way otherwise.
+Folding hides the region's rows behind its first row, which keeps its line
+number, shows `⋯` after its text (click to unfold) under a faint wash, and keeps
+its chevron, turned towards the hidden lines. Alt-click folds or unfolds the
+nested regions along with it.
+
+**Regions come from indentation alone** (`fold-regions.ts`, VS Code's
+`indentRangeProvider` on rows), for two reasons. Indentation is the one
+structural signal every file has, so a YAML manifest and a Python module fold
+as readily as a TypeScript class, and it costs no language server, which the
+review may have none of for the file. A region runs to the last deeper row, so
+the token closing a block at the opening indent (`}`) stays visible; that is also
+what VS Code shows for languages that do have a provider, whose TypeScript
+extension trims a range ending on a closing bracket back one line. Off-side
+languages (Python, YAML) leave a trailing blank line out of the region; bracketed
+ones fold it in.
+
+**In the diff, a region is a run of rows, per hunk.** The rows a layout shows
+are not the file's lines: a hunk is a window, and the split layout pairs a
+deletion against an addition. So regions are computed over the rows each layout
+renders (unified: a row's own line; split: its new-side line, or the old one for
+a deletion alone) and end at the hunk's last row at the latest, because the lines
+between two hunks are hidden and a block that seems to close at a hunk's last
+line may run on into them. Context revealed by the expand arrows gets no
+controls. A fold hides the threads anchored on its rows too, so the folded row
+counts them beside its `⋯` instead of hiding feedback silently.
+
+**Fold state is view state of the shortest lifetime** (§1): React state in the
+surface that folds, keyed on the diff's content so a review reload keeps it, and
+on the layout, since the two number their rows differently. Reopening the review
+starts unfolded. A jump to a line inside a fold (a search hit, a peek's location)
+opens the fold first. Folded rows are unmounted rather than hidden, so the
+in-diff search and the file view's find count only what is on screen, and
+re-scan when a fold changes.
+
+---
+
+## 11. Syntax highlighting is a function of the whole file
 
 A hunk is a window into the middle of a file, and a grammar's state at the top of
 that window comes from lines the diff never carries. Highlighting a hunk on its
@@ -611,7 +657,7 @@ first paint, before the read comes back.
 
 ---
 
-## 11. Open items
+## 12. Open items
 
 - **Explicit `defer` state.** The agent may leave a comment untouched by design
   (`agent_action = NULL`). Today that's indistinguishable in the UI from "not yet

@@ -7,6 +7,8 @@ import { buildFileHighlight, highlightDiffLines, type FileHighlight } from './di
 import { collectMatches, applyHighlights, clearHighlights, scrollRangeIntoView } from './code-find';
 import { applyWordDiff } from './word-diff';
 import { CodeCell } from './CodeView';
+import { FoldSlot, useFoldState, type LineFold } from './fold-controls';
+import { computeFoldRegions, foldStarts, hiddenRows, offSideFor, toggleFold, type FoldRegion } from './fold-regions';
 import { codeGestures, useSelectionActions, warmResolvable, hideTokenHighlight, noteTreeHead } from './lsp-peek';
 import SheetStack from './sheet-stack';
 import { fileTargetFor, type LspSource, type ReviewSource, type SheetEntry } from './sheets';
@@ -2515,8 +2517,10 @@ const FileDiff = React.memo(function FileDiff({
   // lines — same thread/composer/drag-select behavior either way, since
   // threads key on (file, side, line) regardless of how a line got rendered.
   // `hunk` is which of the two it is, for the right-click menu to read back off
-  // the row (see onBodyContextMenu): a hunk's index, or 'context'.
-  const renderLine = (l: DiffLine, key: string, lineHtml: string, hunk: number | 'context') => {
+  // the row (see onBodyContextMenu): a hunk's index, or 'context'. `fold` is the
+  // fold control this row shows when it starts an indentation region (see the
+  // folding block below); a revealed-context line passes none.
+  const renderLine = (l: DiffLine, key: string, lineHtml: string, hunk: number | 'context', fold?: LineFold) => {
     const side = l.type === 'del' ? 'LEFT' : 'RIGHT';
     const line = side === 'LEFT' ? l.oldNo! : l.newNo!;
     const tKey = `${file.path}:${side}:${line}`;
@@ -2528,18 +2532,22 @@ const FileDiff = React.memo(function FileDiff({
     return (
       <React.Fragment key={key}>
         <tr
-          className={`row ${l.type}${selected ? ' sel' : ''}${covered ? ' thr-range' : ''}`}
+          className={`row ${l.type}${selected ? ' sel' : ''}${covered ? ' thr-range' : ''}${fold?.collapsed ? ' folded' : ''}`}
           data-hunk={hunk}
           onMouseEnter={drag && drag.side === side ? () => setDrag({ ...drag, b: line }) : undefined}
         >
           <td className="ln">{l.oldNo ?? ''}</td>
-          <td className="ln">{l.newNo ?? ''}</td>
+          <td className="ln fold-gutter">
+            {l.newNo ?? ''}
+            <FoldSlot fold={fold} />
+          </td>
           <td className="code">
             <CodeCell
               html={lineHtml}
               line={l.newNo ?? undefined}
               sign={l.type === 'add' ? '+' : l.type === 'del' ? '-' : ' '}
               noNewline={l.noNewline}
+              folded={fold?.collapsed ? fold : undefined}
               addTitle="Comment on this line — drag to select a range"
               onAddComment={
                 readOnly
@@ -2698,13 +2706,78 @@ const FileDiff = React.memo(function FileDiff({
     return rows;
   };
 
+  // ---- Folding (fold-regions.ts, fold-controls.tsx) --------------------------
+  // VS Code's indentation folding over the rows this layout shows, hunk by hunk:
+  // a region never reaches across a boundary row, because the lines between two
+  // hunks are hidden and a block that seems to close at a hunk's last line may
+  // run on into them. Unified judges a row by its own line; split by its new-side
+  // line, or its old one where the row is a deletion alone. Context revealed by
+  // the expand arrows gets no controls: those rows are windows of their own
+  // between the hunks, and the hunk's regions are computed without them.
+  //
+  // The fold set is keyed `hunk:startRow` and lives with this component, like the
+  // expanded context above: keyed on the diff's *content*, so a reload keeps it,
+  // and on the layout, since the two number their rows differently.
+  const splitRows = useMemo<SplitRow[][] | null>(
+    () =>
+      split && html ? file.hunks.map((h, hi) => pairSplit(h.lines.map((l, li) => ({ l, html: html[hi][li] })))) : null,
+    [split, html, file],
+  );
+  const hunkRegions = useMemo<FoldRegion[][] | null>(() => {
+    if (!html) return null;
+    const opts = { offSide: offSideFor(lang) };
+    if (splitRows) return splitRows.map((rows) => computeFoldRegions(rows.map((p) => (p.right ?? p.left)!.l.text), opts));
+    return file.hunks.map((h) => computeFoldRegions(h.lines.map((l) => l.text), opts));
+  }, [html, splitRows, file, lang]);
+  const hunkStarts = useMemo(() => hunkRegions?.map(foldStarts) ?? null, [hunkRegions]);
+  const [folded, setFolded] = useFoldState<string>(`${contentKey}:${split ? 'split' : 'unified'}`);
+  const foldKey = (hi: number) => (r: FoldRegion) => `${hi}:${r.start}`;
+  const hunkHidden = useMemo(
+    () => hunkRegions?.map((regions, hi) => hiddenRows(regions, (r) => folded.has(foldKey(hi)(r)))) ?? null,
+    [hunkRegions, folded],
+  );
+  // Comment threads anchored on a line: a deletion anchors LEFT on its old
+  // number, anything else RIGHT on its new one (the same rule renderLine and
+  // renderSplitHalf anchor by).
+  const threadsOn = (l: DiffLine): number =>
+    threadsByLine.get(`${file.path}:${l.type === 'del' ? 'LEFT' : 'RIGHT'}:${l.type === 'del' ? l.oldNo : l.newNo}`)
+      ?.length ?? 0;
+  // The fold control for row `row` of hunk `hi`, if a region starts there.
+  // `hiddenThreads` counts the threads on the rows the region hides, so a folded
+  // row can say that it is hiding feedback.
+  const foldAt = (hi: number, row: number, hiddenThreads: (r: FoldRegion) => number): LineFold | undefined => {
+    const region = hunkStarts?.[hi].get(row);
+    if (!region) return undefined;
+    const collapsed = folded.has(foldKey(hi)(region));
+    return {
+      collapsed,
+      hiddenLines: region.end - region.start,
+      hiddenThreads: collapsed ? hiddenThreads(region) : 0,
+      toggle: (recursive) => setFolded(toggleFold(folded, hunkRegions![hi], region, foldKey(hi), recursive)),
+    };
+  };
+  const unifiedFold = (hi: number, row: number) =>
+    foldAt(hi, row, (r) => file.hunks[hi].lines.slice(r.start + 1, r.end + 1).reduce((n, l) => n + threadsOn(l), 0));
+  const splitFold = (hi: number, row: number) =>
+    foldAt(hi, row, (r) =>
+      splitRows![hi]
+        .slice(r.start + 1, r.end + 1)
+        .reduce(
+          (n, p) =>
+            n +
+            (p.left?.l.type === 'del' ? threadsOn(p.left.l) : 0) +
+            (p.right && p.right.l.type !== 'del' ? threadsOn(p.right.l) : 0),
+          0,
+        ),
+    );
+
   // One half (line-number gutter + code) of a split row. `col` picks which
   // line number shows; comment anchoring follows the same (side, line) model
   // as unified — deletions anchor LEFT/oldNo, additions RIGHT/newNo, and a
   // context line anchors RIGHT/newNo through its right half only (so a thread
   // on it stays visible when you flip back to unified, and a context row never
   // sprouts two + buttons pointing at the same anchor).
-  const renderSplitHalf = (cell: SplitCell | null, col: 'left' | 'right'): React.ReactElement => {
+  const renderSplitHalf = (cell: SplitCell | null, col: 'left' | 'right', fold?: LineFold): React.ReactElement => {
     if (!cell) {
       return (
         <>
@@ -2729,7 +2802,10 @@ const FileDiff = React.memo(function FileDiff({
     const covered = side ? rangeCovered.has(`${file.path}:${side}:${anchorLine}`) : false;
     return (
       <>
-        <td className={`ln ${cls}${covered ? ' thr-range' : ''}`}>{num ?? ''}</td>
+        <td className={`ln fold-gutter ${cls}${covered ? ' thr-range' : ''}`}>
+          {num ?? ''}
+          <FoldSlot fold={fold} />
+        </td>
         <td
           className={`code ${cls}${selected ? ' sel' : ''}`}
           onMouseEnter={side && drag && drag.side === side ? () => setDrag({ ...drag, b: anchorLine }) : undefined}
@@ -2739,6 +2815,7 @@ const FileDiff = React.memo(function FileDiff({
             line={col === 'right' ? (l.newNo ?? undefined) : undefined}
             sign={l.type === 'add' ? '+' : l.type === 'del' ? '-' : ' '}
             noNewline={l.noNewline}
+            folded={fold?.collapsed ? fold : undefined}
             addTitle="Comment on this line — drag to select a range"
             onAddComment={
               side && !readOnly
@@ -2802,16 +2879,19 @@ const FileDiff = React.memo(function FileDiff({
     );
   };
 
-  const renderSplitRow = (pair: SplitRow, key: string, hunk: number | 'context'): React.ReactElement => {
+  // `fold` is the row's fold control, drawn in both halves' gutters since the
+  // fold hides whole rows: a pair is one row of the layout whichever side of it
+  // the reader is on.
+  const renderSplitRow = (pair: SplitRow, key: string, hunk: number | 'context', fold?: LineFold): React.ReactElement => {
     const { left, right } = pair;
     const leftLine = left && left.l.type === 'del' ? left.l.oldNo! : null;
     const rightLine =
       right && (right.l.type === 'add' || right.l.type === 'context') ? right.l.newNo! : null;
     return (
       <React.Fragment key={key}>
-        <tr className="row split-row" data-hunk={hunk}>
-          {renderSplitHalf(left, 'left')}
-          {renderSplitHalf(right, 'right')}
+        <tr className={`row split-row${fold?.collapsed ? ' folded' : ''}`} data-hunk={hunk}>
+          {renderSplitHalf(left, 'left', fold)}
+          {renderSplitHalf(right, 'right', fold)}
         </tr>
         {leftLine != null && renderSplitAnnotations('LEFT', leftLine)}
         {rightLine != null && renderSplitAnnotations('RIGHT', rightLine)}
@@ -3029,8 +3109,8 @@ const FileDiff = React.memo(function FileDiff({
                     </tr>
                   )}
                   {!hunkViewed &&
-                    pairSplit(h.lines.map((l, li) => ({ l, html: html![hi][li] }))).map((p, pi) =>
-                      renderSplitRow(p, String(pi), hi),
+                    splitRows![hi].map((p, pi) =>
+                      hunkHidden![hi].has(pi) ? null : renderSplitRow(p, String(pi), hi, splitFold(hi, pi)),
                     )}
                 </React.Fragment>
               );
@@ -3050,7 +3130,10 @@ const FileDiff = React.memo(function FileDiff({
                     <td className="code">{cell}</td>
                   </tr>
                 )}
-                {!hunkViewed && h.lines.map((l: DiffLine, li) => renderLine(l, String(li), html![hi][li], hi))}
+                {!hunkViewed &&
+                  h.lines.map((l: DiffLine, li) =>
+                    hunkHidden![hi].has(li) ? null : renderLine(l, String(li), html![hi][li], hi, unifiedFold(hi, li)),
+                  )}
               </React.Fragment>
             );
           })}

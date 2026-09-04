@@ -181,6 +181,8 @@ export default function CodebaseFileView({
   const matches = useRef<Range[]>([]);
   const indexRef = useRef(0);
   indexRef.current = index;
+  const queryRef = useRef('');
+  queryRef.current = query;
   const findInputRef = useRef<HTMLInputElement>(null);
   const showable = !!data && !data.binary && !data.truncated && lines.length > 0;
 
@@ -189,8 +191,10 @@ export default function CodebaseFileView({
     scrollRangeIntoView(matches.current[i], scroller);
   }, []);
 
+  // `scroll` is off for the fold re-scans below: a region folding under an open
+  // find must not drag the page to the nearest surviving hit.
   const refresh = useCallback(
-    (q: string, reset: boolean) => {
+    (q: string, reset: boolean, scroll = true) => {
       const root = rootRef.current;
       // Scoped to the file's own body: a peek or file sheet opened from this
       // view renders *inside* `rootRef`, and a bare `.code` would count its
@@ -202,7 +206,7 @@ export default function CodebaseFileView({
       const i = found.length === 0 ? 0 : reset ? 0 : Math.min(indexRef.current, found.length - 1);
       setIndex(i);
       applyHighlights(FIND_HL, found, i);
-      if (found.length) scrollToCurrent(i);
+      if (found.length && scroll) scrollToCurrent(i);
     },
     [scrollToCurrent],
   );
@@ -212,6 +216,30 @@ export default function CodebaseFileView({
     if (findOpen) refresh(query, false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [filePath, data]);
+
+  // …and when its rows change without the file changing: folding a region
+  // (CodeView) unmounts the rows it hides and unfolding mounts them again, and a
+  // Range collected over a row that is gone paints nothing and scrolls nowhere.
+  // The same observer the in-diff search keeps, scoped to the body so this bar's
+  // own counter never provokes a scan; batched to one scan per frame.
+  useEffect(() => {
+    if (!findOpen || !showable) return;
+    const body = rootRef.current?.querySelector('.codebase-file-body');
+    if (!body || typeof MutationObserver !== 'function') return;
+    let raf = 0;
+    const mo = new MutationObserver(() => {
+      if (raf || !queryRef.current) return;
+      raf = requestAnimationFrame(() => {
+        raf = 0;
+        refresh(queryRef.current, false, false);
+      });
+    });
+    mo.observe(body, { childList: true, subtree: true });
+    return () => {
+      if (raf) cancelAnimationFrame(raf);
+      mo.disconnect();
+    };
+  }, [findOpen, showable, refresh]);
 
   const closeFind = useCallback(() => {
     setFindOpen(false);
@@ -336,6 +364,7 @@ export default function CodebaseFileView({
           tableClassName="codebase-lines"
           lsp={lsp}
           noTrailingNewline={noTrailingNewline}
+          folding
         />
       </div>
       {selActions}

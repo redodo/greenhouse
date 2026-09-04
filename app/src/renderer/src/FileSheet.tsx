@@ -279,6 +279,7 @@ export function FilePanel({
         targetLine={line ?? null}
         tableClassName="codebase-lines"
         lsp={source && code && path ? codeGestures(source, path, code.peek) : undefined}
+        folding
       />
     );
   }

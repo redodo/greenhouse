@@ -12,7 +12,8 @@
 // `?fixture=hunk-expansion`, `?fixture=diff-search-scope`, `?fixture=sticky-hunks`,
 // `?fixture=python-docstring`,
 // `?fixture=markdown-prose`, `?fixture=latex`, `?fixture=latex-codebase`,
-// `?fixture=word-diff`, `?fixture=word-diff-block`.
+// `?fixture=word-diff`, `?fixture=word-diff-block`, `?fixture=fold-gutter`,
+// `?fixture=fold-gutter-codebase`.
 // This used
 // to be three harness-*.tsx + three .html + three esbuild invocations that
 // differed only in their fixture data — every one of them re-declaring the same
@@ -62,6 +63,119 @@ const note = (id: string, author: 'human' | 'agent', body: string) => [
 const REVIEW_SOURCE = { kind: 'task' as const, taskId: TASK_ID };
 const PROJECT_ID = 'p1';
 const HEAD = 'a1b2c3d4';
+
+// ---------------------------------------------------------------------------
+// fold-gutter / fold-gutter-codebase: the folding gutter (fold-regions.ts,
+// fold-controls.tsx) on a hunk with nested blocks, and on the same file in the
+// Codebase pane. Two comment threads sit inside `tick()`, so folding it shows
+// the count a folded row reports of the feedback it is hiding. getDiffContext
+// serves the file's real content, so the hunk is highlighted against it
+// (diff-highlight.ts) the way it is against a clone.
+// ---------------------------------------------------------------------------
+
+const FOLD_PATH = 'orchestrator/src/scheduler.ts';
+// The new side of the file, 1-based: FOLD_LINES[n - 1] is line n.
+const FOLD_LINES = [
+  "import type { Task } from './task';",
+  '',
+  'export class Scheduler {',
+  '  private readonly queue: Task[] = [];',
+  '  private running = 0;',
+  '',
+  '  constructor(private readonly limit: number) {}',
+  '',
+  '  enqueue(task: Task): void {',
+  '    this.queue.push(task);',
+  '    this.tick();',
+  '  }',
+  '',
+  '  tick(): void {',
+  '    while (this.running < this.limit) {',
+  '      const next = this.queue.shift();',
+  '      if (!next) break;',
+  '      if (next.paused) {',
+  '        this.queue.push(next);',
+  '        continue;',
+  '      }',
+  '      this.running++;',
+  '      void this.run(next).finally(() => {',
+  '        this.running--;',
+  '        this.tick();',
+  '      });',
+  '    }',
+  '  }',
+  '',
+  '  private async run(task: Task): Promise<void> {',
+  '    const container = await this.podman.start(task);',
+  '    try {',
+  '      await container.turn(task.prompt);',
+  '    } finally {',
+  '      await container.pause();',
+  '    }',
+  '  }',
+  '}',
+];
+// The diff of that file from line 3 down: `break` replaces `return`, and the
+// four lines skipping a paused task are new. Numbered from `start` on both
+// sides, each row's type saying which side it is on.
+function foldHunk(start: number, rows: [DiffLine['type'], string][]): DiffFile['hunks'][number] {
+  let oldNo = start;
+  let newNo = start;
+  const lines: DiffLine[] = rows.map(([type, text]) => ({
+    type,
+    oldNo: type === 'add' ? null : oldNo++,
+    newNo: type === 'del' ? null : newNo++,
+    text,
+  }));
+  return { oldStart: start, oldCount: oldNo - start, newStart: start, newCount: newNo - start, header: 'export class Scheduler', lines };
+}
+const FOLD_FILES: DiffFile[] = [
+  makeFile({
+    path: FOLD_PATH,
+    hunks: [
+      foldHunk(3, [
+        ...FOLD_LINES.slice(2, 16).map((t): [DiffLine['type'], string] => ['context', t]),
+        ['del', '      if (!next) return;'],
+        ['add', FOLD_LINES[16]],
+        ...FOLD_LINES.slice(17, 21).map((t): [DiffLine['type'], string] => ['add', t]),
+        ...FOLD_LINES.slice(21).map((t): [DiffLine['type'], string] => ['context', t]),
+      ]),
+    ],
+  }),
+];
+
+function foldGutterApi(review: () => Review): StubApi {
+  const threads = [
+    makeThread({
+      id: 'th-fold-1',
+      anchor_commit: HEAD,
+      anchor_file: FOLD_PATH,
+      anchor_side: 'RIGHT',
+      anchor_line: 19,
+      display_line: 19,
+      comments: note('fold-1', 'human', 'Pushing a paused task to the back reorders the queue. Intended?'),
+    }),
+    makeThread({
+      id: 'th-fold-2',
+      anchor_commit: HEAD,
+      anchor_file: FOLD_PATH,
+      anchor_side: 'RIGHT',
+      anchor_line: 24,
+      display_line: 24,
+      comments: note('fold-2', 'human', 'The slot frees one await late here.'),
+    }),
+  ];
+  const content = FOLD_LINES.join('\n') + '\n';
+  return {
+    getReview: async () => ({ ...review(), threads: JSON.parse(JSON.stringify(threads)) }),
+    getDiffContext: async (_source, _ref, _file, fromLine, count) => ({
+      lines: FOLD_LINES.slice(fromLine - 1, fromLine - 1 + count),
+    }),
+    readCodebaseFile: async () => ({ path: FOLD_PATH, size: content.length, truncated: false, binary: false, content }),
+    lspQuery: async () => ({ status: 'no-server', ext: '.ts' }),
+    listSideQuestions: async () => [],
+  };
+}
 
 type Fixture = {
   task: Partial<Task>;
@@ -2129,6 +2243,26 @@ const FIXTURES: Record<string, Fixture> = {
     files: STICKY_FILES,
     caption: 'Files changed',
     api: hunkViewedApi,
+  },
+  'fold-gutter': {
+    task: { id: TASK_ID, title: 'vscode-like collapse gutter' },
+    subject: 'orchestrator: skip a paused task when filling slots',
+    files: FOLD_FILES,
+    caption: 'Files changed',
+    api: foldGutterApi,
+  },
+  'fold-gutter-codebase': {
+    task: { id: TASK_ID, title: 'vscode-like collapse gutter' },
+    subject: 'orchestrator: skip a paused task when filling slots',
+    files: FOLD_FILES,
+    caption: 'Codebase',
+    api: foldGutterApi,
+    // In the scroller App.tsx gives it, which its scroll-restore measures.
+    pane: () => (
+      <div className="detail">
+        <CodebaseFileView projectId={PROJECT_ID} filePath={FOLD_PATH} revision={null} />
+      </div>
+    ),
   },
   search: {
     task: { id: TASK_ID, title: 'orchestrator: park a submitted task idle' },

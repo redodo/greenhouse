@@ -9174,6 +9174,104 @@ tr.hunk.gap-only td {
 .row.thr-range td.ln:first-child {
   box-shadow: inset 3px 0 0 var(--accent);
 }
+
+/* ---- Folding gutter (fold-regions.ts, fold-controls.tsx) ------------------ */
+/* VS Code's folding controls, in table form. The line-number cell nearest the
+   code (`.fold-gutter`: the new-side numbers in the unified diff, each pane's
+   numbers in split, the one column of a file view) ends in a slot one control
+   wide, on every row, so the numbers keep one right edge whether or not a row
+   starts a region. A row that does grows a chevron in its slot: shown while the
+   pointer is anywhere over the table's gutter (what the `:has()` asks, since a
+   table has no single gutter element to hover), out of the way otherwise, and
+   kept on a folded row, turned to point at the lines it hides. */
+.lines td.ln.fold-gutter {
+  padding-right: 4px;
+  white-space: nowrap;
+}
+.fold-slot {
+  display: inline-block;
+  width: 16px;
+  height: calc(var(--code-font-size) * var(--code-line-height));
+  margin-left: 4px;
+  vertical-align: top;
+}
+.fold-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  margin: calc((var(--code-font-size) * var(--code-line-height) - 16px) / 2) 0 0;
+  padding: 0;
+  border: none;
+  border-radius: 3px;
+  background: none;
+  color: var(--diff-ln);
+  cursor: pointer;
+  opacity: 0;
+  /* fade rather than blink as the pointer crosses the gutter's edge */
+  transition: opacity 120ms ease;
+}
+/* open: the chevron points down, into the block; folded: right, at the lines */
+.fold-btn svg {
+  transform: rotate(90deg);
+  transition: transform 120ms ease;
+}
+.fold-btn.collapsed svg {
+  transform: none;
+}
+.lines:has(td.ln:hover) .fold-btn,
+.fold-btn.collapsed,
+.fold-btn:focus-visible {
+  opacity: 1;
+}
+.fold-btn:hover {
+  color: var(--text);
+  background: var(--panel2);
+}
+/* The folded row: a faint wash over its code (VS Code's editor.foldBackground),
+   painted as an image so it layers over the add/del wash instead of replacing
+   it (the split layout's hatched filler is an image of its own and is left
+   alone), and, after its text, the ellipsis that unfolds it, with the count of
+   comment threads the fold is hiding beside it when it hides any. */
+tr.folded td.code:not(.blank) {
+  background-image: linear-gradient(
+    color-mix(in srgb, var(--diff-ln) 14%, transparent),
+    color-mix(in srgb, var(--diff-ln) 14%, transparent)
+  );
+}
+.fold-mark {
+  display: inline-block;
+  margin: 1px 0 0 6px;
+  padding: 0 5px;
+  border: none;
+  border-radius: 3px;
+  /* the code font, one line box tall, so the mark sits on the text's baseline */
+  font: var(--code-font-size) / 16px var(--font-mono);
+  letter-spacing: 1px;
+  vertical-align: top;
+  background: color-mix(in srgb, var(--diff-ln) 30%, transparent);
+  color: var(--text);
+  cursor: pointer;
+}
+.fold-mark:hover {
+  background: color-mix(in srgb, var(--diff-ln) 50%, transparent);
+}
+.fold-threads {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  margin-left: 6px;
+  vertical-align: top;
+  line-height: calc(var(--code-font-size) * var(--code-line-height));
+  font-size: 11px;
+  color: var(--accent);
+  cursor: default;
+}
+.fold-threads svg {
+  width: 12px;
+  height: 12px;
+}
 .sign {
   display: inline-block;
   width: 1ch;
@@ -9273,11 +9371,13 @@ tr.hunk.gap-only td {
 .lines.split {
   table-layout: fixed;
 }
+/* Each gutter holds a five-digit line number and the fold slot after it (see
+   .fold-gutter above), so it is wider than the unified diff's number column. */
 .lines.split col.c-ln {
-  width: 46px;
+  width: 68px;
 }
 .lines.split col.c-code {
-  width: calc((100% - 92px) / 2);
+  width: calc((100% - 136px) / 2);
 }
 .lines.split td.ln + td.code + td.ln {
   border-left: 2px solid var(--border); /* gutter between old and new panes */
