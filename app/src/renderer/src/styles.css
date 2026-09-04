@@ -1306,7 +1306,8 @@ html[data-fullscreen] {
   /* The library appends its two scrollbar elements as the scroller's *first*
      children, so every positioned descendant after them paints over the thumb.
      In the request pane that is .detail-sticky (z-index 40, and full width
-     because of its -24px side margins): it covered the top of the thumb, and
+     because it pulls out of .detail's side padding): it covered the top of the
+     thumb, and
      since it changes height as it collapses, the covered band changed with the
      scroll offset, so the thumb appeared to come and go while scrolling. The
      conversation composer (z-index 20) did the same at the bottom edge, and
@@ -3914,7 +3915,11 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   /* no TOP padding on the scroll container: a sticky child with top:0 would
      otherwise pin below the padding, leaving a gap where content scrolls
      through. Top spacing lives on the children (margin-top) instead. */
-  padding: 0 24px 24px;
+  /* The side inset is a variable because two children pull themselves back out
+     of it to run edge to edge (.detail-sticky, .codebase-file), and because a
+     popout window sets it to zero (see .popout-window). */
+  --detail-pad-x: 24px;
+  padding: 0 var(--detail-pad-x) 24px;
   /* scroll anchoring would fight the scroll-driven header shrink (it adjusts
      scrollTop when the header's height changes → feedback loop / jump-back) */
   overflow-anchor: none;
@@ -4077,6 +4082,12 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
 .popout-window {
   height: var(--app-h);
   width: 100%;
+  /* The side inset .detail keeps sets the pane apart from the task list beside
+     it. A popout window holds one request or PR and nothing else, so the window
+     edge frames it already and that space only narrows the diff. Zeroing the
+     variable rather than the padding keeps the sticky header aligned with the
+     body, since the header derives its own pull-out from it. */
+  --detail-pad-x: 0px;
 }
 /* Configuration popout window: the OS window IS the frame, so render the form
    contents directly (filling the window, scrollable) rather than a floating
@@ -4121,17 +4132,17 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
      switch rather than interpolate (display, the title's ellipsis). */
   --fade-out: clamp(0, 1 - 2 * var(--shrink, 0), 1);
   --fade-in: clamp(0, 2 * var(--shrink, 0) - 1, 1);
-  /* Span the full width of the scroll container (the .detail pane has 24px of
-     horizontal padding; pull out by that much and pad back in so the header's
-     own content stays aligned with the body below it) so the header — and its
+  /* Span the full width of the scroll container (pull out by the pane's own
+     side padding, --detail-pad-x, and pad back in by it so the header's own
+     content stays aligned with the body below it) so the header — and its
      drop shadow — run edge to edge instead of floating inset.
      The shadow uses a negative spread equal to its blur with a matching
      downward offset, so it casts only along the bottom edge and never bleeds
      out the left/right sides (most visible in light mode). */
-  margin-left: -24px;
-  margin-right: -24px;
-  padding-left: 24px;
-  padding-right: 24px;
+  margin-left: calc(-1 * var(--detail-pad-x, 24px));
+  margin-right: calc(-1 * var(--detail-pad-x, 24px));
+  padding-left: var(--detail-pad-x, 24px);
+  padding-right: var(--detail-pad-x, 24px);
 }
 .detail-sticky .detail-head {
   position: relative; /* offset parent for the FLIPped subhead (see below) */
@@ -11135,7 +11146,8 @@ code {
 
 /* Codebase tab: main-pane file viewer -------------------------------------- */
 .codebase-file {
-  margin: 0 -24px -24px; /* undo .detail's left/right/bottom padding for an edge-to-edge table */
+  /* undo .detail's left/right/bottom padding for an edge-to-edge table */
+  margin: 0 calc(-1 * var(--detail-pad-x, 24px)) -24px;
 }
 .codebase-file-head {
   position: sticky;

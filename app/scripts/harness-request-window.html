@@ -1,0 +1,35 @@
+<!doctype html>
+<!--
+  Harness for a request opened in its own window: the REAL RequestWindow
+  (src/renderer/src/RequestWindow.tsx) on a stubbed IPC layer, with the real
+  production stylesheet — see harness-request-window.tsx.
+  ./harness-request-window.bundle.js is built on the fly by
+  scripts/screenshot-request-window.sh (esbuild, gitignored); not checked in.
+
+  The page fills the viewport and keeps no margin of its own, because the
+  window's own edges are what the capture is about.
+-->
+<html data-theme="blue" data-mode="dark">
+  <head>
+    <meta charset="utf-8" />
+    <link rel="stylesheet" href="../src/renderer/src/styles.css" />
+    <style>
+      html,
+      body,
+      #root {
+        height: 100%;
+      }
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--text);
+        font-family:
+          'IBM Plex Sans', system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script src="./harness-request-window.bundle.js"></script>
+  </body>
+</html>

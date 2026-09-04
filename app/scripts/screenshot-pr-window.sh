@@ -74,6 +74,18 @@ await run(async (page) => {
   // …and with no sidebar, the project has to be named beside the title instead.
   const badge = await page.evalJs("document.querySelector('.project-badge')?.textContent || ''");
   if (badge !== 'widgets') throw new Error('the popout does not name its project: ' + JSON.stringify(badge));
+  // The pane runs to both window edges here (--detail-pad-x is 0), so the sticky
+  // header, which pulls out of that same inset to run edge to edge, has to span
+  // exactly the pane: a pull-out of 24px against no padding would hang the header
+  // off the left edge, where it is clipped, and push its title 24px right of the
+  // body it heads.
+  const span = await page.evalJs(`(() => { const d = document.querySelector('.detail');
+    const h = document.querySelector('.detail-sticky');
+    const a = d.getBoundingClientRect(), b = h.getBoundingClientRect();
+    // clientWidth, not the border box: it leaves out the scrollbar column the
+    // header stops short of.
+    return JSON.stringify([b.left - a.left, b.width - d.clientWidth]); })()`);
+  if (span !== '[0,0]') throw new Error('the sticky header does not span the popout pane: ' + span);
   await page.shot(process.env.OUT_PATH);
   console.log('wrote', process.env.OUT_PATH);
 });
