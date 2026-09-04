@@ -42,7 +42,7 @@ import {
   makeThread,
 } from '../src/renderer/src/test-fixtures';
 import { installStubApi, type StubApi } from './lib/stub-api';
-import type { DiffFile, DiffLine, Review, Task } from '../src/renderer/src/env';
+import type { CodebaseSearchResponse, DiffFile, DiffLine, Review, Task } from '../src/renderer/src/env';
 
 const TASK_ID = 'demo-task';
 // How long the stubbed files are, for the fixtures whose expand-context serves
@@ -656,6 +656,40 @@ const MD_FILES: DiffFile[] = [
   }),
 ];
 
+// What ripgrep really answers for `base_tip` over this repo, recorded through
+// orchestrator/src/git.ts's own `searchWorkingTree` (the call the peek's
+// no-language-server fallback makes) so the fallback's list is this repo's own
+// content rather than a curated one: the doc's own line, the schema column it
+// names and the git code that resolves it. `base_tip` is the word the capture
+// clicks, on line 20 of the hunk above. Like every recording here it stays the
+// snapshot it was: each row below contains the word, so a re-record over the
+// current tree would find this array too and grow by its own length.
+const MD_SEARCH: CodebaseSearchResponse = {
+  truncated: false,
+  fileMatches: [],
+  results: [
+  {"path": "CLAUDE.md", "line": 515, "text": "- A submitted task's diff (`base_tip...head_commit`) gets threaded comments", "ranges": [[28, 36]]},
+  {"path": "app/scripts/harness-review.tsx", "line": 528, "text": "  \"- **Diff** \u2014 computed `git diff <base_tip>...<head_commit>` (three-dot: changes\",", "ranges": [[36, 44]]},
+  {"path": "app/scripts/harness-review.tsx", "line": 529, "text": "  \"  on the branch since it diverged from base). `<base_tip>` is resolved by\",", "ranges": [[51, 59]]},
+  {"path": "design/deep-dive-spike.md", "line": 313, "text": "`base_tip...head_commit`, so an uncommitted edit would not appear in it, while", "ranges": [[1, 9]]},
+  {"path": "design/lsp-review-spike.md", "line": 89, "text": "   in the clone (it's at head, not base_tip), which is why LEFT-anchored clicks", "ranges": [[35, 43]]},
+  {"path": "design/lsp-review-spike.md", "line": 138, "text": "  side** \u2014 `base_tip` is the human's own trusted code, not the agent's; see", "ranges": [[12, 20]]},
+  {"path": "design/lsp-review-spike.md", "line": 199, "text": "case (raised in review): that content is `base_tip`, which isn't checked out in", "ranges": [[42, 50]]},
+  {"path": "design/lsp-review-spike.md", "line": 202, "text": "into a container *doesn't apply to the base side*: indexing `base_tip` executes", "ranges": [[61, 69]]},
+  {"path": "design/lsp-review-spike.md", "line": 206, "text": "`base_tip` checkout**, no container needed. The cost is that it's a second,", "ranges": [[1, 9]]},
+  {"path": "design/lsp-review-spike.md", "line": 207, "text": "parallel execution path (a host-side `git worktree` of `base_tip` + a host LSP)", "ranges": [[56, 64]]},
+  {"path": "design/orchestrator.md", "line": 49, "text": "  base_tip_clone TEXT,                   -- base sha captured at clone time", "ranges": [[2, 10]]},
+  {"path": "design/review-gaps-spike.md", "line": 185, "text": "| Diff of `base_tip...head`, base always resolved from the **live host branch** (never a stale clone mirror) | `git.ts` `structuredDiff` \u00b7 `orchestrator.ts` `reviewRefs` |", "ranges": [[11, 19]]},
+  {"path": "design/review-view.md", "line": 20, "text": "- **Diff** \u2014 computed `git diff <base_tip>...<head_commit>` (three-dot: changes", "ranges": [[33, 41]]},
+  {"path": "design/review-view.md", "line": 21, "text": "  on the branch since it diverged from base). `<base_tip>` is resolved by", "ranges": [[48, 56]]},
+  {"path": "design/review-view.md", "line": 161, "text": "  base_tip           TEXT NOT NULL,       -- base sha the current diff is computed against", "ranges": [[2, 10]]},
+  {"path": "design/review-view.md", "line": 236, "text": "human opens AR  \u2192 diff rendered from base_tip...head_commit", "ranges": [[37, 45]]},
+  {"path": "design/review-view.md", "line": 375, "text": "- LEFT anchors: base changed, so migrate against the new `base_tip`.", "ranges": [[58, 66]]},
+  {"path": "orchestrator/src/git.ts", "line": 163, "text": "// is the recurring \"I see more commits than you do\" failure: the base_tip in", "ranges": [[66, 74]]},
+  {"path": "orchestrator/src/git.ts", "line": 164, "text": "// `base_tip...head` was a stale mirror.) `recomputeMergeability` already sidesteps", "ranges": [[4, 12]]},
+  ],
+};
+
 function markdownApi(): StubApi {
   const linesOf = (file: string) => MD_DOCS[file] ?? MD_LINES;
   const whole = (file: string, from?: number, count?: number) => {
@@ -680,6 +714,10 @@ function markdownApi(): StubApi {
       content: linesOf(file).join('\n'),
     }),
     lspQuery: async () => ({ status: 'no-server', ext: '.md' }),
+    // Nothing resolves in a .md file, so a click in one answers with a text
+    // search for the word instead (lsp-peek.tsx's NoServerFallback), which is
+    // what scripts/screenshot-search-affordance.sh captures.
+    searchSource: async () => MD_SEARCH,
     listSideQuestions: async () => [],
   };
 }

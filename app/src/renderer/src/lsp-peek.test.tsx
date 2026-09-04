@@ -1024,4 +1024,75 @@ describe('the hover pointer path', () => {
     await frame();
     expect(calls.n).toBe(0);
   });
+
+  // The box says "clicking this answers", and it says it the same way whichever
+  // of the two answers is waiting: the language server's definition and
+  // references, or a text search for the word where no server is configured.
+  describe('the highlight it paints', () => {
+    // jsdom measures every range as 0x0, and paintTokenHighlight treats an empty
+    // rect as "nothing to draw" — so give the range a size, as a real layout
+    // would. Restored by the caller.
+    function stubRangeRect(): () => void {
+      const real = Range.prototype.getBoundingClientRect;
+      Range.prototype.getBoundingClientRect = () =>
+        ({ left: 10, top: 20, width: 42, height: 14, right: 52, bottom: 34, x: 10, y: 20 }) as DOMRect;
+      return () => {
+        Range.prototype.getBoundingClientRect = real;
+      };
+    }
+
+    const box = (): HTMLElement | null => document.querySelector('.lsp-tok-hl');
+
+    it('lights a token up over a file type the project configures no server for', async () => {
+      const api = installApi();
+      hideTokenHighlight();
+      const restore = stubRangeRect();
+      const source = { kind: 'task' as const, taskId: 'hl-no-server' };
+      api.lspQuery.mockResolvedValue({ status: 'no-server', ext: '.md' } as LspResult);
+      // One lookup is what memoises the extension; from then on the verdict is
+      // synchronous, which is what lets the hover paint without a round trip.
+      await ensureResolvable(source, 'design/notes.md', 1, 0);
+
+      const span = codeLine();
+      const calls = stubCaret(span);
+      const gestures = codeGestures(source, 'design/notes.md', () => {});
+      sample(span, gestures, 40);
+      await frame();
+
+      // The caret hit test runs here now: the token under the pointer has to be
+      // resolved to be drawn around (design/review-pointer-perf.md's amendment).
+      expect(calls.n).toBe(1);
+      expect(box()?.style.display).toBe('block');
+      expect(box()?.className).toBe('lsp-tok-hl');
+      expect(span.classList.contains('lsp-hoverable')).toBe(true);
+      restore();
+    });
+
+    it('paints the same box over a position the language server resolves', async () => {
+      const api = installApi();
+      hideTokenHighlight();
+      const restore = stubRangeRect();
+      const source = { kind: 'task' as const, taskId: 'hl-served' };
+      api.lspQuery.mockResolvedValue({
+        status: 'ok',
+        kind: 'definition',
+        locations: [{ path: 'src/a.ts', line: 3, character: 0, preview: 'const fooBar = 1' }],
+      } as LspResult);
+      // The line the row declares and the column the caret stub lands in, so the
+      // hover finds this exact verdict cached and paints straight away.
+      await ensureResolvable(source, 'src/a.ts', 12, 8);
+
+      const span = codeLine();
+      stubCaret(span);
+      const gestures = codeGestures(source, 'src/a.ts', () => {});
+      sample(span, gestures, 40);
+      await frame();
+
+      expect(box()?.style.display).toBe('block');
+      // The same class, which is the whole of the rule: one affordance, drawn
+      // one way, whatever is behind the click.
+      expect(box()?.className).toBe('lsp-tok-hl');
+      restore();
+    });
+  });
 });

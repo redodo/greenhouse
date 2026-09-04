@@ -111,7 +111,9 @@ on it:
 - `updateResolvableHighlight` returns **before `columnAtPoint`**. That is the
   bigger half: no token in the file can light up, so there is nothing to work
   out about the one under the pointer, and the pointer sample stops paying a
-  forced layout for an answer it will not use.
+  forced layout for an answer it will not use. (This third one was deliberately
+  reversed later, once a click in such a file started answering. See "Amended"
+  below.)
 
 This is a memo of an answer that is already a pure function of the extension.
 It adds no staleness class the per-position `resolvableCache` beside it was not
@@ -141,6 +143,44 @@ Against the filed trace, the parts this removes are the 181ms of
 `caretRangeFromPoint` (5.6% of busy time, since every hovered file there was
 Markdown) and prefetch traffic that never showed on this thread. It does not
 touch the 64%.
+
+### Amended: the hover highlight is back in an unconfigured file, on purpose
+
+The third short-circuit above stood on the premise that no token in such a file
+can light up. That premise expired when the peek learned to answer a click in one
+with a **text search for the clicked word** (`NoServerFallback`,
+[`lsp-review-spike.md`](./lsp-review-spike.md)): the click now pays off, and an
+affordance nobody can see is a feature nobody finds. So
+`updateResolvableHighlight` resolves the token under the pointer in these files
+again and paints the same box every other code surface paints. One look for both
+answers is a review decision: the box means "clicking this answers", and which
+answer arrived is the sheet's to say.
+
+The other two short-circuits stand, and they are the two that took the traffic
+out: the verdict is still a memo of the extension, so this path pays the caret
+hit test and nothing else, with no round trip and no debounce behind it.
+
+One paired run of `scripts/bench-hover.sh` across that change, two runs per
+column, on a bigger tree than the table above (53.3k DOM nodes, 99.1k layout
+objects, 4,420 code lines), so read each column against its own control rather
+than against the numbers above.
+
+| | before | after |
+|---|---|---|
+| `prose-sweep:1` caret hit tests (40 samples) | 0 | **38** |
+| `prose-sweep:1` script (s / 40 frames) | 0.006 | **0.029** |
+| `prose-sweep:1` task duration (s) | 0.058 | **0.132** |
+| `prose-sweep:1` average frame (ms) | 16.3 | 16.3 |
+| `prose-sweep:1` frames over 17ms (of 40) | 1-5 | 9-13 |
+| `sweep:1` script, served `.tsx` (control) | 0.062 | 0.056 |
+| `sweep:1` hit tests, served `.tsx` (control) | 37 | 37 |
+| `lspQuery` calls issued by one scroll through the diff | 36,008 | 36,008 |
+
+So a Markdown diff now pays for a hover roughly what a TypeScript diff pays, and
+a little less: 0.029s of script per 40 samples against the served file's 0.056s,
+because the answer is a memo lookup where the served path also consults the
+per-position cache. The frame stays vsync-bound at 16.3ms either way, and the
+prefetch traffic the memo removed is untouched.
 
 ## What the trace pointed at next: the 64%
 

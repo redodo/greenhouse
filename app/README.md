@@ -491,6 +491,7 @@ bash scripts/screenshot-review-state.sh out.gif                      # expand a 
 bash scripts/screenshot-commit-viewed.sh out.gif                     # mark a file viewed in one commit → Next/Prev: it's viewed in that commit only
 bash scripts/screenshot-review-submit.sh out.gif                     # "Submit review" → the note form it opens → submit (+ a comment card at 620px)
 bash scripts/screenshot-lsp-setup.sh out.png                         # the peek's "no language server" text-match fallback, its walkthrough + the request that pre-fills
+bash scripts/screenshot-search-affordance.sh out.gif                 # hover a word in a Markdown diff: the box lights up, and its click opens the matches
 bash scripts/screenshot-lsp-build.sh out.gif                         # a peek waiting out its project image build, with the build's log streaming in the sheet
 bash scripts/screenshot-lsp-commit-peek.sh out.png                   # a peek taken commit by commit, resolved at head, beside what the same click used to resolve
 bash scripts/screenshot-image-build.sh out.gif                       # a request waiting out its container image build, the log streaming under "Building podman container…"
@@ -596,6 +597,17 @@ that commit's diff and its line map to head, and asks a real
 page loads as a `.data.js` and the stub answers *by position* rather than per
 fixture.
 
+`screenshot-search-affordance.sh` is the fifth, for the *gesture* that reaches
+that fallback: a word in a real Markdown diff, the review's own hover box the
+pointer paints over it (the same box a resolved token gets, since the affordance
+means "clicking this answers" and the sheet says which answer arrived) and the
+sheet full of matches the click opens. Those matches are another recording of
+`searchWorkingTree` over this repo, so the sheet lists what a grep for that word
+really answers. The zoom still is a crop of a full frame rather than a clipped
+capture: a clipped `Page.captureScreenshot` resizes the surface under the
+pointer, which lands as a mouseleave, so that frame comes back with the highlight
+already hidden.
+
 `screenshot-image-build.sh` is the same wait in the *conversation* — the container
 image a starting turn is being built, under the activity row's "Building podman
 container…" — and is built the same way: the real `ActivityPeek` driven by the real
@@ -605,21 +617,16 @@ replayed on the orchestrator's own 300ms snapshot throttle. It runs past the end
 the build too, because the box going away with it is as much the behaviour as the
 box: `-early.png` (filling), `-late.png` (the tail at `Successfully tagged`),
 `-agent.png` (the agent engaged, peek box in its place). Same `SPEED` dial.
-The fourteen that mount `ReviewView` — `screenshot-review-state.sh`,
-`screenshot-commit-viewed.sh`, `screenshot-commit-nav-menu.sh`,
-`screenshot-commit-nav-scroll.sh`,
-`screenshot-search-sheet.sh` (twice: `SURFACE=codebase` gives the Codebase tab),
-`screenshot-diff-search.sh`,
-`screenshot-snippet-request.sh`, `screenshot-suggestion.sh`,
-`screenshot-coarse-comments.sh`, `screenshot-review-submit.sh`,
-`screenshot-hunk-expansion.sh`, `screenshot-sticky-hunk.sh`,
-`screenshot-diff-context-menu.sh` and
-`screenshot-python-docstring.sh` — share one
-harness, `scripts/harness-review.tsx`, whose fixture is a query parameter
-(`harness-review.html?fixture=review-state|commit-viewed|commit-nav-scroll|search|search-codebase|snippet|suggestion|coarse-comments|submit-review|hunk-expansion|sticky-hunks|python-docstring`).
-Each fixture is a diff, a task and the `window.api` answers that flow needs; a
-new review capture is an entry in its `FIXTURES` map, not another
-`.tsx`/`.html`/`.sh` trio.
+Every capture that mounts `ReviewView` shares one harness,
+`scripts/harness-review.tsx` (two dozen of them by now, from
+`screenshot-review-state.sh` to `screenshot-search-affordance.sh`:
+`grep -l harness-review.tsx scripts/*.sh` is the current list, and
+`screenshot-search-sheet.sh` counts twice, since `SURFACE=codebase` gives the
+Codebase tab). Which review it shows is a query parameter,
+`harness-review.html?fixture=<name>`, and that file's own header names every
+fixture it answers to. Each fixture is a diff, a task and the `window.api`
+answers that flow needs; a new review capture is an entry in its `FIXTURES` map,
+not another `.tsx`/`.html`/`.sh` trio.
 
 `screenshot-snippet-request.sh` is the two-pane one: its fixture mounts the real
 `ReviewView` *and* the real `DraftDetail` compose form side by side, because the

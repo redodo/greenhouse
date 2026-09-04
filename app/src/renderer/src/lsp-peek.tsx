@@ -413,17 +413,27 @@ export function updateResolvableHighlight(
   x: number,
   y: number,
 ): void {
-  // No server for this file type means no token in it can ever light up, so
-  // there is nothing to work out about the one under the pointer. Bail before
-  // `columnAtPoint`: that caret hit test flushes layout and is the single most
-  // expensive thing a pointer sample does (design/review-pointer-perf.md).
+  // No server for this file type, so nothing in it resolves, and yet a click
+  // still answers: the peek falls back to a text search for the token
+  // (NoServerFallback). So the token under the pointer lights up here too, in
+  // the same box every other surface paints, which is the affordance that makes
+  // the fallback findable at all. Without it the one gesture that reaches it is
+  // a click on a hunch. The box means "clicking this answers"; which of the two
+  // answers arrives is the sheet's to say.
+  //
+  // The verdict is the extension's alone and already memoised, so this path pays
+  // the caret hit test and nothing else: no round trip, no debounce, and the
+  // prefetch still queues nothing for the file. That hit test is the most
+  // expensive thing a pointer sample does, which is why this branch used to
+  // return before it; the measured price of having the affordance back is in
+  // design/review-pointer-perf.md.
   if (hasNoServer(source, file)) {
-    hideTokenHighlight();
+    const searchable = identifierAtPoint(span, x, y, file);
+    if (searchable) paintTokenHighlight(span, searchable);
+    else hideTokenHighlight();
     return;
   }
-  const col = columnAtPoint(span, x, y);
-  const text = span.textContent ?? '';
-  const id = col == null ? null : identifierAt(text, col, file);
+  const id = identifierAtPoint(span, x, y, file);
   if (!id) {
     hideTokenHighlight();
     return;

@@ -11671,8 +11671,11 @@ code {
 /* ---- LSP side sheet (design/lsp-review-spike.md) ------------------------- */
 /* Hover an identifier in the diff and the .lsp-tok-hl box highlights the token
    under the pointer; click it to open the side sheet with its definition /
-   references / type. No modifier key, so the gesture never fights text
-   selection the way the old Shift-click did. */
+   references / type, or, in a file whose type the project configures no server
+   for, with the text matches for the word (lsp-peek.tsx's NoServerFallback).
+   One box for both, so it reads as "clicking this answers" wherever it is drawn.
+   No modifier key, so the gesture never fights text selection the way the old
+   Shift-click did. */
 
 /* The hover highlight that tracks the token. Body-level and position:fixed so
    it measures against the viewport (not the .detail container block), and
