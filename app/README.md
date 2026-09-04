@@ -386,6 +386,26 @@ swallowing the gesture again shows up as `1.00x` here. The one part no container
 supplies is a physical touchpad, and with it the platform question above: an X11
 window would report the same `1.00x` however correct the code is.
 
+`screenshot-scroll-clamp.sh` boots the real app for a fifth reason: its subject
+is what the **overlay scrollbars** do to a scroller, and `src/renderer/src/main.tsx`
+is the only thing that calls `installOverlayScrollbars()`. Every harness page
+below mounts components without it and keeps Chromium's own scrollbars, so a
+harness capture of this has nothing to photograph.
+
+```sh
+bash scripts/screenshot-scroll-clamp.sh out.gif   # + out-{diff,conversation}.png
+```
+
+It seeds a throwaway `HOME` (reusing `scripts/bench-open-request-seed.mjs`, whose
+requests each hold a real diff and a real conversation), reads a long way down
+Files changed and switches to Conversation, which is the gesture that asks one
+scroller to hold an offset the next tab is far too short to have. Where that
+lands is asserted as well as photographed: the timeline has to overlap the pane's
+visible box, and the offset has to be one the content alone reaches, measured with
+the two `.os-scrollbar` elements untranslated (`overlay-scrollbars.ts` has the
+mechanism, and why a reading taken after that measurement reports the answer
+rather than the state).
+
 ## Recording a UI animation (headless)
 
 ```sh

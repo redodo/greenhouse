@@ -23,7 +23,9 @@
 // scrollTop and touchpad-scroll.ts, keeps addressing the element it addresses
 // today. What the library does add is two absolutely positioned `.os-scrollbar`
 // elements as the scroller's first children, which it re-translates on every
-// scroll event so they stay at the box's visible edges.
+// scroll event so they stay at the box's visible edges. That pair is inside the
+// box they measure, which has one consequence the box's own scroll offset
+// depends on: see clampScrollOffset below.
 
 import { ClickScrollPlugin, OverlayScrollbars, type PartialOptions } from 'overlayscrollbars';
 import 'overlayscrollbars/overlayscrollbars.css';
@@ -99,12 +101,66 @@ const OPTIONS: PartialOptions = {
 
 OverlayScrollbars.plugin(ClickScrollPlugin);
 
+// Chromium keeps a scroller's offset inside the range its content gives it: when
+// the content under a scrolled box gets shorter, the box ends up at the new end
+// of it, because an offset further down is not a position the box has.
+//
+// A box these scrollbars are drawn on loses that, and the two `.os-scrollbar`
+// elements are why. They are absolutely positioned inside the scroller and
+// re-translated by its own `scrollTop` on every scroll event (see the note at the
+// top of this file), and an absolutely positioned box counts towards its scroll
+// container's scrollable overflow with its transform applied. So the pair of them
+// hold the end of that overflow at `scrollTop + clientHeight` whatever the
+// content does: `scrollHeight` tracks the offset rather than the content, and the
+// browser reads every offset as already being the last one in range. A request
+// pane 40,000px down a 75,000px diff, switched to a 5,200px conversation, stays
+// 40,000px down and shows an empty box.
+//
+// Hence this, on every update the library makes: a tab switched, a request
+// switched, a sheet closed, a file collapsed, a list emptied. How far the content
+// alone reaches is read with the two of them untranslated, where they sit at the
+// top of the box and reach past nothing, and the offset is brought back to that.
+function clampScrollOffset(instance: OverlayScrollbars): void {
+  const { scrollOffsetElement: el, scrollbarHorizontal, scrollbarVertical } = instance.elements();
+  const { scrollTop, scrollLeft } = el;
+  // Measuring costs a layout, so only measure an axis that is sitting exactly at
+  // what it currently believes is its end, which is what a scrollbar being the
+  // furthest thing in the box looks like. A box honestly scrolled to its end
+  // looks the same and is measured too, and comes back with the offset it has.
+  const atEndY = scrollTop > 0 && scrollTop >= el.scrollHeight - el.clientHeight;
+  const atEndX = scrollLeft > 0 && scrollLeft >= el.scrollWidth - el.clientWidth;
+  if (!atEndY && !atEndX) return;
+  const bars = [scrollbarHorizontal.scrollbar, scrollbarVertical.scrollbar];
+  const translations = bars.map((bar) => bar.style.transform);
+  bars.forEach((bar) => (bar.style.transform = 'none'));
+  const top = Math.min(scrollTop, el.scrollHeight - el.clientHeight);
+  const left = Math.min(scrollLeft, el.scrollWidth - el.clientWidth);
+  if (top === scrollTop && left === scrollLeft) {
+    // Already inside its range: put the two back where they were and leave the
+    // box exactly as it was, the scroll listeners on it included.
+    bars.forEach((bar, i) => (bar.style.transform = translations[i]));
+    return;
+  }
+  el.scrollTop = top;
+  el.scrollLeft = left;
+  // They stay untranslated until the library writes its own translation again,
+  // which it does from a `scroll` listener of its own, on the event the two
+  // assignments above dispatch. What it held was the offset from *before* the
+  // clamp, so putting that back here would leave `scrollHeight` reading as tall
+  // as the content that has just gone, for the rest of this frame. That matters
+  // because the request pane re-applies its remembered offset from a
+  // ResizeObserver a tick after this runs (RequestDetail.tsx): it would read
+  // that height and write an offset to match it. Untranslated the pair sit at
+  // the top of the content, above the visible box, so that frame paints without
+  // a thumb.
+}
+
 // Give `el` its overlay scrollbars, unless it already has them. Naming `el` as
 // `elements.viewport` is what keeps `el` the scrolling element; see the note at
 // the top of this file.
 function attach(el: HTMLElement): void {
   if (OverlayScrollbars(el)) return;
-  OverlayScrollbars({ target: el, elements: { viewport: el } }, OPTIONS);
+  OverlayScrollbars({ target: el, elements: { viewport: el } }, OPTIONS, { updated: clampScrollOffset });
 }
 
 function attachWithin(node: Node): void {
