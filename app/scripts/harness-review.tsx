@@ -491,16 +491,18 @@ function pythonApi(): StubApi {
 }
 
 // ---------------------------------------------------------------------------
-// markdown-prose — a hunk in a **Markdown** file, covering the two things the
-// Markdown grammar gets asked to do here. One is the type-reference heuristic
-// (highlight.ts markTypeRefs), which has no code to work with: every
+// markdown-prose — two hunks in **Markdown** files, covering the three things
+// the Markdown grammar gets asked to do here. One is the type-reference
+// heuristic (highlight.ts markTypeRefs), which has no code to work with: every
 // sentence-initial capital in a design doc is a bare PascalCase word, so a .md
-// diff came out speckled in the type colour. The other is a code span holding a
+// diff came out speckled in the type colour. The second is a code span holding a
 // `_` (the blockquote's `reply_to_comment`), which used to open an italic run
-// that ran on over every line after it, see markdown-lang.ts. Real content,
-// straight out of this repo's design/review-view.md, and its
-// getDiffContext/readSourceFile serve the same lines, so the whole-file sheet
-// the path opens reads the same as the diff does.
+// that ran on over every line after it. The third is a code span that wraps
+// (mcp-contract.md's `podman\n  pause`), which used to end at the line break and
+// leave the halves either side of it to be read as prose. Both are
+// markdown-lang.ts. Real content, straight out of this repo's design docs, and
+// getDiffContext/readSourceFile serve the same lines, so the whole-file sheet a
+// path opens reads the same as the diff does.
 // ---------------------------------------------------------------------------
 
 const MD_PATH = 'design/review-view.md';
@@ -551,7 +553,45 @@ const MD_LINES = [
   "  a closed conversation costs one summary bar, and expanding it shows the code",
   "  again.",
 ];
-const mdCtx = (no: number): DiffLine => ({ type: 'context', oldNo: no, newNo: no, text: MD_LINES[no - 1] });
+
+// The companion doc that blockquote points at, for the code span that wraps:
+// its `podman` and `pause` sit either side of a line break, one span in the
+// prose and one span to CommonMark.
+const MCP_PATH = 'design/mcp-contract.md';
+const MCP_LINES = [
+  '# MCP Contract — `greenhouse-agent`',
+  '',
+  'The MCP server through which a sandboxed Claude Code agent signals the desktop',
+  "orchestrator. It is the agent's **only** channel for changing task state or",
+  'communicating with the human. Ordinary agent output is treated as',
+  'work-in-progress narration and ignored for control flow.',
+  '',
+  '> This document is the reference for the agent↔orchestrator protocol. For the',
+  '> surrounding product model (worktrees vs. clones, Adopt, isolation), see the',
+  '> companion design notes.',
+  '',
+  '---',
+  '',
+  '## 1. Context & guarantees',
+  '',
+  '- **One task = one long-lived Claude Code session** (`--session-id <task-uuid>`),',
+  '  and — where possible — one long-lived `claude` *process* driven turn-by-turn',
+  '  over stdin (`--input-format stream-json`), kept alive and frozen (`podman',
+  '  pause`) between turns rather than re-`--resume`d each turn. Clarify → work →',
+  '  review-reply → rebase are all phases of the same session. See §2.',
+  "- **Full clone per task, in a container.** The host's repo `.git` is mounted",
+  "  **read-only** as the clone's remote named `host` (not `origin` — see",
+  '  [`container-sandbox.md`](./container-sandbox.md) §4 for why). The agent clones/fetches/rebases from it',
+  '  and writes only to its own clone volume. Writes to the host repo are',
+  '  kernel-rejected (`:ro`), so the isolation guarantee is enforced by the OS,',
+  '  not by policy.',
+];
+const MD_DOCS: Record<string, string[]> = { [MD_PATH]: MD_LINES, [MCP_PATH]: MCP_LINES };
+const ctxOf =
+  (lines: string[]) =>
+  (no: number): DiffLine => ({ type: 'context', oldNo: no, newNo: no, text: lines[no - 1] });
+const mdCtx = ctxOf(MD_LINES);
+const mcpCtx = ctxOf(MCP_LINES);
 
 const MD_FILES: DiffFile[] = [
   makeFile({
@@ -589,27 +629,55 @@ const MD_FILES: DiffFile[] = [
       },
     ],
   }),
+  makeFile({
+    path: MCP_PATH,
+    hunks: [
+      {
+        oldStart: 14,
+        oldCount: 9,
+        newStart: 14,
+        newCount: 9,
+        header: '## 1. Context & guarantees',
+        lines: [
+          mcpCtx(14),
+          mcpCtx(15),
+          mcpCtx(16),
+          mcpCtx(17),
+          { type: 'del', oldNo: 18, newNo: null, text: '  over stdin (`--input-format stream-json`), kept alive between turns rather' },
+          { type: 'del', oldNo: 19, newNo: null, text: '  than re-`--resume`d each turn. Clarify → work →' },
+          { type: 'add', oldNo: null, newNo: 18, text: MCP_LINES[17] },
+          { type: 'add', oldNo: null, newNo: 19, text: MCP_LINES[18] },
+          mcpCtx(20),
+          mcpCtx(21),
+          mcpCtx(22),
+        ],
+      },
+    ],
+  }),
 ];
 
 function markdownApi(): StubApi {
-  const whole = (from?: number, count?: number) =>
-    from == null
-      ? { path: MD_PATH, content: MD_LINES.join('\n'), totalLines: MD_LINES.length }
-      : { path: MD_PATH, fromLine: from, lines: MD_LINES.slice(from - 1, from - 1 + (count || 1)), totalLines: MD_LINES.length };
+  const linesOf = (file: string) => MD_DOCS[file] ?? MD_LINES;
+  const whole = (file: string, from?: number, count?: number) => {
+    const lines = linesOf(file);
+    return from == null
+      ? { path: file, content: lines.join('\n'), totalLines: lines.length }
+      : { path: file, fromLine: from, lines: lines.slice(from - 1, from - 1 + (count || 1)), totalLines: lines.length };
+  };
   return {
-    getDiffContext: async (_source, _ref, _file, fromLine, count) => ({
-      lines: MD_LINES.slice(fromLine - 1, fromLine - 1 + count),
+    getDiffContext: async (_source, _ref, file, fromLine, count) => ({
+      lines: linesOf(file).slice(fromLine - 1, fromLine - 1 + count),
     }),
-    readSourceFile: async (_source, _file, from, count) => whole(from, count),
+    readSourceFile: async (_source, file, from, count) => whole(file, from, count),
     // The Codebase tab's file view is the other surface that shows a .md file as
     // highlighted *source* (a file sheet renders the Markdown instead), so the
     // same content answers a project read too.
-    readCodebaseFile: async () => ({
-      path: MD_PATH,
-      size: MD_LINES.join('\n').length,
+    readCodebaseFile: async (_projectId, file) => ({
+      path: file,
+      size: linesOf(file).join('\n').length,
       truncated: false,
       binary: false,
-      content: MD_LINES.join('\n'),
+      content: linesOf(file).join('\n'),
     }),
     lspQuery: async () => ({ status: 'no-server', ext: '.md' }),
     listSideQuestions: async () => [],
@@ -2241,7 +2309,9 @@ const FIXTURES: Record<string, Fixture> = {
     files: MD_FILES,
     caption: 'Codebase',
     api: markdownApi,
-    pane: () => <CodebaseFileView projectId={PROJECT_ID} filePath={MD_PATH} revision={null} />,
+    // The companion doc, whose wrapping code span is the case a file view shows
+    // without a diff's own colours over it.
+    pane: () => <CodebaseFileView projectId={PROJECT_ID} filePath={MCP_PATH} revision={null} />,
   },
   'sticky-hunks': {
     task: { id: TASK_ID, title: 'sticky hunk headers' },

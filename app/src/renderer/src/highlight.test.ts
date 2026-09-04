@@ -178,6 +178,36 @@ describe('highlightFencedCode (markdown)', () => {
     );
   });
 
+  it('reads a code span whose closing backtick is a line down', () => {
+    // A span that wraps used to end at the line break, which left the `_` of
+    // `node_modules` to open an italic run over everything after it
+    // (markdown-lang.ts). app/README.md's own wording.
+    const out = highlightFencedCode(
+      [
+        '`package.json` has its own `"postinstall": "node',
+        'node_modules/electron/install.js"`. Bun runs a *root* lifecycle script.',
+      ].join('\n'),
+      'markdown',
+    ).split('\n');
+    expect(out[0]).toContain('<span class="hljs-code">`&quot;postinstall&quot;: &quot;node</span>');
+    expect(out[1]).toContain('<span class="hljs-code">node_modules/electron/install.js&quot;`</span>');
+    expect(out[1]).toContain('<span class="hljs-emphasis">*root*</span>');
+  });
+
+  it('bounds an unpaired backtick at the blank line and at a fence', () => {
+    // How far a wrapping span may reach: to the end of its paragraph, and up to
+    // the ``` that opens a code block of its own.
+    expect(highlightFencedCode('a ` stray backtick\n\nand `code` here', 'markdown').split('\n')).toEqual([
+      'a ` stray backtick',
+      '',
+      'and <span class="hljs-code">`code`</span> here',
+    ]);
+    expect(highlightFencedCode('a ` stray backtick\n```js\nconst a_b = 1;\n```', 'markdown').split('\n')).toEqual([
+      'a ` stray backtick',
+      ...['```js', 'const a_b = 1;', '```'].map((l) => `<span class="hljs-code">${l}</span>`),
+    ]);
+  });
+
   it('leaves a setext heading its underline', () => {
     // The code span starts on the same character the heading's own lookahead
     // does, so it goes in behind that one.

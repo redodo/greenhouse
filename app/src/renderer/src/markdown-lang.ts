@@ -16,9 +16,18 @@ import markdown from 'highlight.js/lib/languages/markdown';
 // text. That is what a reader of a diff expects, and what CommonMark (and so
 // `marked`, which renders the review's own Markdown in markdown.tsx) does.
 //
-// Matching one backtick each side, with no backtick and no newline between,
-// leaves a ``` fence opener to the fence variants of hljs's own code mode.
-const INLINE_CODE: Mode = { className: 'code', match: /`[^`\n]+`/ };
+// The closing backtick can sit on a later line, because a code span in running
+// prose wraps along with the prose: app/README.md's `` `"postinstall": "node
+// node_modules/electron/install.js"` `` is one span over two lines, and a
+// grammar that ends the span at the line break reads the `_` on the second line
+// as the start of an italic run instead. A blank line bounds the span, since
+// that ends the paragraph and `marked` pairs backticks within one too.
+//
+// Matching a lone backtick each side leaves a ``` or ```` run to the fence
+// variants of hljs's own code mode: the lookbehind keeps a span from opening
+// inside such a run, and the lookahead keeps one from closing on the first
+// backtick of a fence below it and swallowing the rest of that opener.
+const INLINE_CODE: Mode = { className: 'code', match: /(?<!`)`(?:[^`\n]|\n(?![ \t\r]*\n))+`(?!`)/ };
 
 const EMPHASIS_SCOPES = new Set(['strong', 'emphasis']);
 const isEmphasis = (mode: Mode | 'self'): boolean =>
