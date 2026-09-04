@@ -61,6 +61,7 @@ export const SCROLLERS = [
   '.sheet-body',
   '.build-log',
   '.lsp-setup-code',
+  '.lsp-fallback-note',
   '.lsp-snippet',
   '.welcome',
 ] as const;

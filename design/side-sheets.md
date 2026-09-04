@@ -42,6 +42,14 @@ Only a *single-line* selection offers it. The grep is literal and line-oriented,
 so a query spanning a newline can never match anything; a multi-line selection
 still offers the deep dive, which anchors to lines rather than to text.
 
+The same search is also what a **peek** falls back to when the project
+configures no language server for the file that was clicked
+(`NoServerFallback` in `lsp-peek.tsx`): the matches for the clicked word take the
+sheet, and the setup walkthrough moves under them, behind a note pinned to the
+bottom saying a language server answers with the definition and the real
+references instead. The two kinds meet there because a grep is exactly what is
+left when nothing can resolve a symbol.
+
 A file whose path is an **image** (`png/jpg/gif/webp/svg`) is the picture itself,
 not content: it renders as an `<img>` with the same cap, border and
 click-to-enlarge as an image embedded in any rendered Markdown

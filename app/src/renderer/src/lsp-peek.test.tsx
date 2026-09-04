@@ -93,6 +93,7 @@ function installApi<T extends Record<string, unknown>>(overrides: T = {} as T) {
   const api = {
     lspQuery: vi.fn(),
     readSourceFile: vi.fn().mockResolvedValue({ path: 'x', totalLines: 0 }),
+    searchSource: vi.fn().mockResolvedValue({ results: [], fileMatches: [], truncated: false }),
     onEvent: vi.fn().mockReturnValue(() => {}),
     ...overrides,
   };
@@ -526,7 +527,8 @@ describe('peek sheet', () => {
 
   it('walks through the setup when the project configures no language server', async () => {
     // The engine only says `noServer`; every word below is the UI's own, and the
-    // only thing it varies is the clicked file's extension.
+    // only thing it varies is the clicked file's extension. The walkthrough is
+    // what the note's button reveals, under the text matches that now lead.
     const api = installApi();
     api.lspQuery.mockResolvedValue({
       status: 'no-server',
@@ -537,12 +539,16 @@ describe('peek sheet', () => {
         onClose={() => {}}
         renderMarkdown={renderSheetMarkdown}
       />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Set one up' }));
     expect(await screen.findByText('No language server for .zig files')).toBeTruthy();
     expect(screen.getByText('Install one in .greenhouse/Containerfile')).toBeTruthy();
     expect(screen.getByText('Configure it in .greenhouse/lsp.json')).toBeTruthy();
     expect(document.querySelectorAll('.lsp-setup-code').length).toBe(2);
     expect(document.body.textContent).toContain('"extensions": [".zig"]');
     expect(screen.getByText(/read from your base branch/)).toBeTruthy();
+    // …and it folds away again, so the matches get the sheet back.
+    await userEvent.click(screen.getByRole('button', { name: 'Hide setup' }));
+    expect(screen.queryByText('No language server for .zig files')).toBeNull();
   });
 
   it('hands the same fix to an agent, pre-filled, from the peek', async () => {
@@ -559,6 +565,7 @@ describe('peek sheet', () => {
         onClose={() => {}}
         renderMarkdown={renderSheetMarkdown}
       />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Set one up' }));
     await userEvent.click(await screen.findByRole('button', { name: 'Have an agent set this up' }));
     await waitFor(() => expect(api.openNewRequest).toHaveBeenCalledTimes(1));
     const [projectId, prefill] = api.openNewRequest.mock.calls[0];
@@ -663,7 +670,8 @@ describe('peek sheet', () => {
 
   it('names the clicked file\'s own extension in the no-server state', async () => {
     // The engine's 'no-server' answer carries only the extension, and the UI
-    // writes the sentence — so the sentence has to follow the file clicked.
+    // writes the sentence — so the sentence has to follow the file clicked, in
+    // the note and again in the walkthrough behind it.
     const api = installApi();
     api.lspQuery.mockResolvedValue({ status: 'no-server', ext: '.rb' } as LspResult);
     render(<SheetStack
@@ -671,7 +679,91 @@ describe('peek sheet', () => {
         onClose={() => {}}
         renderMarkdown={renderSheetMarkdown}
       />);
+    expect((await screen.findByText(/plain text matches/)).textContent).toContain('.rb');
+    await userEvent.click(screen.getByRole('button', { name: 'Set one up' }));
     expect(await screen.findByText('No language server for .rb files')).toBeTruthy();
+  });
+
+  // The fallback itself: a file type nothing is configured for still answers the
+  // click, with the literal search the search sheet runs over the same tree.
+  describe('the search fallback', () => {
+    const noServer = { status: 'no-server', ext: '.rb' } as LspResult;
+    const rbTarget: LspTarget = { file: 'app/models/widget.rb', word: 'widget', line: 4, character: 6 };
+
+    function hits() {
+      return {
+        results: [
+          { path: 'app/models/widget.rb', line: 4, text: '  def widget_count', ranges: [[6, 12]] },
+          { path: 'app/views/index.erb', line: 9, text: '  <%= widget %>', ranges: [[6, 12]] },
+        ],
+        fileMatches: [],
+        truncated: false,
+      };
+    }
+
+    function renderPeek() {
+      render(
+        <SheetStack
+          initial={{ kind: 'peek', target: rbTarget, source: { kind: 'task', taskId: 't1' } }}
+          onClose={() => {}}
+          renderMarkdown={renderSheetMarkdown}
+        />,
+      );
+    }
+
+    it('searches the peeked tree for the clicked word and lists what it finds', async () => {
+      const api = installApi({ searchSource: vi.fn().mockResolvedValue(hits()) });
+      api.lspQuery.mockResolvedValue(noServer);
+      renderPeek();
+
+      await waitFor(() =>
+        expect(api.searchSource).toHaveBeenCalledWith({ kind: 'task', taskId: 't1' }, 'widget'),
+      );
+      // The Codebase tab's own results list, so the summary and the rows are its.
+      await waitFor(() =>
+        expect(document.querySelector('.codebase-results-summary')?.textContent).toBe(
+          '2 matches in 2 files',
+        ),
+      );
+      expect(document.querySelectorAll('.codebase-results-hit').length).toBe(2);
+      expect(screen.getByText('app/views/index.erb')).toBeTruthy();
+    });
+
+    it('opens a match as a file sheet at its line', async () => {
+      const api = installApi({
+        searchSource: vi.fn().mockResolvedValue(hits()),
+        readSourceFile: vi.fn().mockResolvedValue({
+          path: 'app/views/index.erb',
+          content: 'a\nb\nc\nd\ne\nf\ng\nh\n  <%= widget %>\n',
+          totalLines: 9,
+        }),
+      });
+      api.lspQuery.mockResolvedValue(noServer);
+      renderPeek();
+
+      const hit = await waitFor(() => {
+        const el = document.querySelector('.codebase-results-hit[title="app/views/index.erb:9"]');
+        expect(el).toBeTruthy();
+        return el as HTMLElement;
+      });
+      await userEvent.click(hit);
+
+      await waitFor(() => expect(document.querySelector('.sheet-panel.sheet-file')).toBeTruthy());
+      expect(document.querySelector('.sheet-title')?.textContent).toBe('app/views/index.erb');
+      await waitFor(() =>
+        expect(document.querySelector('.sheet-panel.sheet-file tr.target')?.getAttribute('data-ln')).toBe('9'),
+      );
+    });
+
+    it('reports a search that failed rather than showing an empty list', async () => {
+      const api = installApi({ searchSource: vi.fn().mockRejectedValue(new Error('rg is not installed')) });
+      api.lspQuery.mockResolvedValue(noServer);
+      renderPeek();
+
+      expect(await screen.findByText('rg is not installed')).toBeTruthy();
+      // The note is still there to explain why a grep is what answered.
+      expect(screen.getByRole('button', { name: 'Set one up' })).toBeTruthy();
+    });
   });
 
   it('expands a reference to peek its surrounding code from the clone', async () => {

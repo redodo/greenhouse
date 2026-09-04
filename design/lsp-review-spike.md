@@ -336,6 +336,17 @@ engine builds no prose beyond a log-shaped `reason`: help text is presentation,
 and putting it in the LSP layer meant shipping instruction objects over IPC for
 the renderer to parse back apart.
 
+A `no-server` answer stopped being the end of the click once the peek had
+somewhere else to go: the sheet now runs the **same literal search the search
+sheet runs** (`searchSource` / `searchCodebase`, §1 of
+[`side-sheets.md`](./side-sheets.md)) for the clicked word over the same tree and
+lists what it finds, and the walkthrough sits under those matches, behind a note
+pinned to the bottom of the sheet. Every place a name appears is a weaker answer
+than its definition and its references, since a grep also matches comments,
+strings and any longer name containing it, which is what the note says, and a far
+better one than a walkthrough where the results should be
+(`NoServerFallback` in `lsp-peek.tsx`).
+
 Underneath the steps, a **Have an agent set this up** button opens the compose
 window for that project pre-filled with the same errand as a request
 (`openNewRequest(projectId, prefill)`, carried in the window's hash). It files

@@ -1,10 +1,11 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import type { LspLocation, LspResult, LspStatus } from './env';
+import type { CodebaseSearchResponse, LspLocation, LspResult, LspStatus } from './env';
 import { langFor, highlightLine } from './highlight';
 import { BuildLog } from './build-log';
 import CodeView, { type CodeCellLsp, type CodeMark } from './CodeView';
 import { SearchIcon } from './icons';
+import SearchResults from './search-results';
 import AddToRequest from './snippet-request';
 import { treeFor } from './source-tree';
 import {
@@ -1186,14 +1187,18 @@ function locKey(l: LspLocation): string {
   return `${l.path}:${l.line}:${l.character}`;
 }
 
-// The peek's "this project has no language server for this file" state. All of
-// this copy is ours, not the engine's: the engine answers `noServer` and the file
-// is right there in the target, so the only thing that varies is the extension.
+// The peek's "this project has no language server for this file" state, which is
+// two things at once: an answer about the identifier that was clicked, and the
+// place a reviewer meets this configuration for the first and probably only
+// time. So the sheet leads with the answer a plain text search can give
+// (NoServerFallback) and keeps the setup walkthrough one click below it, in the
+// note pinned to the bottom of the sheet.
 //
-// It's worth more than a one-liner because the peek is where a reviewer meets
-// this configuration for the first and probably only time — and the fix is two
-// small files, which is also exactly the shape of work to hand to an agent, hence
-// the button.
+// All of the copy here is ours, not the engine's: the engine answers `noServer`
+// and the file is right there in the target, so the only thing that varies is
+// the extension. The walkthrough is worth more than a one-liner because the fix
+// is two small files, which is also exactly the shape of work to hand to an
+// agent, hence the button.
 function extensionOf(file: string): string {
   const ext = file.split('/').pop()?.split('.').slice(1).pop();
   return ext ? `.${ext}` : '';
@@ -1251,6 +1256,107 @@ function LspSetupHelp({ file, source }: { file: string; source: LspSource }): Re
         Have an agent set this up
       </button>
     </div>
+  );
+}
+
+// What the peek answers with when the project configures no language server for
+// the clicked file: the same literal search the search sheet runs
+// (design/side-sheets.md §1), over the tree the click came from, for the word
+// that was clicked. Every place the name appears is a weaker answer than a
+// definition and its references, since a grep also matches comments, strings and
+// any longer name containing it, and a far better one than a walkthrough where
+// the results should be.
+//
+// The note under the results says so and offers the walkthrough, and it is
+// pinned to the bottom of the sheet rather than placed after the matches, so a
+// name with two hundred of them still shows it.
+function NoServerFallback({
+  file,
+  word,
+  source,
+}: {
+  file: string;
+  word: string;
+  source: LspSource;
+}): React.ReactElement {
+  const sheets = useCodeSheets(source);
+  const tree = useMemo(() => treeFor(source), [source]);
+  const [result, setResult] = useState<CodebaseSearchResponse | null>(null);
+  const [searching, setSearching] = useState(true);
+  // The hit whose file sheet is open, so its row carries the active-row
+  // treatment the Codebase tab's list and the search sheet both use.
+  const [selected, setSelected] = useState<string | null>(null);
+  const [setupOpen, setSetupOpen] = useState(false);
+  const ext = extensionOf(file);
+
+  useEffect(() => {
+    let live = true;
+    setResult(null);
+    setSearching(true);
+    tree
+      .search(word)
+      .then((r) => {
+        if (!live) return;
+        setResult(r);
+        setSearching(false);
+      })
+      .catch((e) => {
+        if (!live) return;
+        setResult({ results: [], truncated: false, error: String((e as Error)?.message ?? e) });
+        setSearching(false);
+      });
+    return () => {
+      live = false;
+    };
+  }, [tree, word]);
+
+  // A hit is a place in a file: open that whole file on top of this sheet, at
+  // the line, which is the gesture a peek's location row and a search sheet's row
+  // both use, so the trail out of here is the trail out of those.
+  const onSelect = useCallback(
+    (key: string, path: string, line: number) => {
+      setSelected(key);
+      sheets?.file(path, line || undefined);
+    },
+    [sheets],
+  );
+
+  return (
+    <>
+      <div className="lsp-section-title">Text matches</div>
+      <SearchResults
+        result={result}
+        committed={word}
+        searching={searching}
+        selected={selected}
+        onSelect={onSelect}
+      />
+      {/* Expands upward from its own button, so the walkthrough is in view the
+          moment it is asked for however far down the matches the reviewer is. */}
+      <div className="lsp-fallback-note">
+        {setupOpen && <LspSetupHelp file={file} source={source} />}
+        <div className="lsp-fallback-msg">
+          <p>
+            These are plain text matches. A language server for{' '}
+            {ext ? (
+              <>
+                <code>{ext}</code> files
+              </>
+            ) : (
+              'this file type'
+            )}{' '}
+            answers with the definition and the real references instead.
+          </p>
+          <button
+            className="lsp-fallback-setup"
+            aria-expanded={setupOpen}
+            onClick={() => setSetupOpen((v) => !v)}
+          >
+            {setupOpen ? 'Hide setup' : 'Set one up'}
+          </button>
+        </div>
+      </div>
+    </>
   );
 }
 
@@ -1351,9 +1457,12 @@ export function PeekPanel({
       {/* An image being built is the one wait long enough to be worth watching,
           so it shows the build rather than just naming it. */}
       {status === 'loading' && phase.log && <BuildLog text={phase.log} className="lsp-build-log" />}
-      {/* A fixable configuration gap gets the full walkthrough; a failed lookup
-          (server died, unreadable file) is still its own one-liner. */}
-      {status === 'no-server' && <LspSetupHelp file={target.file} source={source} />}
+      {/* A fixable configuration gap falls back to a text search for the word,
+          with the walkthrough under it; a failed lookup (server died, unreadable
+          file) is still its own one-liner. */}
+      {status === 'no-server' && (
+        <NoServerFallback file={target.file} word={target.word} source={source} />
+      )}
       {status === 'error' && <div className="lsp-msg">{reason}</div>}
       {status === 'ok' && (
         <>

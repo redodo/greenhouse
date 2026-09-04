@@ -1,11 +1,13 @@
 #!/usr/bin/env bash
-# Headless capture of the peek's "no language server" setup walkthrough
+# Headless capture of what the peek does for a file type with no language server
 # (harness-lsp-setup.tsx: the real PeekPanel in the real SheetStack, fed the real
-# LspManager's recorded output), the same Xvfb + Electron + CDP way
+# engine's recorded output), the same Xvfb + Electron + CDP way
 # scripts/screenshot-dep-peek.sh captures the dependency peek.
 #
-# Three stills: <out> is a language the project configures no server for (the
-# peek's own two-step walkthrough), <out>-request.png the compose form its "Have
+# Four stills, walking the whole path: <out> is the fallback a language the
+# project configures no server for gets, which is the text matches for the clicked
+# word with the note pinned under them; <out>-setup.png the walkthrough that
+# note's button expands; <out>-request.png the compose form the walkthrough's own "Have
 # an agent set this up" button opens pre-filled, and <out>-not-installed.png a
 # configured server the image lacks — a failure, so it stays a one-liner.
 #
@@ -35,9 +37,13 @@ await run(async (page) => {
   await page.setTheme();
   await page.wait(400); // the sheet's slide-in
 
-  const shown = await page.evalJs("document.querySelector('.lsp-setup')?.textContent || ''");
-  if (!/lsp\.json/.test(shown)) throw new Error('the walkthrough is not on screen: ' + JSON.stringify(shown));
-  if (!/Have an agent set this up/.test(shown)) throw new Error('the hand-it-to-an-agent button is missing');
+  // The matches lead, and the note under them says where they came from.
+  const summary = await page.evalJs("document.querySelector('.codebase-results-summary')?.textContent || ''");
+  if (!/matches in .* files/.test(summary)) throw new Error('the matches are not on screen: ' + JSON.stringify(summary));
+  const note = await page.evalJs("document.querySelector('.lsp-fallback-note')?.textContent || ''");
+  if (!/plain text matches/.test(note)) throw new Error('the note is not on screen: ' + JSON.stringify(note));
+  if (await page.evalJs("!!document.querySelector('.lsp-setup')"))
+    throw new Error('the walkthrough should wait to be asked for');
 
   const shoot = async (out) => {
     await page.shot(out);
@@ -45,7 +51,15 @@ await run(async (page) => {
   };
   await shoot(process.env.OUT_PATH);
 
-  // …then the button, whose whole point is what it hands over: the real compose
+  // …then the walkthrough the note offers, which expands upward out of it.
+  await page.evalJs("[...document.querySelectorAll('button')].find(b => b.textContent === 'Set one up').click()");
+  await page.wait(300);
+  const shown = await page.evalJs("document.querySelector('.lsp-setup')?.textContent || ''");
+  if (!/lsp\.json/.test(shown)) throw new Error('the walkthrough is not on screen: ' + JSON.stringify(shown));
+  if (!/Have an agent set this up/.test(shown)) throw new Error('the hand-it-to-an-agent button is missing');
+  await shoot(process.env.OUT_PATH.replace(/\.png$/, '-setup.png'));
+
+  // …then its button, whose whole point is what it hands over: the real compose
   // form, pre-filled with the request the engine wrote.
   await page.evalJs("[...document.querySelectorAll('button')].find(b => b.textContent === 'Have an agent set this up').click()");
   await page.wait(500);
@@ -60,8 +74,8 @@ await run(async (page) => {
   await page.wait(600);
   const missing = await page.evalJs("document.querySelector('.lsp-msg')?.textContent || ''");
   if (!/is not installed in this project/.test(missing)) throw new Error('the missing-binary case is not on screen: ' + JSON.stringify(missing));
-  const walkthrough = await page.evalJs("!!document.querySelector('.lsp-setup')");
-  if (walkthrough) throw new Error('a failed lookup must not show the setup walkthrough');
+  const walkthrough = await page.evalJs("!!document.querySelector('.lsp-setup') || !!document.querySelector('.lsp-fallback-note')");
+  if (walkthrough) throw new Error('a failed lookup must not show the setup walkthrough or the search fallback');
   await shoot(process.env.OUT_PATH.replace(/\.png$/, '-not-installed.png'));
 });
 EOF

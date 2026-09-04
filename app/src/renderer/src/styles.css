@@ -11990,7 +11990,8 @@ code {
   font-size: 12px;
   padding: 4px 10px;
 }
-.lsp-setup code {
+.lsp-setup code,
+.lsp-fallback-msg code {
   background: var(--panel2);
   padding: 1px 5px;
   border-radius: 5px;
@@ -12010,6 +12011,51 @@ code {
 .lsp-setup-code code {
   background: none;
   padding: 0;
+}
+
+/* The search fallback the peek shows for a file type with no language server
+   (NoServerFallback in lsp-peek.tsx): the matches render as the Codebase tab's
+   own results list, and this note sits under them.
+
+   It is pinned to the bottom of the sheet rather than placed after the matches,
+   so a name with two hundred of them still shows it, and the walkthrough expands
+   upward out of it so it is in view the moment the button is pressed.
+
+   `bottom: -16px` with the same margin below it, rather than a plain 0:
+   Chromium measures a sticky bottom offset from .sheet-body-peek's CONTENT box,
+   so 0 pins the note 16px up from the sheet's edge and leaves a band of that
+   padding for the matches to scroll through under it. The negative margin then
+   takes the same padding back out of the scrollable height. The max-height is
+   for the short window where the walkthrough is taller than the sheet: it keeps
+   a strip of matches visible and scrolls the walkthrough within the note. */
+.lsp-fallback-note {
+  position: sticky;
+  bottom: -16px;
+  margin-bottom: -16px;
+  max-height: calc(var(--app-h) - 160px);
+  overflow-y: auto;
+  background: var(--panel);
+  border-top: 1px solid var(--border);
+}
+.lsp-fallback-msg {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 16px 10px;
+  color: var(--muted);
+}
+.lsp-fallback-msg p {
+  margin: 0;
+}
+.lsp-fallback-setup {
+  flex: none;
+  font-size: 12px;
+  padding: 4px 10px;
+}
+/* The walkthrough's own 4px of top padding is tuned for the top of a sheet body;
+   expanded inside the note it has a border right above it, so give it more. */
+.lsp-fallback-note .lsp-setup {
+  padding-top: 10px;
 }
 
 /* the clicked token, highlighted inside its (syntax-highlighted) line */

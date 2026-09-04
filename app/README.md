@@ -490,7 +490,7 @@ bash scripts/screenshot-renderer-crash.sh out.png                    # a real re
 bash scripts/screenshot-review-state.sh out.gif                      # expand a section, fold a file, mark one viewed → comment → reload
 bash scripts/screenshot-commit-viewed.sh out.gif                     # mark a file viewed in one commit → Next/Prev: it's viewed in that commit only
 bash scripts/screenshot-review-submit.sh out.gif                     # "Submit review" → the note form it opens → submit (+ a comment card at 620px)
-bash scripts/screenshot-lsp-setup.sh out.png                         # the peek's "no language server" walkthrough + the request its button pre-fills
+bash scripts/screenshot-lsp-setup.sh out.png                         # the peek's "no language server" text-match fallback, its walkthrough + the request that pre-fills
 bash scripts/screenshot-lsp-build.sh out.gif                         # a peek waiting out its project image build, with the build's log streaming in the sheet
 bash scripts/screenshot-lsp-commit-peek.sh out.png                   # a peek taken commit by commit, resolved at head, beside what the same click used to resolve
 bash scripts/screenshot-image-build.sh out.gif                       # a request waiting out its container image build, the log streaming under "Building podman container…"
@@ -564,12 +564,14 @@ this repo and replayed by `harness-dep-peek.tsx`, so the sheet is production cod
 showing engine output rather than a mock-up.
 `screenshot-lsp-setup.sh` is its sibling for the *unsupported* answer, the same
 recorded-not-invented way: `<out>` is a language the project configures no server
-for (the peek's setup walkthrough) and `<out>-not-installed.png` a configured
-server the project's image lacks — a failed lookup, which correctly stays a
-one-liner instead. It also clicks the walkthrough's "Have an agent set this up"
-button and captures what it opens (`<out>-request.png`) — the real
-`NewRequestWindow`, pre-filled, since spawning a window is the main process's job
-and a harness page has none.
+for, where the peek answers with a text search for the clicked word (the matches
+are `searchWorkingTree`'s own, recorded over this repo) under the note that offers
+the setup, `<out>-setup.png` is the walkthrough that note expands, and
+`<out>-not-installed.png` a configured server the project's image lacks — a failed
+lookup, which correctly stays a one-liner instead. It also clicks the
+walkthrough's "Have an agent set this up" button and captures what it opens
+(`<out>-request.png`) — the real `NewRequestWindow`, pre-filled, since spawning a
+window is the main process's job and a harness page has none.
 
 `screenshot-lsp-build.sh` is the third of that family, for the *wait*: a peek on a
 project whose derived image nothing has built yet, which waits the build out and
