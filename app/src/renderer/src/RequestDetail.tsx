@@ -36,6 +36,7 @@ import { LiveRevisionButton } from './LiveRevision';
 import { BranchIcon, CommitIcon, IntegratedIcon } from './icons';
 import { useAttachments } from './attachments';
 import { useStickyHead } from './sticky-head';
+import { TabBody } from './tab-body';
 import { DrawingSinkProvider } from './drawing';
 import { ThreadSnippet, type ThreadCode } from './thread-code';
 import { SplitButton } from './split-button';
@@ -143,11 +144,14 @@ function DiffStat({ additions, deletions }: { additions: number; deletions: numb
   );
 }
 
-// Per-task scroll offset of the `.detail` scroller, so switching back to a
-// request restores where you left off instead of wherever the previously
-// viewed task happened to leave the (shared, never-unmounted) scroller.
-// Module-level rather than component state: it's write-heavy (every scroll
-// tick) and read only on mount, so it doesn't need to trigger re-renders.
+// Scroll offset of each tab of each request, so coming back to a tab puts it
+// where it was left. Each tab scrolls in a box of its own (TabBody), mounted
+// when the tab is shown, so an offset belongs to one tab: the conversation
+// stays where it was read to while the diff is scrolled, and either comes back
+// to its own place, after a switch to another tab and after a switch to another
+// request. Module-level rather than component state: it's write-heavy (every
+// scroll tick) and read only when a tab mounts, so it doesn't need to trigger
+// re-renders.
 // Stored as an absolute offset from the *top* — deliberately not "distance
 // from the bottom": that alternative keeps a view pinned to the bottom as
 // content below it grows, but also means anything expanding (an activity box,
@@ -155,10 +159,14 @@ function DiffStat({ additions, deletions }: { additions: number; deletions: numb
 // which reads as the page jumping around for no reason. Top-anchored trades
 // that away for a scroll position that only ever moves when the user
 // actually scrolls it.
-// In-session cache only; a task not yet visited this session falls back to
-// its own persisted task.scroll_top (see the restore below) — no separate
-// hydration step, so there's nothing to race against the task's own load.
+// In-session cache only; a tab not yet visited this session falls back to the
+// offset stored for it on the task row (see the restore below), with no
+// separate hydration step, so there's nothing to race against the task's own
+// load.
 const scrollMemory = new Map<string, number>();
+const scrollKey = (taskId: string, tab: ReviewTab): string => `${taskId}:${tab}`;
+// The task-row column the tab's offset is stored on, one per tab (db.ts).
+const storedScroll = (task: Task, tab: ReviewTab): number | null => task[`${tab}_scroll_top`];
 
 // How long after a send the conversation keeps itself at the foot of the pane,
 // so the message rendering a moment later is scrolled to as well. See
@@ -927,13 +935,6 @@ export default function RequestDetail({
   // *should* run again for is the request reaching a new commit, which is why the
   // button is also given `task.head_commit`.
   const liveRevisionSource = useMemo(() => ({ kind: 'task' as const, taskId: task.id }), [task.id]);
-  // Kept in sync so the scroll handler below (defined in an effect keyed only
-  // on task.id, so it doesn't get recreated on every tab switch) can read the
-  // tab that's current *at scroll time* rather than the one at mount time.
-  const tabRef = useRef(tab);
-  useEffect(() => {
-    tabRef.current = tab;
-  }, [tab]);
   const [commitView, setCommitView] = useState('ALL'); // 'ALL' | commit sha
   const [meta, setMeta] = useState<ReviewMeta | null>(null); // tab badges
   // The commits still on the branch's final chain — used to hide commits a later
@@ -978,28 +979,23 @@ export default function RequestDetail({
     window.api.getProject(task.project_id).then((p) => setProject(p ?? null));
   }, [task.project_id]);
 
-  // GitHub-style sticky header: the title + tabs stick to the scroller top and
-  // shrink continuously with scroll position — sticky-head.ts owns that morph
-  // (shared with the pull-request view) and publishes the --head-h the review's
-  // own sticky layers stack under. What stays here is the part that is about
-  // *this task*: the scroll offset its pane was left at.
+  // GitHub-style header: the title + tabs sit above the tab that is showing
+  // and shrink continuously with that tab's scroll position; sticky-head.ts
+  // owns that morph (shared with the pull-request view). What stays here is
+  // the part that is about *this task*: the offset each of its tabs was left
+  // at. A tab's box mounts with the tab, so all of the below runs per tab.
   //
   // onScroll (below) can't tell a real user scroll apart from a 'scroll'
-  // event that's merely a side effect of *this* mount settling in — and
-  // there are two distinct sources of those on every task switch: (a) our
-  // own restore write below, necessarily clamped to whatever tiny range
-  // exists before the conversation has even loaded, and (b) the *previous*
-  // task's tall content being torn down, which natively clamps the
-  // (shared, never-unmounted) scroller's scrollTop before this task's
-  // content is even in the DOM — and because 'scroll' events dispatch
-  // asynchronously, that clamp's event can arrive *after* this task's own
-  // listener below is already attached, misattributing a stale reading to
-  // the new task.id. Both land within the same "settle" window right after
-  // mount, so rather than guess a pixel/time threshold for "trustworthy",
-  // don't trust scrollMemory writes at all until one animation frame has
-  // passed — by then every already-queued 'scroll' event from this
-  // transition has fired (dispatching before rAF callbacks run), so
-  // anything reaching onScroll afterward is a genuine, live scroll.
+  // event that's merely a side effect of *this* mount settling in: our own
+  // restore write below, necessarily clamped to whatever tiny range exists
+  // before the tab's content has even loaded, and because 'scroll' events
+  // dispatch asynchronously, its event arrives after the listener below is
+  // attached. It lands within the "settle" window right after mount, so
+  // rather than guess a pixel/time threshold for "trustworthy", don't trust
+  // scrollMemory writes at all until one animation frame has passed, by which
+  // time every already-queued 'scroll' event from this transition has fired
+  // (dispatching before rAF callbacks run), so anything reaching onScroll
+  // afterward is a genuine, live scroll.
   const trusted = useRef(false);
   // Past that window our own restore writes keep coming: the re-chase below
   // re-applies the remembered offset on every content resize, and one the
@@ -1022,13 +1018,15 @@ export default function RequestDetail({
     echo.current = scroller.scrollTop; // post-clamp: what the 'scroll' event will report
   }, []);
 
-  // Restore this task's remembered scroll offset before the header's first
-  // measure/apply — which is why useStickyHead runs this rather than it being
-  // an effect of our own — so the header's shrink amount matches immediately
-  // instead of snapping once the next scroll event fires.
-  // Prefer this session's own in-memory value (kept warm across task
-  // switches); fall back to the persisted value on the task's own row —
-  // e.g. right after an app restart, before this task has been visited
+  // Restore the tab's remembered scroll offset before the header's first
+  // measure/apply, which is why useStickyHead runs this rather than it being
+  // an effect of our own, so the header's shrink amount matches immediately
+  // instead of snapping once the next scroll event fires. It runs for the tab
+  // that is showing, whose box has just mounted: on opening the request, and
+  // on every switch to another of its tabs.
+  // Prefer this session's own in-memory value (kept warm across task and tab
+  // switches); fall back to the value stored for the tab on the task's own
+  // row, e.g. right after an app restart, before this tab has been visited
   // this session.
   const restoreScroll = useCallback(
     (scroller: HTMLElement) => {
@@ -1037,17 +1035,18 @@ export default function RequestDetail({
         trusted.current = true;
       });
       echo.current = null;
-      const mem0 = scrollMemory.get(task.id) ?? task.scroll_top ?? null;
+      const key = scrollKey(task.id, tab);
+      const mem0 = scrollMemory.get(key) ?? storedScroll(task, tab) ?? null;
       if (mem0 == null) return;
       restore(scroller, mem0);
-      // Seed the in-session cache too — not just applied here, but read again
-      // by the ResizeObserver re-chase below whenever the conversation (still
-      // loading at this point) grows the pane further.
-      scrollMemory.set(task.id, mem0);
+      // Seed the in-session cache too: not just applied here, but read again
+      // by the ResizeObserver re-chase below whenever the tab's content (still
+      // loading at this point) grows.
+      scrollMemory.set(key, mem0);
     },
-    [task.id],
+    [task, tab],
   );
-  const { paneRef, stickyRef, spacerRef } = useStickyHead(task.id, restoreScroll);
+  const { paneRef, stickyRef } = useStickyHead(scrollKey(task.id, tab), restoreScroll);
 
   // Sending a message puts the conversation at its foot, so the reply the
   // human just wrote, and the agent's answer to it, are what they are looking
@@ -1063,7 +1062,8 @@ export default function RequestDetail({
   const followTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const taskId = task.id;
   const scrollToLatest = useCallback(() => {
-    const scroller = paneRef.current?.closest('.detail') as HTMLElement | null;
+    // The conversation's own box: a send happens on that tab.
+    const scroller = paneRef.current?.querySelector<HTMLElement>('.tab-body') ?? null;
     if (!scroller) return;
     followBottom.current = true;
     if (followTimer.current) clearTimeout(followTimer.current);
@@ -1077,8 +1077,8 @@ export default function RequestDetail({
       // way onScroll records a scroll of the human's own, so neither the
       // re-application nor a later restart puts the pane back above the message
       // they just sent.
-      scrollMemory.set(taskId, scroller.scrollTop);
-      window.api.saveTaskScroll(taskId, scroller.scrollTop);
+      scrollMemory.set(scrollKey(taskId, 'conversation'), scroller.scrollTop);
+      window.api.saveTaskScroll(taskId, 'conversation', scroller.scrollTop);
     }, FOLLOW_BOTTOM_MS);
     restore(scroller, bottomOf(scroller));
   }, [paneRef, restore, taskId]);
@@ -1091,9 +1091,12 @@ export default function RequestDetail({
 
   useLayoutEffect(() => {
     const pane = paneRef.current;
-    const sticky = stickyRef.current;
-    const scroller = pane?.closest('.detail') as HTMLElement | null;
-    if (!pane || !sticky || !scroller) return;
+    // The tab that is showing scrolls in a box of its own (TabBody), mounted
+    // with the tab, so the listener and the observer below are that box's.
+    const scroller = pane?.querySelector<HTMLElement>('.tab-body') ?? null;
+    const content = scroller?.querySelector<HTMLElement>(':scope > .tab-content') ?? null;
+    if (!pane || !scroller || !content) return;
+    const key = scrollKey(task.id, tab);
     // Debounced so a scroll tick (well above 60Hz on a touchpad) doesn't
     // hammer the DB with a write per pixel — only needs to be right-ish by
     // the time the app quits.
@@ -1105,32 +1108,27 @@ export default function RequestDetail({
       // A scroll of the human's own ends the follow-to-bottom window early:
       // they have said where they want to be looking.
       followBottom.current = false;
-      scrollMemory.set(task.id, scroller.scrollTop);
+      scrollMemory.set(key, scroller.scrollTop);
       if (saveTimer) clearTimeout(saveTimer);
-      saveTimer = setTimeout(() => window.api.saveTaskScroll(task.id, scroller.scrollTop), 500);
+      saveTimer = setTimeout(() => window.api.saveTaskScroll(task.id, tab, scroller.scrollTop), 500);
       // Scrolling the conversation down to its most recent message is as
       // much "reading" the request as reopening it — mark it read rather
       // than requiring the user to leave and come back. markTaskRead is a
       // no-op once already read, so no need to gate this on task.unread.
       const atBottom = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 40;
-      if (tabRef.current === 'conversation' && atBottom) window.api.markTaskRead(task.id);
+      if (tab === 'conversation' && atBottom) window.api.markTaskRead(task.id);
     };
     scroller.addEventListener('scroll', onScroll, { passive: true });
-    // The restore above can lose the race with anything that grows the pane
-    // after mount — the conversation fetch resolving, or (further down the
-    // same race) a message's embedded screenshot finishing decode after the
-    // conversation itself has already rendered: assigning scrollTop while
-    // scrollHeight is still short clamps it, and that clamp doesn't retroactively
-    // fix itself once more room appears. Keep re-applying the same remembered
-    // offset every time the pane's content size changes, not just once — a
-    // no-op once it actually sticks. Also observe `sticky` itself, not just
-    // `pane`: the header's own shrink transition (mount restores scrollTop
-    // while still fully expanded, then the next frame's apply() shrinks it
-    // toward the scrolled-past amount) doesn't change pane's total height —
-    // the spacer is sized to compensate exactly, by design — but empirically
-    // still shifts scrollTop by the shrink delta (a sticky-position side
-    // effect), which `pane`'s own ResizeObserver entry never sees since
-    // pane's box size didn't change.
+    // The restore above can lose the race with anything that grows the tab's
+    // content after mount: the conversation fetch resolving, the diff arriving,
+    // or (further down the same race) a message's embedded screenshot finishing
+    // decode after the conversation itself has already rendered. Assigning
+    // scrollTop while scrollHeight is still short clamps it, and that clamp
+    // doesn't retroactively fix itself once more room appears. Keep re-applying
+    // the same remembered offset every time the content's size changes, not
+    // just once; a no-op once it actually sticks. The content is observed
+    // rather than the box, since the box keeps its size while the content
+    // fills it.
     const contentRo = new ResizeObserver(() => {
       // Just after a send, the pane growing means the sent message has
       // rendered: go to the new end of the content rather than back to the
@@ -1139,21 +1137,20 @@ export default function RequestDetail({
       // window ends.
       if (followBottom.current) {
         const end = bottomOf(scroller);
-        scrollMemory.set(task.id, end);
+        scrollMemory.set(key, end);
         if (scroller.scrollTop !== end) restore(scroller, end);
         return;
       }
-      const mem = scrollMemory.get(task.id);
+      const mem = scrollMemory.get(key);
       if (mem != null && scroller.scrollTop !== mem) restore(scroller, mem);
     });
-    contentRo.observe(pane);
-    contentRo.observe(sticky);
+    contentRo.observe(content);
     return () => {
       contentRo.disconnect();
       scroller.removeEventListener('scroll', onScroll);
       if (saveTimer) clearTimeout(saveTimer);
     };
-  }, [task.id]);
+  }, [task.id, tab]);
 
   // reset transient state when switching tasks
   useEffect(() => {
@@ -1668,10 +1665,6 @@ export default function RequestDetail({
         )}
       </nav>
       </div>
-      {/* sized to (expanded − current) header height each frame so the total
-          layout height stays constant — prevents scroll feedback/jump-back */}
-      <div className="head-spacer" ref={spacerRef} aria-hidden />
-
       {failure.node}
 
       {confirmingBase !== null && (
@@ -1716,9 +1709,10 @@ export default function RequestDetail({
 
       <div className="detail-body">
         {tab === 'conversation' && (
-          // Its own boundary too: a message the renderer can't handle (a
-          // malformed attachment, a bad Markdown node) shouldn't cost the
-          // reviewer the header and the diff as well.
+          // The tab's own scroller (TabBody), around its own boundary: a message
+          // the renderer can't handle (a malformed attachment, a bad Markdown
+          // node) shouldn't cost the reviewer the header and the diff as well.
+          <TabBody>
           <ErrorBoundary label="conversation" resetKey={task.id}>
             {/* A drawing the agent attached opens from anywhere in the
                 timeline, and "Copy to message" in that editor lands on this
@@ -1867,16 +1861,20 @@ export default function RequestDetail({
             </div>
             </DrawingSinkProvider>
           </ErrorBoundary>
+          </TabBody>
         )}
 
         {tab !== 'conversation' && !inReview && (
-          <p className="empty tab-empty">
-            Nothing here yet — the agent hasn’t submitted work for review.
-          </p>
+          <TabBody>
+            <p className="empty tab-empty">
+              Nothing here yet — the agent hasn’t submitted work for review.
+            </p>
+          </TabBody>
         )}
 
         {/* The review stays mounted across tab switches (it renders nothing on
-            Conversation) so the data and tab badges stay fresh. It shows once
+            Conversation, and each other tab in a TabBody of its own) so the data
+            and tab badges stay fresh. It shows once
             the task has a reviewable head — including during re-work — and
             after Adopt (read-only, diff from the host repo). */}
         {inReview && (

@@ -103,7 +103,8 @@ const handlers = {
   getTask: ({ id }: { id: string }) => orch.appTaskRow(orch.requireTask(id)),
   getConfig: () => orch.getConfig(),
   saveSettings: (args: Parameters<Orchestrator['saveSettings']>[0]) => orch.saveSettings(args),
-  saveTaskScroll: ({ taskId, scrollTop }: { taskId: string; scrollTop: number }) => orch.saveTaskScroll(taskId, scrollTop),
+  saveTaskScroll: ({ taskId, tab, scrollTop }: { taskId: string; tab: Parameters<Orchestrator['saveTaskScroll']>[1]; scrollTop: number }) =>
+    orch.saveTaskScroll(taskId, tab, scrollTop),
   saveProjectScroll: ({ projectId, scrollTop }: { projectId: string; scrollTop: number }) => orch.saveProjectScroll(projectId, scrollTop),
   saveLastSelectedTask: ({ projectId, taskId }: { projectId: string; taskId: string }) => orch.saveLastSelectedTask(projectId, taskId),
   saveCodebaseExpanded: ({ projectId, expandedDirs }: { projectId: string; expandedDirs: string[] }) => orch.saveCodebaseExpanded(projectId, expandedDirs),

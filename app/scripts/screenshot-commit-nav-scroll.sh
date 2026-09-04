@@ -54,11 +54,11 @@ await run(async (page) => {
 
   const caption = (s) => page.evalJs(`window.__caption(${JSON.stringify(s)})`);
   const still = (name) => page.shot(`${process.env.OUTBASE}-${name}.png`);
-  const scrollTop = async () => Number(await page.evalJs(`document.querySelector('.detail').scrollTop`));
+  const scrollTop = async () => Number(await page.evalJs(`document.querySelector('.tab-body').scrollTop`));
   // Stepped rather than wheeled, the same way screenshot-sticky-hunk.sh scrolls: a
   // scripted scroll lands on an exact offset each frame instead of wherever
   // momentum stops.
-  const scrollTo = (y) => page.evalJs(`document.querySelector('.detail').scrollTop = ${y}`);
+  const scrollTo = (y) => page.evalJs(`document.querySelector('.tab-body').scrollTop = ${y}`);
   const scrollDown = async (to, { steps = 22, every = 24 } = {}) => {
     for (let i = 1; i <= steps; i++) {
       await scrollTo(Math.round((to * i) / steps));
@@ -123,7 +123,7 @@ await run(async (page) => {
   await caption('2 · Press n: commit 2 starts at its message, header still shrunk');
   await page.press('n');
   await atPosition('2 of 2');
-  await page.waitFor(`document.querySelector('.detail').scrollTop < 1000`, {
+  await page.waitFor(`document.querySelector('.tab-body').scrollTop < 1000`, {
     what: 'the scroller back near the top',
   });
   await page.wait(1200);
@@ -142,7 +142,7 @@ await run(async (page) => {
   // reason the shortkey and the right-click menu exist beside it.
   await page.evalJs(`document.querySelector('.chc-nav button').click()`);
   await atPosition('1 of 2');
-  await page.waitFor(`document.querySelector('.detail').scrollTop < 1000`, {
+  await page.waitFor(`document.querySelector('.tab-body').scrollTop < 1000`, {
     what: 'the scroller back near the top again',
   });
   await page.wait(1400);

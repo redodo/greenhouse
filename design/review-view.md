@@ -551,8 +551,8 @@ are still two hunks; before this it rendered nothing there at all, and one hunk
 ran into the next invisibly.
 
 A boundary row **sticks** while its hunk is being read, pinned just under the
-(also sticky) file header the way that header is pinned under the request header
-and review bar: a hunk taller than the viewport would otherwise scroll its own
+(also sticky) file header the way that header is pinned under the review bar: a
+hunk taller than the viewport would otherwise scroll its own
 checkbox off the top, exactly when the human has finished reading it and wants to
 tick it. Only rows that carry a checkbox pin (`tr.hunk.pinned`) — a single-hunk
 file's `@@` row has nothing to keep in reach. Successive rows pin at the same
@@ -604,14 +604,13 @@ place. The whole-branch diff (`ALL`) has no commit selected and so has no row.
 
 Wherever the step is made from, it lands in the same place: the top of the new
 commit's message, with the *← All changes* button on the row above it behind the
-sticky request header and review bar. The offset reached in the old commit's
-files means nothing in the new one's, so it cannot be kept, but scrolling to 0
-instead would put the request header back to full size, and every step would
-replay its shrink on the way back down. The message row's `scroll-margin-top`
-(`styles.css`) is what decides that landing, and it is written against
-`--head-compact-h` (the height the header settles at once shrunk) rather than
-`--head-h`, which describes the header where the reader is now rather than where
-the step is about to put them.
+review bar. The offset reached in the old commit's files means nothing in the new
+one's, so it cannot be kept, but scrolling to 0 instead would put the request
+header back to full size, and every step would replay its shrink on the way back
+down. The message row's `scroll-margin-top` (`styles.css`) is what decides that
+landing. The request header takes nothing off it: each tab scrolls in a box of
+its own under the header (`tab-body.tsx`), so nothing on the tab scrolls behind
+the header, and the review bar is the only sticky layer above the row.
 
 ---
 

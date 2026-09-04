@@ -62,9 +62,9 @@ describe('mark-as-viewed scroll behavior', () => {
     installDomStubs();
   });
 
-  // ReviewView itself doesn't render the `.detail` scroller (that's its
-  // parent, RequestDetail) — wrap it here the same way, since toggleViewed's
-  // in-view check walks up to `.detail` to read the scroller's own bounds.
+  // ReviewView renders the tab's own scroller (`.tab-body`), which is what
+  // toggleViewed's in-view check walks up to for the scroller's own bounds; the
+  // `.detail` wrapper is the pane it sits in, as in RequestDetail.
   async function renderInScroller() {
     const { container } = render(
       <div className="detail">
@@ -78,7 +78,7 @@ describe('mark-as-viewed scroll behavior', () => {
   it('does not force-scroll when the file header is already visible in the scroller', async () => {
     const user = userEvent.setup();
     const container = await renderInScroller();
-    const scroller = container.querySelector('.detail') as HTMLElement;
+    const scroller = container.querySelector('.tab-body') as HTMLElement;
     const fileEl = screen.getByText('src/foo.ts').closest('.file') as HTMLElement;
     scroller.getBoundingClientRect = () => rect(0, 600);
     fileEl.getBoundingClientRect = () => rect(50, 100); // comfortably inside the scroller's viewport
@@ -92,7 +92,7 @@ describe('mark-as-viewed scroll behavior', () => {
   it('re-anchors the scroll when the file header is scrolled out of view', async () => {
     const user = userEvent.setup();
     const container = await renderInScroller();
-    const scroller = container.querySelector('.detail') as HTMLElement;
+    const scroller = container.querySelector('.tab-body') as HTMLElement;
     const fileEl = screen.getByText('src/foo.ts').closest('.file') as HTMLElement;
     scroller.getBoundingClientRect = () => rect(0, 600);
     fileEl.getBoundingClientRect = () => rect(-400, -350); // scrolled deep past this file already

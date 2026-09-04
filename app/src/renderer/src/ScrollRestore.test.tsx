@@ -1,8 +1,13 @@
-// Reopening a request puts the conversation back where it was left. The part
-// that keeps breaking is that the pane is still *filling* when that happens:
-// the conversation arrives over IPC after mount, and its screenshots measure
-// later still, so the remembered offset is re-applied on every content resize
-// until it sticks (the ResizeObserver in RequestDetail.tsx).
+// Reopening a request puts each of its tabs back where it was left. Every tab
+// scrolls in a box of its own (tab-body.tsx) that mounts with the tab, so the
+// offset is per tab: the conversation stays where it was read to while the diff
+// is scrolled, each is stored on its own column of the task row, and each comes
+// back on the next visit, in this session or after a restart.
+//
+// The part that keeps breaking is that the box is still *filling* when that
+// happens: the conversation arrives over IPC after mount, and its screenshots
+// measure later still, so the remembered offset is re-applied on every content
+// resize until it sticks (the ResizeObserver in RequestDetail.tsx).
 //
 // What's pinned here is the bookkeeping around that re-chase. A restore the
 // scroller has no room for yet lands clamped and dispatches a 'scroll' event
@@ -10,23 +15,25 @@
 // the offset being chased with the one reachable so far: the pane settled short
 // of where it was left, and the shortfall was saved onto the row (measured on a
 // seeded 26-message conversation: left at 3893, reopened at 3267, and the row's
-// scroll_top rewritten to 3267 with the wheel untouched).
+// offset rewritten to 3267 with the wheel untouched).
 //
 // jsdom does layout-free rendering, so the scroller is modelled here: a
-// viewport, a content height the test grows, and a scrollTop that clamps and
-// defers its 'scroll' event to the next frame, the way a real one does.
+// viewport, a content height the test grows, and per box a scrollTop that
+// clamps and defers its 'scroll' event to the next frame, the way a real one
+// does. Per box, because a tab switch mounts a fresh box that starts at 0.
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, render, screen } from '@testing-library/react';
 import RequestDetail from './RequestDetail';
-import { makeReviewOf, makeTask } from './test-fixtures';
+import type { DiffFile, Task } from './env';
+import { makeCommit, makeReviewOf, makeTask, stubLineMap } from './test-fixtures';
 
 const VIEWPORT = 800;
-const isScroller = (el: Element): boolean => el.classList?.contains('detail');
+const isScroller = (el: Element): boolean => el.classList?.contains('tab-body');
 
-let content = 0; // scrollHeight
-let top = 0; // scrollTop
-let scrollPending = false;
+let content = 0; // scrollHeight, of whichever box is mounted
+const tops = new WeakMap<Element, number>(); // scrollTop, per box
+let scrollPending: Element | null = null; // the box whose 'scroll' event is due
 let resized = false;
 
 // The frame loop, in the browser's own order: 'scroll' events first, then the
@@ -35,34 +42,38 @@ const rafQueue: FrameRequestCallback[] = [];
 const observers: { cb: ResizeObserverCallback; targets: Element[] }[] = [];
 
 function scrollerEl(): HTMLElement {
-  return document.querySelector('.detail') as HTMLElement;
+  return document.querySelector('.tab-body') as HTMLElement;
 }
+const topOf = (el: Element): number => tops.get(el) ?? 0;
+/** The mounted box's offset. */
+const top = (): number => topOf(scrollerEl());
+const clamp = (v: number): number => Math.max(0, Math.min(v, Math.max(0, content - VIEWPORT)));
 
 // One rendered frame. `grow` sets the new content height first, which is what a
-// conversation arriving (or a screenshot measuring) does to the pane.
+// conversation arriving (or a screenshot measuring) does to the box.
 function frame(grow?: number): void {
   if (grow != null) {
     content = grow;
     resized = true;
-    // A shrinking pane clamps the scroller natively, before anything is observed.
-    const max = Math.max(0, content - VIEWPORT);
-    if (top > max) {
-      top = max;
-      scrollPending = true;
+    // A shrinking box clamps the scroller natively, before anything is observed.
+    const el = scrollerEl();
+    if (topOf(el) > clamp(topOf(el))) {
+      tops.set(el, clamp(topOf(el)));
+      scrollPending = el;
     }
   }
   act(() => {
     if (scrollPending) {
-      scrollPending = false;
-      scrollerEl().dispatchEvent(new Event('scroll'));
+      const el = scrollPending;
+      scrollPending = null;
+      el.dispatchEvent(new Event('scroll'));
     }
     rafQueue.splice(0).forEach((cb) => cb(0));
     if (resized) {
       resized = false;
-      const pane = document.querySelector('.detail-pane');
-      const sticky = document.querySelector('.detail-sticky');
+      const contentEl = document.querySelector('.tab-body > .tab-content');
       for (const o of observers) {
-        if (o.targets.some((t) => t === pane || t === sticky)) o.cb([], null as never);
+        if (o.targets.some((t) => t === contentEl)) o.cb([], null as never);
       }
     }
   });
@@ -71,8 +82,9 @@ function frame(grow?: number): void {
 // The human's own scroll: the position changes and the event follows, with no
 // write of ours behind it.
 function humanScrollTo(px: number): void {
-  top = Math.max(0, Math.min(px, Math.max(0, content - VIEWPORT)));
-  scrollPending = true;
+  const el = scrollerEl();
+  tops.set(el, clamp(px));
+  scrollPending = el;
   frame();
 }
 
@@ -92,14 +104,14 @@ function installScroller(): void {
   });
   define('scrollTop', {
     get(this: HTMLElement) {
-      return isScroller(this) ? top : 0;
+      return isScroller(this) ? topOf(this) : 0;
     },
     set(this: HTMLElement, v: number) {
       if (!isScroller(this)) return;
-      const next = Math.max(0, Math.min(v, Math.max(0, content - VIEWPORT)));
-      if (next === top) return;
-      top = next;
-      scrollPending = true; // dispatched on the next frame, like a real scroller
+      const next = clamp(v);
+      if (next === topOf(this)) return;
+      tops.set(this, next);
+      scrollPending = this; // dispatched on the next frame, like a real scroller
     },
   });
   (globalThis as any).ResizeObserver = class {
@@ -125,13 +137,37 @@ function installScroller(): void {
   Element.prototype.scrollIntoView = vi.fn();
 }
 
+// One changed file and one commit, so the request has a Files changed tab to
+// switch to and something on it to find.
+const FILE: DiffFile = {
+  path: 'src/foo.ts',
+  oldPath: null,
+  status: 'modified',
+  hunks: [
+    {
+      oldStart: 1,
+      oldCount: 1,
+      newStart: 1,
+      newCount: 2,
+      header: '',
+      lines: [
+        { type: 'context', oldNo: 1, newNo: 1, text: 'const a = 1;' },
+        { type: 'add', oldNo: null, newNo: 2, text: 'const b = 2;' },
+      ],
+    },
+  ],
+};
+
 function installApi(): Record<string, ReturnType<typeof vi.fn>> {
   const api: Record<string, ReturnType<typeof vi.fn>> = {
     getConversation: vi.fn().mockResolvedValue({ messages: [], suggestions: [] }),
     getActivity: vi.fn().mockResolvedValue({ items: [] }),
-    // The review tabs prefetch alongside the conversation; the catch-all below
-    // answers undefined, which ReviewView then reads `.task` off.
-    getReview: vi.fn().mockResolvedValue(makeReviewOf([])),
+    // The review tabs prefetch alongside the conversation.
+    getReview: vi.fn().mockResolvedValue(makeReviewOf([FILE], { commits: [makeCommit()] })),
+    getDiff: vi.fn().mockResolvedValue({ files: [FILE] }),
+    headLineMap: vi.fn(stubLineMap),
+    getDiffContext: vi.fn().mockResolvedValue({ lines: [] }),
+    listSideQuestions: vi.fn().mockResolvedValue([]),
     getConfig: vi.fn().mockResolvedValue({ accounts: [], settings: {} }),
     onEvent: vi.fn().mockReturnValue(() => {}),
     saveTaskScroll: vi.fn().mockResolvedValue(undefined),
@@ -144,24 +180,29 @@ function installApi(): Record<string, ReturnType<typeof vi.fn>> {
 }
 
 // Opens the request with `content` px of content already laid out: at mount the
-// pane holds little more than its header, the conversation being still in flight.
-async function open(id: string, scrollTop: number | null, initial: number): Promise<void> {
+// box holds little more than a loading line, the conversation being still in
+// flight.
+async function open(id: string, row: Partial<Task>, initial: number): Promise<void> {
   content = initial;
-  top = 0;
   render(
     <div className="detail">
-      <RequestDetail key={id} task={makeTask({ id, scroll_top: scrollTop, lifecycle: 'WORKING' })} />
+      <RequestDetail key={id} task={makeTask({ id, lifecycle: 'WORKING', ...row })} />
     </div>,
   );
   await screen.findByText('demo');
   frame(); // the mount restore's own event, and the frame that arms onScroll
 }
 
+async function showTab(label: RegExp): Promise<void> {
+  await act(async () => {
+    screen.getByRole('button', { name: label }).click();
+  });
+}
+
 describe('a request comes back where it was left', () => {
   beforeEach(() => {
     content = 0;
-    top = 0;
-    scrollPending = false;
+    scrollPending = null;
     resized = false;
     rafQueue.length = 0;
     observers.length = 0;
@@ -174,22 +215,22 @@ describe('a request comes back where it was left', () => {
 
   it('keeps chasing the remembered offset through a conversation that fills in stages', async () => {
     installApi();
-    await open('t1', 3893, 900);
+    await open('t1', { conversation_scroll_top: 3893 }, 900);
 
     // The conversation arrives: room for 2600, still short of 3893 because none
     // of its screenshots have measured yet, so the re-chase lands clamped.
     frame(3400);
-    expect(top, 'clamped as far as the half-filled pane allows').toBe(2600);
+    expect(top(), 'clamped as far as the half-filled box allows').toBe(2600);
     frame(); // the clamped write's own 'scroll' event
 
-    // The screenshots measure and the pane reaches its real height.
+    // The screenshots measure and the box reaches its real height.
     frame(7289);
-    expect(top, 'back where the human left it, not where the clamp landed').toBe(3893);
+    expect(top(), 'back where the human left it, not where the clamp landed').toBe(3893);
   });
 
-  it('leaves the row’s persisted offset alone when only the pane moved', async () => {
+  it('leaves the row’s stored offset alone when only the box moved', async () => {
     const api = installApi();
-    await open('t2', 3893, 900);
+    await open('t2', { conversation_scroll_top: 3893 }, 900);
     frame(3400);
     frame();
     frame(7289);
@@ -200,13 +241,49 @@ describe('a request comes back where it was left', () => {
 
   it('still records where the human scrolls to, and stops chasing the old offset', async () => {
     const api = installApi();
-    await open('t3', 3893, 7289);
-    expect(top).toBe(3893);
+    await open('t3', { conversation_scroll_top: 3893 }, 7289);
+    expect(top()).toBe(3893);
 
     humanScrollTo(1200);
     frame(9000); // more content arrives while they read
-    expect(top, 'left where they scrolled to').toBe(1200);
+    expect(top(), 'left where they scrolled to').toBe(1200);
     await new Promise((r) => setTimeout(r, 600));
-    expect(api.saveTaskScroll).toHaveBeenCalledWith('t3', 1200);
+    expect(api.saveTaskScroll).toHaveBeenCalledWith('t3', 'conversation', 1200);
+  });
+
+  it('keeps each tab at an offset of its own, stored on a column of its own', async () => {
+    const api = installApi();
+    await open(
+      't4',
+      { lifecycle: 'AWAITING_REVIEW', head_commit: 'abc1234', conversation_scroll_top: 1200, files_scroll_top: 6000 },
+      9000,
+    );
+    expect(top(), 'the conversation where it was left').toBe(1200);
+
+    // Files changed mounts a box of its own, at the offset stored for it rather
+    // than the conversation's.
+    await showTab(/Files changed/);
+    await screen.findByText('src/foo.ts');
+    frame(9000); // the diff measures
+    expect(top(), 'the diff where it was left').toBe(6000);
+
+    humanScrollTo(6500);
+    await new Promise((r) => setTimeout(r, 600));
+    expect(api.saveTaskScroll).toHaveBeenLastCalledWith('t4', 'files', 6500);
+
+    // Back and forth: each tab comes back to its own offset, and the diff's is
+    // the one the human scrolled to, not the one that was stored.
+    await showTab(/Conversation/);
+    frame(9000);
+    expect(top(), 'the conversation untouched by the diff being scrolled').toBe(1200);
+    await showTab(/Files changed/);
+    await screen.findByText('src/foo.ts');
+    frame(9000);
+    expect(top(), 'the diff where the human scrolled it to').toBe(6500);
+    expect(api.saveTaskScroll, 'nothing about the conversation was ever saved').not.toHaveBeenCalledWith(
+      't4',
+      'conversation',
+      expect.anything(),
+    );
   });
 });

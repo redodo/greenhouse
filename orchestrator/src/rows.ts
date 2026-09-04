@@ -104,7 +104,11 @@ export type TaskRow = {
   error: string | null;
   created_at: number;
   updated_at: number;
-  scroll_top: number | null; // review-pane scrollTop, this task (renamed from scroll_gap — was bottom-anchored, now top-anchored, see orchestrator.md)
+  // Where each tab of the review pane was left, one column per tab (MIGRATIONS in db.ts)
+  conversation_scroll_top: number | null;
+  commits_scroll_top: number | null;
+  checks_scroll_top: number | null;
+  files_scroll_top: number | null;
   tip: string | null; // optional fork point: existing branch/commit to rework; null = fork off base_branch
 };
 

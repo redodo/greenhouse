@@ -8,7 +8,7 @@
 # Playwright/browser-automation dependency.
 #
 # Loads bench-scroll.html (a synthetic harness reproducing just the
-# --shrink/--head-h CSS-custom-property shape over a ~7k-node fake diff, see
+# --shrink CSS-custom-property shape over a ~7k-node fake diff, see
 # that file's header comment for why it isn't a pixel-perfect clone), then
 # drives BOTH the pre-fix pattern ("old": --shrink written on the ancestor of
 # the whole tab body, un-throttled scroll listener) and the current one

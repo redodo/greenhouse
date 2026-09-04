@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { Project, PullRequest } from './env';
 import ReviewView, { type ReviewMeta, type ReviewTab } from './ReviewView';
 import ErrorBoundary from './ErrorBoundary';
@@ -6,6 +6,11 @@ import { LiveRevisionButton } from './LiveRevision';
 import { PR_STATE_COLORS } from './lifecycle';
 import { useStickyHead } from './sticky-head';
 import { HeaderChip } from './HeaderChip';
+
+// Where each tab of each pull request was left this session, keyed by project,
+// number and tab: the PR view's counterpart of RequestDetail's scroll memory,
+// minus the row to store it on.
+const prScrollMemory = new Map<string, number>();
 
 // The PR view: a cut-down request view for
 // somebody else's pull request. **Commits and Files changed only** — no
@@ -58,13 +63,54 @@ export default function PrDetail({
   // our own — that one costs a `git diff` plus a `git log`, and this header wants
   // none of it.
   const pr: PullRequest | null = meta?.pr ?? null;
-  // The request view's sticky header, for the same reason as the frame classes
-  // below: this page's diff is the review's, and its file headers, hunk rows,
-  // rail and action bar all stack under whatever --head-h says the header's
-  // current height is. There's no scroll offset to restore here — a PR is
-  // read-only and has no row of its own to remember one on — so nothing needs
-  // to run before the first measure.
-  const { paneRef, stickyRef, spacerRef } = useStickyHead(`${project.id}:${number}`);
+  // The request view's header, for the same reason as the frame classes below:
+  // this page's diff is the review's, shown in a scroller of its own per tab
+  // (tab-body.tsx) under the same shrinking header. A PR has no row of its own
+  // to store an offset on, so each tab's offset is kept for the session only:
+  // what a request keeps across restarts, a PR keeps until the app closes.
+  //
+  // The diff arrives after the tab has mounted, so a remembered offset the box
+  // has no room for yet lands clamped: it is re-applied as the content grows,
+  // until it sticks or the human scrolls. What tells the two apart is the echo,
+  // as in the request view: a 'scroll' event reporting exactly where the last
+  // re-apply landed is that re-apply's own.
+  const scrollKey = `${project.id}:${number}:${tab}`;
+  const chasing = useRef<number | null>(null); // the remembered offset still to reach
+  const echo = useRef<number | null>(null);
+  const reach = useCallback((scroller: HTMLElement): void => {
+    const target = chasing.current;
+    if (target == null) return;
+    scroller.scrollTop = target;
+    echo.current = scroller.scrollTop; // post-clamp: what the 'scroll' event will report
+    if (scroller.scrollTop === target) chasing.current = null;
+  }, []);
+  const restoreScroll = useCallback(
+    (scroller: HTMLElement) => {
+      chasing.current = prScrollMemory.get(scrollKey) ?? null;
+      reach(scroller);
+    },
+    [scrollKey, reach],
+  );
+  const { paneRef, stickyRef } = useStickyHead(scrollKey, restoreScroll);
+  useLayoutEffect(() => {
+    const scroller = paneRef.current?.querySelector<HTMLElement>('.tab-body') ?? null;
+    const content = scroller?.querySelector<HTMLElement>(':scope > .tab-content') ?? null;
+    if (!scroller || !content) return;
+    const onScroll = (): void => {
+      const ours = scroller.scrollTop === echo.current;
+      echo.current = null;
+      if (ours) return;
+      chasing.current = null;
+      prScrollMemory.set(scrollKey, scroller.scrollTop);
+    };
+    scroller.addEventListener('scroll', onScroll, { passive: true });
+    const ro = new ResizeObserver(() => reach(scroller));
+    ro.observe(content);
+    return () => {
+      ro.disconnect();
+      scroller.removeEventListener('scroll', onScroll);
+    };
+  }, [scrollKey, reach, paneRef]);
 
   const openCommit = (sha: string): void => {
     setCommitView(sha);
@@ -161,10 +207,6 @@ export default function PrDetail({
           )}
         </nav>
       </div>
-      {/* sized to (expanded − current) header height each frame so the total
-          layout height stays constant — prevents scroll feedback/jump-back */}
-      <div className="head-spacer" ref={spacerRef} aria-hidden />
-
       <div className="detail-body">
         {/* Its own boundary, like the request view's: a diff that can't render
             should leave the header and the list reachable. Reset on the head it was

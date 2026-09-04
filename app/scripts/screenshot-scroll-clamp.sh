@@ -1,11 +1,14 @@
 #!/usr/bin/env bash
-# Headless capture of **the offset a tab switch leaves behind**. `.detail` is one
-# scroller shared by every tab of a request, so reading a long way down Files
-# changed and then switching to Conversation asks it to hold an offset the
-# conversation is far too short to have. Chromium answers that by bringing the
-# offset back to the end of the new content, which is how the reader lands on the
-# conversation instead of on empty space, and overlay-scrollbars.ts restores that
-# for the boxes whose scrollbars are drawn over them.
+# Headless capture of **the offset a page switch leaves behind** on the pane's
+# shared `.detail` scroller. The Codebase tab's file view scrolls in `.detail`
+# itself, and so does whatever the pane shows next: a file read a long way down
+# and then a switch back to Requests asks that box to hold an offset the request
+# pane, which fills the box without scrolling it, cannot have. Chromium answers
+# that by bringing the offset back to the end of the new content, which is how
+# the reader lands on the request instead of on empty space, and
+# overlay-scrollbars.ts restores that for the boxes whose scrollbars are drawn
+# over them. (A request's own tabs stopped being this case when each got a
+# scroller of its own, tab-body.tsx; screenshot-tab-scroll.sh is theirs.)
 #
 # This one drives the REAL app (`out/`, so `bun run build` first) rather than a
 # harness page, because the subject is what the overlay scrollbars do to a
@@ -13,30 +16,24 @@
 # a scripts/harness-*.tsx capture mounts components without it and keeps
 # Chromium's own scrollbars, where this has nothing to photograph. Same Xvfb +
 # Electron + CDP mechanism as scripts/bench-open-request.sh, and the same HOME
-# its seed writes (six finished requests, each ADOPTED between two real commits
-# of this repo, so the diff is a real `git diff` and the conversation is a real
-# one). No podman needed.
+# its seed writes (six finished requests in a project that is this repo, so the
+# Codebase tab lists this checkout's own files). No podman needed.
 #
-# The same deep offset is then taken into a request switch: back down the diff,
-# and on to a request whose whole conversation is shorter than that offset, which
-# is the other everyday gesture that shrinks the content under the shared pane.
-#
-# Output ending in .gif is both switches (needs ffmpeg); otherwise a single PNG.
-# Always also writes <out>-diff.png (deep in the diff, before the tab switch),
-# <out>-conversation.png (the conversation, after it) and <out>-request.png (the
-# other request, after the request switch).
+# Output ending in .gif is the whole switch (needs ffmpeg); otherwise a single
+# PNG. Always also writes <out>-codebase.png (deep in the file, before the
+# switch) and <out>-request.png (the request pane, after it).
 #
 # Where the switch lands is asserted, not just photographed. Two things have to
-# hold on the conversation afterwards: the timeline overlaps the pane's visible
-# box, so there is something on screen; and the offset is one the content alone
+# hold on the request afterwards: its pane overlaps the box's visible area, so
+# there is something on screen; and the offset is one the content alone
 # reaches, measured with the two `.os-scrollbar` elements untranslated, since
-# translated they hold the scrollable overflow open at exactly the offset the box
-# already has (the note in overlay-scrollbars.ts has the mechanism).
+# translated they hold the scrollable overflow open at exactly the offset the
+# box already has (the note in overlay-scrollbars.ts has the mechanism).
 #
 # The display is a 2x one (`--force-device-scale-factor=2`), so that the offset
-# the diff is left at can be a fractional one, 6000.5. Chromium snaps a scroll
+# the file is left at can be a fractional one, 2000.5. Chromium snaps a scroll
 # offset to the physical pixel grid, which on a 1x display is the whole CSS
-# pixel: the same assignment there lands on 6001, and a whole-pixel offset never
+# pixel: the same assignment there lands on 2001, and a whole-pixel offset never
 # showed the case this exists for. The clamp decides whether to measure by
 # comparing the offset with two sizes that are rounded to whole pixels, and a
 # fractional offset lost that comparison, so a 2x display or a zoomed window kept
@@ -47,9 +44,8 @@
 #
 # Usage: scripts/screenshot-scroll-clamp.sh [output.gif|output.png]
 #   GH_BENCH_HOME=/path   drive an existing home instead of a freshly seeded one,
-#                         with TASK naming a request in it that has both a diff
-#                         and a conversation, and NEXT_TASK one with a short
-#                         conversation to switch to afterwards.
+#                         with TASK naming a request in it and FILE a file at the
+#                         root of its project's tree that is a few screens long.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 REPO_ROOT="$(cd .. && pwd)"
@@ -76,12 +72,12 @@ harness_atexit "rm -rf '$PROFILE'"
 harness_xvfb
 HARNESS_ENV="HOME=$BENCH_HOME" harness_electron . --user-data-dir="$PROFILE" --force-device-scale-factor=2
 
-CDP_PORT="$PORT" OUTBASE="$OUTBASE" FRAMEDIR="$FRAMEDIR" TASK="${TASK:-bench-medium-a}" NEXT_TASK="${NEXT_TASK:-bench-light-a}" \
+CDP_PORT="$PORT" OUTBASE="$OUTBASE" FRAMEDIR="$FRAMEDIR" TASK="${TASK:-bench-medium-a}" FILE="${FILE:-README.md}" \
   node --input-type=module <<'EOF'
 import { run } from './scripts/lib/cdp.mjs';
 
 const task = process.env.TASK;
-const nextTask = process.env.NEXT_TASK;
+const file = process.env.FILE;
 
 await run(async (page) => {
   await page.waitFor("document.querySelectorAll('.task-item').length > 0", {
@@ -90,9 +86,10 @@ await run(async (page) => {
   await page.wait(1500); // the rest of the first paint: fonts, the project rail, the row badges
 
   const still = (name) => page.shot(`${process.env.OUTBASE}-${name}.png`);
-  const tab = (label) =>
+  // The sidebar's page tabs (Requests | GitHub PRs | Codebase).
+  const pageTab = (label) =>
     page.evalJs(
-      `[...document.querySelectorAll('.req-tab')].find((b) => b.textContent.includes(${JSON.stringify(label)})).click()`,
+      `[...document.querySelectorAll('button')].find((b) => b.textContent.trim() === ${JSON.stringify(label)}).click()`,
     );
   // Stepped rather than wheeled, the same way screenshot-commit-nav-scroll.sh
   // scrolls: a scripted scroll lands on an exact offset each frame instead of
@@ -121,10 +118,10 @@ await run(async (page) => {
     JSON.parse(
       await page.evalJs(`(() => {
         const box = document.querySelector('.detail');
-        const timeline = document.querySelector('.convo-timeline').getBoundingClientRect();
+        const pane = document.querySelector('.detail-pane').getBoundingClientRect();
         const visible = box.getBoundingClientRect();
         const scrollTop = box.scrollTop;
-        const onScreen = +(Math.min(timeline.bottom, visible.bottom) - Math.max(timeline.top, visible.top)).toFixed(1);
+        const onScreen = +(Math.min(pane.bottom, visible.bottom) - Math.max(pane.top, visible.top)).toFixed(1);
         const bars = [...box.children].filter((c) => c.classList.contains('os-scrollbar'));
         const held = bars.map((bar) => bar.style.transform);
         bars.forEach((bar) => (bar.style.transform = 'none'));
@@ -137,62 +134,54 @@ await run(async (page) => {
     const l = await landing();
     console.log(what, JSON.stringify(l));
     if (l.bars !== 2) throw new Error(`${what}: the pane has ${l.bars} overlay scrollbars, so this proves nothing`);
-    if (l.onScreen <= 0) throw new Error(`${what}: the conversation is ${-l.onScreen}px clear of the pane`);
+    if (l.onScreen <= 0) throw new Error(`${what}: the request pane is ${-l.onScreen}px clear of the box`);
     if (l.scrollTop > l.honestMax + 1)
-      throw new Error(`${what}: the pane sits ${l.scrollTop - l.honestMax}px past the end of its content`);
-  };
-
-  const openRequest = async (id) => {
-    await page.evalJs(`document.getElementById(${JSON.stringify('task:' + id)}).scrollIntoView({ block: 'center' })`);
-    await page.wait(300);
-    await page.clickSel(`[id="task:${id}"]`);
-    await page.waitFor(`document.querySelector('.detail-pane code.id')?.textContent === ${JSON.stringify(id)}`, {
-      tries: 400, every: 50, what: `${id}'s pane`,
-    });
-    await page.waitFor("!document.querySelector('.convo-loading')", {
-      tries: 300, every: 50, what: 'the conversation',
-    });
-    await page.wait(1200);
+      throw new Error(`${what}: the box sits ${l.scrollTop - l.honestMax}px past the end of its content`);
   };
 
   const cast = await page.screencast();
 
-  // 0. open the request and let its conversation land
-  await openRequest(task);
-
-  // 1. read a long way down the diff, several screens past its head, to an
-  //    offset that is a fraction of a CSS pixel (the header says why)
-  await tab('Files changed');
-  await page.waitFor("document.querySelectorAll('.file').length > 0", { tries: 300, every: 50, what: 'the diff' });
+  // 0. open the request, so Requests has a pane to come back to
+  await page.evalJs(`document.getElementById(${JSON.stringify('task:' + task)}).scrollIntoView({ block: 'center' })`);
+  await page.wait(300);
+  await page.clickSel(`[id="task:${task}"]`);
+  await page.waitFor(`document.querySelector('.detail-pane code.id')?.textContent === ${JSON.stringify(task)}`, {
+    tries: 400, every: 50, what: `${task}'s pane`,
+  });
+  await page.waitFor("!document.querySelector('.convo-loading')", {
+    tries: 300, every: 50, what: 'the conversation',
+  });
   await page.wait(1200);
-  await scrollDown(6000.5);
+
+  // 1. read a file a long way down in the Codebase tab, to an offset that is a
+  //    fraction of a CSS pixel (the header says why)
+  await pageTab('Codebase');
+  await page.waitFor("!!document.querySelector('.tree .tree-label')", { tries: 300, every: 50, what: 'the tree' });
+  await page.wait(600);
+  await page.evalJs(`(() => {
+    const label = [...document.querySelectorAll('.tree .tree-label')].find((e) => e.textContent.trim() === ${JSON.stringify(file)});
+    if (!label) throw new Error(${JSON.stringify(file)} + ' is not at the root of the tree');
+    label.click();
+  })()`);
+  await page.waitFor("!!document.querySelector('.codebase-file')", { tries: 300, every: 50, what: `${file}'s view` });
+  await page.wait(1200);
+  await scrollDown(2000.5);
   await page.wait(1000);
   const scrolledTo = await page.evalJs(`document.querySelector('.detail').scrollTop`);
   console.log('scrolled to', scrolledTo);
   if (Number.isInteger(scrolledTo))
     throw new Error(`the display snapped the offset to a whole pixel (${scrolledTo}), so this proves nothing`);
-  await still('diff');
+  await still('codebase');
   await page.wait(900);
 
-  // 2. switch to a conversation nowhere near that tall, and land on it
-  await tab('Conversation');
-  await page.waitFor("!!document.querySelector('.convo-timeline')", { what: 'the conversation' });
+  // 2. back to Requests, whose pane fills the box without scrolling it, and land
+  //    on the request
+  await pageTab('Requests');
+  await page.waitFor(`document.querySelector('.detail-pane code.id')?.textContent === ${JSON.stringify(task)}`, {
+    tries: 400, every: 50, what: `${task}'s pane again`,
+  });
   await page.wait(1600);
-  await assertLanded('after the tab switch');
-  await still('conversation');
-  await page.wait(900);
-
-  // 3. back down the diff to the same offset, then on to a request whose whole
-  //    conversation is shorter than it
-  await tab('Files changed');
-  await page.waitFor("document.querySelectorAll('.file').length > 0", { tries: 300, every: 50, what: 'the diff' });
-  await page.wait(1200);
-  await scrollDown(6000.5);
-  await page.wait(1000);
-  await openRequest(nextTask);
-  await page.waitFor("!!document.querySelector('.convo-timeline')", { what: 'the next conversation' });
-  await page.wait(1600);
-  await assertLanded('after the request switch');
+  await assertLanded('after the switch to Requests');
   await still('request');
   await page.wait(900);
 
@@ -204,8 +193,8 @@ EOF
 
 if [ "$MODE" = "gif" ]; then
   harness_gif "$FRAMEDIR" "$OUT" 8 900 none
-  echo "wrote $OUT (+ ${OUTBASE}-{diff,conversation,request}.png)"
+  echo "wrote $OUT (+ ${OUTBASE}-{codebase,request}.png)"
 else
-  cp "${OUTBASE}-conversation.png" "$OUT"
-  echo "wrote $OUT (+ ${OUTBASE}-{diff,request}.png)"
+  cp "${OUTBASE}-request.png" "$OUT"
+  echo "wrote $OUT (+ ${OUTBASE}-codebase.png)"
 fi

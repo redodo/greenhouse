@@ -321,19 +321,21 @@ describe('the reply box scroll shadow', () => {
     delete (window as any).api;
   });
 
-  // jsdom lays nothing out, so the pane's scroll geometry is stubbed on it.
+  // jsdom lays nothing out, so the scroll geometry is stubbed. The scroller is
+  // the conversation tab's own box (.tab-body, tab-body.tsx), which is what the
+  // composer walks up to and measures its shadow against, not the .detail pane.
   async function openInPane(content: number, size = 400): Promise<HTMLElement> {
     installApi();
     render(
-      <div className="detail" data-testid="pane">
+      <div className="detail">
         <RequestDetail key="s1" task={makeTask({ id: 's1', lifecycle: 'CLARIFYING', waiting_for: 'human' })} />
       </div>,
     );
     await screen.findByLabelText(/Answer the agent/);
-    const pane = screen.getByTestId('pane');
-    Object.defineProperty(pane, 'clientHeight', { value: size, configurable: true });
-    Object.defineProperty(pane, 'scrollHeight', { value: content, configurable: true });
-    return pane;
+    const box = document.querySelector('.tab-body') as HTMLElement;
+    Object.defineProperty(box, 'clientHeight', { value: size, configurable: true });
+    Object.defineProperty(box, 'scrollHeight', { value: content, configurable: true });
+    return box;
   }
 
   const scrollTo = async (pane: HTMLElement, top: number): Promise<void> => {

@@ -266,19 +266,22 @@ it('ticks a PR file as viewed, with no reload event to bring the mark back', asy
 // this page used to do. jsdom lays nothing out, so the height is 0 and what's
 // worth pinning is that the pane is measured at all — and that the spacer the
 // shrink is compensated with is there to be sized.
-it('measures its header onto the pane, so the review stacks under it', async () => {
+it('measures its header above the tab’s own scroller', async () => {
   render(
-    // The scroller the header sticks to: the hook walks up to `.detail` for it,
-    // the way App.tsx and PrWindow.tsx both wrap this pane in one.
+    // The pane the header sits in: the review tab it heads scrolls in a box of
+    // its own under it (.tab-body, tab-body.tsx), which the hook finds inside
+    // this pane. App.tsx and PrWindow.tsx both wrap the pane in `.detail`.
     <div className="detail">
       <PrDetail project={makeProject()} number={7} />
     </div>,
   );
   await waitFor(() => expect(screen.getByText('Rename two')).toBeTruthy());
-  const pane = document.querySelector('.detail-pane') as HTMLElement;
-  expect(pane.style.getPropertyValue('--head-h')).not.toBe('');
+  // The header measured and sized its spacer (0px in jsdom, which lays nothing
+  // out, but set rather than left blank), and the spacer is in the tab's box.
+  const spacer = document.querySelector('.tab-body > .head-spacer') as HTMLElement | null;
+  expect(spacer).toBeTruthy();
+  expect(spacer!.style.height).not.toBe('');
   expect(document.querySelector('.detail-sticky .detail-head .detail-subhead')).toBeTruthy();
-  expect(document.querySelector('.detail-pane > .head-spacer')).toBeTruthy();
 });
 
 it('links out to the PR on GitHub rather than trying to be it', async () => {

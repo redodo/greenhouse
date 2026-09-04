@@ -342,7 +342,15 @@ const MIGRATIONS = [
   // separate blob — it arrives in the same read as the entity itself
   // (getTask/listTasks, getProject/listProjects), so there's no separate
   // fetch to race against the entity's own load.
-  ['task', 'scroll_top', 'INTEGER'], // review-pane scrollTop, this task (renamed from scroll_gap — was bottom-anchored, now top-anchored, see orchestrator.md)
+  // Where each tab of the review pane was left, one column per tab: the tabs
+  // scroll in boxes of their own (app tab-body.tsx). conversation_scroll_top is
+  // the old scroll_top renamed (migrateScrollTopPerTab), the offset of the one
+  // scroller the tabs used to share (itself renamed from scroll_gap: was
+  // bottom-anchored, now top-anchored, see orchestrator.md).
+  ['task', 'conversation_scroll_top', 'INTEGER'],
+  ['task', 'commits_scroll_top', 'INTEGER'],
+  ['task', 'checks_scroll_top', 'INTEGER'],
+  ['task', 'files_scroll_top', 'INTEGER'],
   ['project', 'list_scroll', 'INTEGER'], // request-list scrollTop, this project
   ['project', 'last_selected_task_id', 'TEXT'], // last request open in this project
   ['project', 'codebase_expanded_dirs', 'TEXT'], // JSON array of expanded dir paths, Codebase tab tree
@@ -440,6 +448,19 @@ const MIGRATIONS = [
   // project starts as.
   ['project', 'icon', 'TEXT'],
 ];
+
+// The review pane's tabs used to share one scroller and one remembered offset,
+// task.scroll_top. Each tab scrolls in a box of its own now, with a column of
+// its own, and the old column becomes the Conversation tab's: that is the tab a
+// request opens on, so it is where most of those offsets were left. Runs before
+// migrate(), which would otherwise add conversation_scroll_top empty beside it.
+function migrateScrollTopPerTab(db: Db) {
+  const cols = db.prepare(`PRAGMA table_info(task)`).all();
+  const has = (name: string) => cols.some((c: Record<string, any>) => c.name === name);
+  if (has('scroll_top') && !has('conversation_scroll_top')) {
+    db.exec(`ALTER TABLE task RENAME COLUMN scroll_top TO conversation_scroll_top`);
+  }
+}
 
 function migrate(db: Db) {
   for (const [table, col, decl] of MIGRATIONS) {
@@ -716,6 +737,7 @@ export function openDb(
   const db = new DatabaseSync(dbPath) as unknown as Db;
   db.exec('PRAGMA journal_mode = WAL;');
   db.exec(SCHEMA);
+  migrateScrollTopPerTab(db); // before migrate(): renames the column it would otherwise add empty
   migrate(db);
   migrateThreadNullableAnchor(db); // after migrate(): the rebuild copies the ALTERed columns too
   migrateProjects(db);

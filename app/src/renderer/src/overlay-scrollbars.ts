@@ -41,6 +41,7 @@ export const SCROLLERS = [
   '.codebase-results',
   '.task-list',
   '.detail',
+  '.tab-body',
   '.live-revision-error-body',
   '.check-out-body',
   '.activity-feed',

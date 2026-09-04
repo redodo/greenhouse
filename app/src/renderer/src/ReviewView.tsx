@@ -3,6 +3,7 @@ import { flushSync } from 'react-dom';
 import type { Review, Task, Thread, DiffFile, DiffHunk, DiffLine, Commit, CheckRun, PullRequest } from './env';
 import { Markdown, renderSheetMarkdown } from './markdown';
 import { langFor } from './highlight';
+import { TabBody, tabScroller } from './tab-body';
 import { buildFileHighlight, highlightDiffLines, type FileHighlight } from './diff-highlight';
 import { collectMatches, applyHighlights, clearHighlights, scrollRangeIntoView } from './code-find';
 import { applyWordDiff } from './word-diff';
@@ -1019,7 +1020,7 @@ export default function ReviewView({
       else {
         // No header card to aim at (a sha the review no longer lists). The top
         // is still better than a stale offset into a diff that has changed.
-        const scroller = panelEl.current?.closest('.detail') as HTMLElement | null;
+        const scroller = tabScroller(panelEl.current);
         if (scroller) scroller.scrollTop = 0;
       }
     },
@@ -1258,11 +1259,11 @@ export default function ReviewView({
     });
     // Collapsing removes the (now-hidden) body below the header, which
     // doesn't move the header itself — only re-anchor the scroll position
-    // when the header isn't already visible in the `.detail` scroller (e.g.
+    // when the header isn't already visible in the tab's scroller (e.g.
     // scrolled deep into a long file), not unconditionally on every toggle.
     if (viewed) {
       const el = document.getElementById(fileDomId(file.path));
-      const scroller = el?.closest('.detail');
+      const scroller = tabScroller(el);
       if (el && scroller) {
         const r = el.getBoundingClientRect();
         const s = scroller.getBoundingClientRect();
@@ -1436,7 +1437,16 @@ export default function ReviewView({
   // Conversation renders nothing (its UI lives in RequestDetail); bail before
   // the loading box so it never flashes on that tab.
   if (tab === 'conversation') return <></>;
-  if (!review) return <div className="review-panel">Loading…</div>;
+  // Every other tab renders in a TabBody, the box it scrolls in, keyed by the
+  // tab so a switch mounts a fresh box with an offset of its own. The loading
+  // state renders in one too, so the box is there from the tab's first frame
+  // for the header hook and the pane's scroll memory to find.
+  if (!review)
+    return (
+      <TabBody key={tab}>
+        <div className="review-panel">Loading…</div>
+      </TabBody>
+    );
 
   // The comments still waiting to go to the agent, in the order they were
   // written (the server lists threads by created_at) — counted on the Submit
@@ -1552,6 +1562,7 @@ export default function ReviewView({
   // and this is the one surface that shows a commit as a thing in itself.
   if (tab === 'commits') {
     return (
+      <TabBody key="commits">
       <div className="review-panel">
         <div className="commits-list">
           {review.commits.length === 0 && <p className="empty">No commits yet.</p>}
@@ -1627,6 +1638,7 @@ export default function ReviewView({
           })}
         </div>
       </div>
+      </TabBody>
     );
   }
 
@@ -1636,7 +1648,7 @@ export default function ReviewView({
     // and its view doesn't offer this tab at all.
     if (!task) return <></>;
     return (
-      <>
+      <TabBody key="checks">
         {failure.node}
         <ChecksTab
           review={{ ...review, task }}
@@ -1653,12 +1665,13 @@ export default function ReviewView({
         {openCheck && (
           <CheckOutputSheet taskId={taskId} check={openCheck} onClose={() => setOpenCheckId(null)} />
         )}
-      </>
+      </TabBody>
     );
   }
 
   // ---- Files changed tab ----------------------------------------------------
   return (
+    <TabBody key="files">
     <div className="review-panel" ref={reviewPanelRef}>
       <div className="review-bar" ref={barRef}>
         {readOnly ? (
@@ -1881,6 +1894,7 @@ export default function ReviewView({
         </div>
       </div>
     </div>
+    </TabBody>
   );
 }
 
@@ -2250,7 +2264,7 @@ const FileDiff = React.memo(function FileDiff({
     if (visible || collapsed) return;
     const el = fileElRef.current;
     if (!el) return;
-    const root = el.closest('.detail');
+    const root = tabScroller(el);
     // Generous overscan (well beyond typical viewport/fling distance) so a
     // file finishes mounting before it ever scrolls into view — the user
     // should never see a placeholder pop over into real content.
@@ -3251,7 +3265,7 @@ function DiffSearch({
 
   // Center the active hit in the scroll viewport (the .detail pane).
   const scrollToCurrent = (i: number) => {
-    const scroller = diffRef.current?.closest('.detail') as HTMLElement | null;
+    const scroller = tabScroller(diffRef.current);
     scrollRangeIntoView(matches.current[i], scroller);
   };
 

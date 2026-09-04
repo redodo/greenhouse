@@ -86,7 +86,10 @@ const task = {
   paused: 0,
   unread: 0,
   adopted_branch: null,
-  scroll_top: null,
+  conversation_scroll_top: null,
+  commits_scroll_top: null,
+  checks_scroll_top: null,
+  files_scroll_top: null,
   created_at: now - 3_600_000,
   updated_at: now - 60_000,
 };

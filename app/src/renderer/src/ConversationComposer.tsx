@@ -30,6 +30,7 @@ import { fmtTokens } from './ActivityPane';
 import type { Attachments } from './attachments';
 import { loadComposerDraft, saveComposerDraft } from './composer-draft';
 import { useScrollFade } from './scroll-shadow';
+import { tabScroller } from './tab-body';
 import { playActionSound } from './sounds';
 import { isTypingTarget } from './typing-target';
 import { overlayHoldsKeyboard } from './overlay-escape';
@@ -98,16 +99,17 @@ export default function ConversationComposer({
   // The box is painted over the conversation while it is pinned, so its top edge
   // gets the shadow the sidebar's scrollable lists get at theirs. What it has to
   // know is how much of the timeline it is covering, and because it is `position:
-  // sticky` at the foot of the .detail scroller that is the same number as the
-  // distance that scroller has left to run, which useScrollFade already measures
-  // as --fade-bottom. styles.css scales the shadow's alpha by it.
+  // sticky` at the foot of the conversation tab's scroller (tab-body.tsx) that
+  // is the same number as the distance that scroller has left to run, which
+  // useScrollFade already measures as --fade-bottom. styles.css scales the
+  // shadow's alpha by it.
   //
   // The scroller is found from the section rather than passed in, the way
   // sticky-head.ts finds it, and in a layout effect so the ref holds it before
   // useScrollFade's own effect reads it.
   const scroller = useRef<HTMLElement | null>(null);
   useLayoutEffect(() => {
-    scroller.current = section.current?.closest('.detail') ?? null;
+    scroller.current = tabScroller(section.current);
   }, []);
   useScrollFade(scroller, section, SHADOW_RAMP_PX);
 

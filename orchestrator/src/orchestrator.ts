@@ -921,6 +921,18 @@ export type CheckRunView = {
 // Orchestrator: owns the task lifecycle, schedules turns under a fixed
 // concurrency cap, drives each task's container, and maps signals.jsonl onto
 // state transitions. See design/orchestrator.md.
+// The task-row column each tab of the app's review pane stores its scroll
+// offset on. The tabs scroll in boxes of their own (app tab-body.tsx), so each
+// has an offset of its own; the lookup is also what keeps `tab` out of the SQL
+// as anything but one of these four names.
+const REVIEW_SCROLL_COLUMNS = {
+  conversation: 'conversation_scroll_top',
+  commits: 'commits_scroll_top',
+  checks: 'checks_scroll_top',
+  files: 'files_scroll_top',
+} as const;
+export type ReviewScrollTab = keyof typeof REVIEW_SCROLL_COLUMNS;
+
 export class Orchestrator extends EventEmitter {
   // Every field the constructor and the methods below assign, declared so the
   // checker knows them. `declare` rather than a plain field because a plain one
@@ -2490,8 +2502,10 @@ export class Orchestrator extends EventEmitter {
   // so there's no separate read to race against the row's own load. No event
   // emitted: these fire on every debounced scroll tick and nothing else needs
   // to react live to another window's scroll position.
-  saveTaskScroll(taskId: string, scrollTop: number) {
-    this.db.prepare(`UPDATE task SET scroll_top=? WHERE id=?`).run(scrollTop, taskId);
+  saveTaskScroll(taskId: string, tab: ReviewScrollTab, scrollTop: number) {
+    const column = REVIEW_SCROLL_COLUMNS[tab];
+    if (!column) throw new Error(`not a review tab: ${tab}`);
+    this.db.prepare(`UPDATE task SET ${column}=? WHERE id=?`).run(scrollTop, taskId);
   }
 
   saveProjectScroll(projectId: string, scrollTop: number) {
@@ -6977,7 +6991,8 @@ export class Orchestrator extends EventEmitter {
   // is NOT the fresh CREATE TABLE text's order on any DB old enough to have
   // picked up a column via the ALTER-TABLE migrations below (they always
   // append) — e.g. `scroll_top`/`tip`, added after the columns around them
-  // in the schema comment. Reading it from the DB itself is the only way to
+  // in the schema comment (scroll_top is conversation_scroll_top now, still
+  // where it was appended). Reading it from the DB itself is the only way to
   // reproduce `SELECT *`'s order on a real, migrated install. The delete loop
   // below is appTaskRow's own off-lifecycle check (not a null check, since a
   // conditional column can be legitimately null while still on its

@@ -1,12 +1,12 @@
 import { useLayoutEffect, useRef, type RefObject } from 'react';
 
-// The GitHub-style sticky detail header, shared by every pane that renders the
-// `.detail-pane > (.detail-sticky, .head-spacer)` frame inside the `.detail`
-// scroller: the request view (RequestDetail) and the pull-request view
+// The GitHub-style detail header, shared by every pane that renders the
+// `.detail-pane > .detail-sticky` frame above a tab's own scroller (`.tab-body`,
+// tab-body.tsx): the request view (RequestDetail) and the pull-request view
 // (PrDetail).
 //
-// The title + tabs stick to the scroller top and shrink continuously with
-// scroll position. A scroll handler maps the first 120px of scroll to --shrink
+// The title + tabs sit above the tab that is showing and shrink continuously
+// with that tab's scroll position. A scroll handler maps the first 120px of scroll to --shrink
 // (0..1); CSS interpolates the title's size from it (see .detail-sticky). The
 // subhead (the property badges and the actions) does not just fade: it FLIPs,
 // riding from its own row below the title up beside it as the header
@@ -16,33 +16,25 @@ import { useLayoutEffect, useRef, type RefObject } from 'react';
 // badges fade out and one chip that names them takes their place, and the
 // action labels collapse to their glyphs, so the compact row has a bounded
 // width; the title beside it is cut to one line with an ellipsis, in the width
-// the row leaves it (--subhead-w, measured below). The spacer below the header
-// is set to exactly (expanded height − current height) in the same frame, so
-// total content height stays constant, with no scroll feedback or jump-back.
+// the row leaves it (--subhead-w, measured below). The spacer at the top of the
+// tab's scroller is set to exactly (expanded height − current height) in the
+// same frame, so the content keeps its place under the header as the header
+// changes height, with no scroll feedback or jump-back.
 //
-// The current height is also published as --head-h on the pane, which is what
-// every *other* sticky layer under it offsets itself by: the review action bar,
-// the in-diff search bar, the file rail, the file headers and the pinned hunk
-// rows all stack below it (styles.css). A pane that renders a review without
-// this hook leaves --head-h at its 0px default, so all of those pin at the
-// scroller's top edge — underneath the header, which paints over them.
-//
-// --head-compact-h is published beside it and holds the height the header
-// settles at once it is fully shrunk, which stays put no matter where the
-// scroller currently is. A sticky layer reads --head-h, because it has to track
-// the header frame by frame; something that *computes a scroll offset to jump
-// to* has to read --head-compact-h instead, because --head-h describes the
-// header where the reader is now rather than where the jump is about to put
-// them. Stepping between commits (ReviewView.tsx's `navCommit`, via .chc-top's
-// scroll-margin-top) is the one caller so far.
+// Nothing on a tab scrolls under the header, because the header is outside the
+// box the tab scrolls in: the review action bar, the in-diff search bar, the
+// file rail, the file headers and the pinned hunk rows all stick to that box's
+// own top edge, which is the header's bottom edge (styles.css). What the hook
+// publishes on the pane is --scroller-h, the box's visible height, which the
+// file rail sizes itself by.
 export type StickyHead = {
-  paneRef: RefObject<HTMLDivElement>; // .detail-pane — --head-h/--scroller-h land here
+  paneRef: RefObject<HTMLDivElement>; // .detail-pane, where --scroller-h lands
   stickyRef: RefObject<HTMLDivElement>; // .detail-sticky, holding .detail-head + .detail-subhead
-  spacerRef: RefObject<HTMLDivElement>; // .head-spacer, immediately after it
 };
 
 // `resetKey` re-measures when the pane is pointed at something else (another
-// request, another PR) without unmounting.
+// request, another PR, another tab of either, which scrolls in a fresh box)
+// without unmounting.
 //
 // Anything task-specific — persisting the scroll offset, marking read — stays
 // with the caller, which attaches its own scroll listener beside this one
@@ -58,7 +50,6 @@ export function useStickyHead(
 ): StickyHead {
   const paneRef = useRef<HTMLDivElement>(null);
   const stickyRef = useRef<HTMLDivElement>(null);
-  const spacerRef = useRef<HTMLDivElement>(null);
   // Read at effect time only, so a caller needn't memoize it to keep the
   // observers/listener below from being torn down and rebuilt.
   const before = useRef(beforeMeasure);
@@ -66,8 +57,10 @@ export function useStickyHead(
   useLayoutEffect(() => {
     const pane = paneRef.current;
     const sticky = stickyRef.current;
-    const spacer = spacerRef.current;
-    const scroller = pane?.closest('.detail') as HTMLElement | null;
+    // The tab that is showing scrolls in a box of its own under the header
+    // (tab-body.tsx), and the spacer this hook sizes is the first thing in it.
+    const scroller = pane?.querySelector<HTMLElement>('.tab-body') ?? null;
+    const spacer = scroller?.querySelector<HTMLElement>(':scope > .head-spacer') ?? null;
     if (!pane || !sticky || !spacer || !scroller) return;
     const RANGE = 120; // scroll distance over which the header collapses
     // FLIP endpoints for the subhead: it moves from its own row below the title
@@ -142,9 +135,6 @@ export function useStickyHead(
       // the row flies: the title takes what the row leaves of the head's width
       // (styles.css .detail-sticky.flip .title-with-badge).
       sticky.style.setProperty('--subhead-w', `${compact.width + 1}px`);
-      // -1px for the same reason --head-h carries one: whatever pins itself to
-      // this offset tucks a pixel underneath rather than risking a seam.
-      pane.style.setProperty('--head-compact-h', `${sticky.getBoundingClientRect().height - 1}px`);
       sticky.style.setProperty('--shrink', '0');
       sticky.classList.remove('flip-measuring');
       if (scroller.scrollTop !== st) scroller.scrollTop = st;
@@ -155,9 +145,7 @@ export function useStickyHead(
       // the whole tab body, including a potentially huge files-changed
       // diff): an inherited custom property forces a style recalc of its
       // *entire* subtree on every change, so scoping it to the header's own
-      // (tiny) subtree keeps that cost independent of diff size. --head-h
-      // does need to reach the review rail/file headers below, so it stays
-      // on `pane`.
+      // (tiny) subtree keeps that cost independent of diff size.
       sticky.style.setProperty('--shrink', String(p));
       // At rest (p=0) leave the header in ordinary flow so it — and the
       // ResizeObserver below — behave exactly as the un-morphed header. Once
@@ -180,8 +168,6 @@ export function useStickyHead(
         subhead.style.top = `${lerp(sT0, sT1, p)}px`;
       }
       const h = sticky.getBoundingClientRect().height;
-      // -1px: tuck the next sticky layer 1px underneath so rounding can't open a seam
-      pane.style.setProperty('--head-h', `${h - 1}px`);
       spacer.style.height = `${Math.max(0, h0 - h)}px`;
     };
     before.current?.(scroller);
@@ -221,16 +207,16 @@ export function useStickyHead(
     ro.observe(sticky);
     // Published as --scroller-h so the files-changed rail's max-height (see
     // .file-rail in styles.css) can cap itself to how much of the scroller is
-    // actually visible, rather than 100vh — this pane sits under the window's
-    // own title bar strip and inside .detail's padding, both of which shrink
-    // the real visible area below the window's full height. Using raw 100vh
+    // actually visible, rather than 100vh. The box sits under the window's
+    // own title bar strip and under this header, and inside its own padding,
+    // all of which shrink the real visible area below the window's full height. Using raw 100vh
     // there made the rail a bit taller than the space it's actually given, so
     // once you scrolled far enough that its sticky position hit that shortfall,
     // it got shoved up behind the (higher-stacked) review bar instead of
     // releasing flush beneath it. Content-box height (clientHeight minus the scroller's
-    // own padding), not the full border box: .detail's bottom padding trails
-    // past .detail-pane's own last pixel, so it's dead space the rail can
-    // never actually occupy.
+    // own padding), not the full border box: the box's bottom padding trails
+    // past its content's last pixel, so it's dead space the rail can never
+    // actually occupy.
     const scrollerRo = new ResizeObserver(() => {
       const cs = getComputedStyle(scroller);
       const h = scroller.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom);
@@ -257,5 +243,5 @@ export function useStickyHead(
       if (raf) cancelAnimationFrame(raf);
     };
   }, [resetKey]);
-  return { paneRef, stickyRef, spacerRef };
+  return { paneRef, stickyRef };
 }

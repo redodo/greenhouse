@@ -542,7 +542,12 @@ export type Task = {
   adopted_branch: string | null;
   // ABANDONED only: the lifecycle Abandon interrupted, which Unabandon restores.
   abandoned_from: string | null;
-  scroll_top: number | null; // review-pane scrollTop, restored across restarts
+  // Where each tab of the review pane was left (the scrollTop of the tab's own
+  // scroller), restored across restarts: one column per tab (orchestrator db.ts).
+  conversation_scroll_top: number | null;
+  commits_scroll_top: number | null;
+  checks_scroll_top: number | null;
+  files_scroll_top: number | null;
   created_at: number;
   updated_at: number;
   // Write count per withheld field, stamped on every 'task:updated' (see
@@ -800,7 +805,11 @@ declare global {
       getTask(id: string): Promise<Task | undefined>;
       getConfig(): Promise<Config>;
       saveSettings(patch: Partial<AppSettings>): Promise<Config>;
-      saveTaskScroll(taskId: string, scrollTop: number): Promise<void>;
+      saveTaskScroll(
+        taskId: string,
+        tab: 'conversation' | 'commits' | 'checks' | 'files',
+        scrollTop: number,
+      ): Promise<void>;
       saveProjectScroll(projectId: string, scrollTop: number): Promise<void>;
       saveLastSelectedTask(projectId: string, taskId: string): Promise<void>;
       saveCodebaseExpanded(projectId: string, expandedDirs: string[]): Promise<void>;

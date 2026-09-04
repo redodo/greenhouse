@@ -59,7 +59,7 @@ await run(async (page) => {
   // Scrolled by setting scrollTop in small steps rather than by wheel events:
   // the sticky offsets are what's under test, and a scripted scroll lands on an
   // exact position each frame instead of wherever momentum stops.
-  const scrollTo = (y) => page.evalJs(`document.querySelector('.detail').scrollTop = ${y}`);
+  const scrollTo = (y) => page.evalJs(`document.querySelector('.tab-body').scrollTop = ${y}`);
   const glide = async (from, to, steps = 26) => {
     for (let i = 1; i <= steps; i++) {
       await scrollTo(Math.round(from + ((to - from) * i) / steps));

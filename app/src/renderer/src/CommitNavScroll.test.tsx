@@ -97,7 +97,7 @@ async function renderScrolled(): Promise<{
     </div>,
   );
   await screen.findByText('src/foo.ts');
-  const scroller = container.querySelector('.detail') as HTMLElement;
+  const scroller = container.querySelector('.tab-body') as HTMLElement;
   scroller.scrollTop = 1400;
   scrolledTo.length = 0; // ignore whatever the first render scrolled to
   // The commit header card's message row, the one below its ← All changes button.

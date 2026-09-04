@@ -393,25 +393,41 @@ below mounts components without it and keeps Chromium's own scrollbars, so a
 harness capture of this has nothing to photograph.
 
 ```sh
-bash scripts/screenshot-scroll-clamp.sh out.gif   # + out-{diff,conversation}.png
+bash scripts/screenshot-scroll-clamp.sh out.gif   # + out-{codebase,request}.png
 ```
 
 It seeds a throwaway `HOME` (reusing `scripts/bench-open-request-seed.mjs`, whose
-requests each hold a real diff and a real conversation), reads a long way down
-Files changed and switches to Conversation, which is the gesture that asks one
-scroller to hold an offset the next tab is far too short to have. Where that
-lands is asserted as well as photographed: the timeline has to overlap the pane's
-visible box, and the offset has to be one the content alone reaches, measured with
-the two `.os-scrollbar` elements untranslated (`overlay-scrollbars.ts` has the
-mechanism, and why a reading taken after that measurement reports the answer
+project is this repo, so the Codebase tab lists this checkout's files), reads a
+long way down a file in the Codebase tab and switches back to Requests, which is
+the gesture that asks the pane's shared scroller to hold an offset the request
+pane, filling the box without scrolling it, cannot have. Where that lands is
+asserted as well as photographed: the request pane has to overlap the box's
+visible area, and the offset has to be one the content alone reaches, measured
+with the two `.os-scrollbar` elements untranslated (`overlay-scrollbars.ts` has
+the mechanism, and why a reading taken after that measurement reports the answer
 rather than the state). It runs on a **2x display**
 (`--force-device-scale-factor=2`, so the stills come out at 2x) because the
-offset it leaves the diff at is a fractional one, 6000.5, and a 1x display snaps
+offset it leaves the file at is a fractional one, 2000.5, and a 1x display snaps
 that to a whole pixel: the clamp decides whether to measure by comparing the
 offset with two sizes that are rounded to whole pixels, and a fractional offset
 is what lost that comparison, so a whole-pixel run passed while a 2x display or
 a zoomed window still went black. A run whose display snapped the offset fails
 on that alone, the way one without overlay scrollbars does.
+
+`screenshot-tab-scroll.sh` boots the real app for a sixth: a request's tabs each
+scroll in a box of their own (`src/renderer/src/tab-body.tsx`) and each keeps an
+offset of its own, which a harness page has no orchestrator to store. It reads
+the Conversation and Files changed of one request to different depths, switches
+between them, and switches to another request and back, asserting after every
+return that each tab is at the offset it was left at: from the tab's own box
+within a switch to the other tab, and from the pane's memory across a request
+switch. It then reads the task row's per-tab columns out of the seeded database
+to prove those offsets were stored, which is what a restart brings each tab back
+from, without a second Electron launch to reload them.
+
+```sh
+bash scripts/screenshot-tab-scroll.sh out.gif   # + out-{conversation,diff}.png
+```
 
 ## Recording a UI animation (headless)
 

@@ -21,7 +21,7 @@ import { makeTask } from './test-fixtures';
 import { flushComposerDrafts } from './composer-draft';
 
 const VIEWPORT = 800;
-const isScroller = (el: Element): boolean => el.classList?.contains('detail');
+const isScroller = (el: Element): boolean => el.classList?.contains('tab-body');
 
 let content = 0; // scrollHeight
 let top = 0; // scrollTop
@@ -31,7 +31,7 @@ let resized = false;
 const rafQueue: FrameRequestCallback[] = [];
 const observers: { cb: ResizeObserverCallback; targets: Element[] }[] = [];
 
-const scrollerEl = (): HTMLElement => document.querySelector('.detail') as HTMLElement;
+const scrollerEl = (): HTMLElement => document.querySelector('.tab-body') as HTMLElement;
 const bottom = (): number => Math.max(0, content - VIEWPORT);
 
 // One rendered frame, in the browser's own order: scroll events first, then
@@ -49,10 +49,9 @@ function frame(grow?: number): void {
     rafQueue.splice(0).forEach((cb) => cb(0));
     if (resized) {
       resized = false;
-      const pane = document.querySelector('.detail-pane');
-      const sticky = document.querySelector('.detail-sticky');
+      const content = document.querySelector('.tab-body > .tab-content');
       for (const o of observers) {
-        if (o.targets.some((t) => t === pane || t === sticky)) o.cb([], null as never);
+        if (o.targets.some((t) => t === content)) o.cb([], null as never);
       }
     }
   });
@@ -191,7 +190,7 @@ describe('sending a message scrolls the conversation to the latest', () => {
     await act(async () => {
       await new Promise((r) => setTimeout(r, 1400));
     });
-    expect(api.saveTaskScroll).toHaveBeenLastCalledWith('s2', 7000);
+    expect(api.saveTaskScroll).toHaveBeenLastCalledWith('s2', 'conversation', 7000);
 
     // Nothing pulls the pane back to where it was before the send when the
     // content next changes size, and nothing keeps pinning it to the end

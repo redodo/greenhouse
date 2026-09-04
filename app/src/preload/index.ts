@@ -87,8 +87,8 @@ const api = {
   getConfig: () => ipcRenderer.invoke('orchestrator:cmd', 'getConfig', {}),
   saveSettings: (patch: Record<string, string>) =>
     ipcRenderer.invoke('orchestrator:cmd', 'saveSettings', patch),
-  saveTaskScroll: (taskId: string, scrollTop: number) =>
-    ipcRenderer.invoke('orchestrator:cmd', 'saveTaskScroll', { taskId, scrollTop }),
+  saveTaskScroll: (taskId: string, tab: string, scrollTop: number) =>
+    ipcRenderer.invoke('orchestrator:cmd', 'saveTaskScroll', { taskId, tab, scrollTop }),
   saveProjectScroll: (projectId: string, scrollTop: number) =>
     ipcRenderer.invoke('orchestrator:cmd', 'saveProjectScroll', { projectId, scrollTop }),
   saveLastSelectedTask: (projectId: string, taskId: string) =>

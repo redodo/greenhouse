@@ -158,8 +158,10 @@ reorder coming back).
 off, "where the user left off" is split by whose data it is, not lumped into
 one blob:
 - Scroll positions and "which request was last open" belong to a specific
-  task/project, so they're columns on that row — `task.scroll_top` (review
-  pane, an absolute top-anchored offset — not distance-from-bottom, which
+  task/project, so they're columns on that row: `task.conversation_scroll_top`,
+  `task.commits_scroll_top`, `task.checks_scroll_top` and `task.files_scroll_top`
+  (the review pane's four tabs, each a scroller of its own with an offset of its
+  own; absolute top-anchored offsets rather than distance-from-bottom, which
   would keep shifting an already-scrolled view whenever content anywhere in
   the pane expands), `project.list_scroll` (request list),
   `project.last_selected_task_id` (per `last_used_branch`'s precedent),
