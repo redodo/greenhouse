@@ -219,6 +219,46 @@ describe('the \\ focus key', () => {
   });
 });
 
+// Sending empties the box, so it stops holding the keyboard: the page's
+// bare-letter shortcuts work again straight after a reply, and `\` is how the
+// caret comes back. A refused send is the other half — the words are still in
+// the box, so the caret stays in them.
+describe('leaving the box after a send', () => {
+  beforeEach(installDomStubs);
+  afterEach(() => {
+    cleanup();
+    vi.restoreAllMocks();
+    delete (window as any).api;
+    flushComposerDrafts();
+    localStorage.clear();
+  });
+
+  it('steps out of the field once the message has gone, and `\\` steps back in', async () => {
+    installApi();
+    await openRequest(makeTask({ id: 'b1', lifecycle: 'WORKING', run_state: 'running', head_commit: null }));
+
+    await userEvent.type(box(), 'also rename the flag');
+    expect(document.activeElement).toBe(box());
+    await userEvent.keyboard('{Control>}{Enter}{/Control}');
+    expect(document.activeElement).not.toBe(box());
+
+    await userEvent.keyboard('\\');
+    expect(document.activeElement).toBe(box());
+  });
+
+  it('keeps the caret in the box when the send was refused', async () => {
+    const api = installApi();
+    api.sendMessage.mockRejectedValue(
+      new Error('the agent handed the request back before this was sent (AWAITING_REVIEW)'),
+    );
+    await openRequest(makeTask({ id: 'b2', lifecycle: 'WORKING', run_state: 'running', head_commit: null }));
+
+    await userEvent.type(box(), 'wait, also do Y');
+    await userEvent.keyboard('{Control>}{Enter}{/Control}');
+    expect(document.activeElement).toBe(box());
+  });
+});
+
 // The two footnotes under the box (when the message reaches the agent, and the
 // session's context size) share one row, which is the gap the composer keeps
 // between the box and the foot of the pane. jsdom has no layout, so what a test

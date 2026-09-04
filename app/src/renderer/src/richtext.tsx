@@ -105,6 +105,8 @@ export type RichTextCommands = {
   /** Wrap the selection as a Markdown link, leaving the url selected to type over. */
   link: () => void;
   focus: () => void;
+  /** Step out of the field, the same way Escape does (see `onKeyDown` below). */
+  blur: () => void;
 };
 
 const RichTextArea = forwardRef<
@@ -367,6 +369,7 @@ const RichTextArea = forwardRef<
     linePrefix,
     link,
     focus: focusEnd,
+    blur: () => ref.current?.blur(),
   }));
 
   // The chords the toolbar buttons double — and the two Chromium would otherwise

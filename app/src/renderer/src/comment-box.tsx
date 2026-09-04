@@ -64,9 +64,11 @@ type Tool =
     };
 
 // What a caller can do to the box from outside it: focus the field, the way
-// the conversation's `\` shortcut does (ConversationComposer.tsx).
+// the conversation's `\` shortcut does, and step back out of it once the
+// message it held has been sent (ConversationComposer.tsx).
 export type CommentBoxCommands = {
   focus: () => void;
+  blur: () => void;
 };
 
 const CommentBox = forwardRef<
@@ -138,6 +140,7 @@ const CommentBox = forwardRef<
       setTab('write');
       editor.current?.focus();
     },
+    blur: () => editor.current?.blur(),
   }));
 
   const tools: Tool[] = [

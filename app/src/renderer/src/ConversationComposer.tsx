@@ -156,6 +156,12 @@ export default function ConversationComposer({
       playActionSound('newComment');
       editAnswer('');
       attach.clear();
+      // Step out of the field now that the message in it is gone: the box is
+      // empty, and while it holds the focus every bare-letter shortcut on the
+      // page (j/k, h/l, `\` itself, the review's f/d) stands down for a field
+      // nobody is typing in. Same end as the Escape the editor already answers,
+      // reached without the press. `\` brings the caret back.
+      box.current?.blur();
       onSent?.();
     } catch (e) {
       // The agent submitted for review (or asked its questions) between this
