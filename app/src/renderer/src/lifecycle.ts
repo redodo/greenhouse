@@ -1,3 +1,23 @@
+import type { Task } from './env';
+
+// Two questions about a request's lifecycle that more than one surface asks: the
+// sidebar buckets rows by them (App.tsx's GROUPS), and the title bar's search
+// box filters on them as `is:done` and `is:abandoned` (request-query.ts). One
+// definition each, so a request counted as finished in one place is counted as
+// finished in the other.
+
+// Integrated: the work reached the human's repository, as a new branch (Adopt)
+// or on the base branch itself (Merge to base).
+export function isResolved(t: Task): boolean {
+  return t.lifecycle === 'ADOPTED' || t.lifecycle === 'MERGED';
+}
+
+// Shelved rather than finished, and reversible (Unabandon in the request
+// header puts it back).
+export function isAbandoned(t: Task): boolean {
+  return t.lifecycle === 'ABANDONED';
+}
+
 // The lifecycle dot's colour per state, as a reference to the CSS token that
 // holds the actual value (styles.css `:root` for dark, `[data-mode='light']`
 // for light). Every call site drops these straight into a CSS property, so a

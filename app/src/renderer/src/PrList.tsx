@@ -8,6 +8,10 @@ import { isTypingTarget } from './typing-target';
 import { overlayHoldsKeyboard } from './overlay-escape';
 import { useScrollShadow } from './scroll-shadow';
 import { useCollapsedSections } from './collapsed-sections';
+// The PR row shows when the pull request was opened, which is what the list is
+// sorted by (a list ordered by an invisible key reads as unsorted), written the
+// way the request list writes its own timestamps.
+import { fmtWhen } from './time-ago';
 
 // The GitHub PRs page's sidebar list: the
 // same rows the request list has — state sections, title, timestamp — over `gh pr
@@ -27,22 +31,6 @@ const PR_GROUPS: { key: PullRequest['state']; label: string }[] = [
   { key: 'MERGED', label: 'Merged' },
   { key: 'CLOSED', label: 'Closed' },
 ];
-
-// Gmail-inbox-style timestamp, matching the request list's `fmtWhen` — the PR row
-// shows when it was *opened*, which is also what the list is sorted by (a list
-// ordered by an invisible key reads as unsorted).
-function fmtWhen(ts: number): string {
-  if (!ts) return '';
-  const d = new Date(ts);
-  const now = new Date();
-  if (d.toDateString() === now.toDateString()) {
-    return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false });
-  }
-  if (d.getFullYear() === now.getFullYear()) {
-    return d.toLocaleDateString([], { month: 'short', day: 'numeric' });
-  }
-  return d.toLocaleDateString([], { year: '2-digit', month: 'numeric', day: 'numeric' });
-}
 
 // Right-clicking a PR row. Read-only like the rest of this page, so where the
 // request row's menu (rowMenuItems in App.tsx) offers eight actions that change

@@ -15,7 +15,7 @@ import ServerCrashBanner from './ServerCrashBanner';
 import Chalkboard from './Chalkboard';
 import WelcomeScreen from './WelcomeScreen';
 import ErrorBoundary from './ErrorBoundary';
-import { LIFECYCLE_COLORS } from './lifecycle';
+import { isAbandoned, isResolved, LIFECYCLE_COLORS } from './lifecycle';
 import { withUsage } from './task-usage';
 import { mergeTaskUpdate } from './task-merge';
 import { isDraft, isEmptyDraft } from './drafts';
@@ -24,6 +24,7 @@ import { isTypingTarget } from './typing-target';
 import { overlayHoldsKeyboard } from './overlay-escape';
 import { useScrollFade, useScrollShadow } from './scroll-shadow';
 import { useNavHistory } from './nav-history';
+import { fmtWhen } from './time-ago';
 import { useProjectDrag } from './project-drag';
 import { ProjectGlyph, tintHue } from './project-icon';
 import { useHoverTip } from './hover-tip';
@@ -154,20 +155,6 @@ function parseExpandedDirs(raw: string | null | undefined): Set<string> {
   }
 }
 
-// Gmail-inbox-style timestamp: time if today, "Mon D" if this year, else date.
-function fmtWhen(ts: number): string {
-  if (!ts) return '';
-  const d = new Date(ts);
-  const now = new Date();
-  if (d.toDateString() === now.toDateString()) {
-    return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false });
-  }
-  if (d.getFullYear() === now.getFullYear()) {
-    return d.toLocaleDateString([], { month: 'short', day: 'numeric' });
-  }
-  return d.toLocaleDateString([], { year: '2-digit', month: 'numeric', day: 'numeric' });
-}
-
 function taskDomId(id: string): string {
   return `task:${id}`;
 }
@@ -266,19 +253,11 @@ function RailProject({
 }
 
 // Active requests first, adopted/merged ones below them, given-up ones last of
-// all; each group stays newest-first by updated_at.
-function isResolved(t: Task): boolean {
-  return t.lifecycle === 'ADOPTED' || t.lifecycle === 'MERGED';
-}
-
-// Abandoned: shelved rather than finished, and reversible (Unabandon in the
-// request header puts it back). Ranked below Done, and checked *before*
-// needsAttention everywhere below — a request abandoned while it was waiting on
-// the human keeps `waiting_for`, and "needs you" is exactly what it no longer does.
-function isAbandoned(t: Task): boolean {
-  return t.lifecycle === 'ABANDONED';
-}
-
+// all; each group stays newest-first by updated_at. isResolved/isAbandoned are
+// lifecycle.ts's, so that more than one surface can ask them; abandoned is
+// checked *before* needsAttention everywhere below, since a request abandoned
+// while it was waiting on the human keeps `waiting_for` and "needs you" is
+// exactly what it no longer does.
 function inboxRank(t: Task): number {
   return isAbandoned(t) ? 2 : isResolved(t) ? 1 : 0;
 }
