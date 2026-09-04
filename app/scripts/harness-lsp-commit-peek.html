@@ -1,0 +1,57 @@
+<!doctype html>
+<!--
+  Harness for a peek taken while reading a diff commit by commit
+  (harness-lsp-commit-peek.tsx): the REAL ReviewView on one commit's diff, with
+  the REAL peek sheet over it, fed a real typescript-language-server's recorded
+  answers for the two positions such a click can send. So the sheet, the diff row
+  it came from and the syntax colours are all production code, captured without a
+  live orchestrator, an LSP container or podman.
+
+  `.detail` is the scroll container RequestDetail wraps the review in, and the
+  review's sticky headers measure it, so the harness has to provide it too.
+
+  ./harness-lsp-commit-peek.data.js (the recording) and
+  ./harness-lsp-commit-peek.bundle.js are both generated on the fly by
+  scripts/screenshot-lsp-commit-peek.sh (gitignored); neither is checked in.
+-->
+<html data-theme="blue" data-mode="dark">
+  <head>
+    <meta charset="utf-8" />
+    <link rel="stylesheet" href="../src/renderer/src/styles.css" />
+    <!-- highlight.js's token palette, which the harness bundles drop (see
+         harness-review.html); without it the diff has structure but no colour. -->
+    <link rel="stylesheet" href="../node_modules/highlight.js/styles/base16/gruvbox-dark-hard.css" />
+    <style>
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--fg);
+        font-family:
+          'IBM Plex Sans', system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      }
+      .harness {
+        padding: 14px 18px 10px;
+        background: var(--bg-alt, #1b1d24);
+        border-bottom: 1px solid var(--border, #2a2d36);
+      }
+      .harness h2 {
+        margin: 0 0 4px;
+        font-size: 15px;
+      }
+      .harness p {
+        margin: 0;
+        font-size: 13px;
+        max-width: 700px;
+      }
+      .detail {
+        height: calc(100vh - 82px);
+        overflow: auto;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script src="./harness-lsp-commit-peek.data.js"></script>
+    <script src="./harness-lsp-commit-peek.bundle.js"></script>
+  </body>
+</html>

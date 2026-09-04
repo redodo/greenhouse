@@ -492,6 +492,7 @@ bash scripts/screenshot-commit-viewed.sh out.gif                     # mark a fi
 bash scripts/screenshot-review-submit.sh out.gif                     # "Submit review" → the note form it opens → submit (+ a comment card at 620px)
 bash scripts/screenshot-lsp-setup.sh out.png                         # the peek's "no language server" walkthrough + the request its button pre-fills
 bash scripts/screenshot-lsp-build.sh out.gif                         # a peek waiting out its project image build, with the build's log streaming in the sheet
+bash scripts/screenshot-lsp-commit-peek.sh out.png                   # a peek taken commit by commit, resolved at head, beside what the same click used to resolve
 bash scripts/screenshot-image-build.sh out.gif                       # a request waiting out its container image build, the log streaming under "Building podman container…"
 bash scripts/screenshot-claude-update.sh out.png                      # the sidebar's Claude Code version rail glyph in each of its three states
 bash scripts/screenshot-usage-hold.sh out.png                        # hold `u` → the usage rail item highlights and its details open, release → gone
@@ -578,6 +579,20 @@ the box fills at the rate a build really prints) followed by the same recorded
 `LspManager` answer `harness-dep-peek.tsx` uses. `SPEED` (default 3) replays the
 19.3s build that many times faster; `SPEED=1` is real time. Stills at three points
 (`-build.png`, `-late.png`, `-answer.png`) plus the whole sequence as the gif.
+
+`screenshot-lsp-commit-peek.sh` is the fourth, for *where* a click resolves. It
+captures the same click on `renderCount` in one commit's diff twice, differing
+only in whether that line is carried forward to the tree the server indexed
+(design/review-view.md §5 "The same walk, for a click"): `<out>-unmapped.png` is
+what the click sent before that translation existed, the sheet titled with the
+word under the pointer and filled with the symbol that line number holds at head,
+and `<out>.png` is the same click now. It is a trio of its own rather than a
+`harness-review.tsx` fixture because its answers are generated per run:
+`scripts/lsp-commit-peek-seed.mjs` builds a two-commit branch, asks `git.ts` for
+that commit's diff and its line map to head, and asks a real
+`typescript-language-server` over the real head tree for both positions, which the
+page loads as a `.data.js` and the stub answers *by position* rather than per
+fixture.
 
 `screenshot-image-build.sh` is the same wait in the *conversation* — the container
 image a starting turn is being built, under the activity row's "Building podman
