@@ -118,37 +118,51 @@ OverlayScrollbars.plugin(ClickScrollPlugin);
 // 40,000px down and shows an empty box.
 //
 // Hence this, on every update the library makes: a tab switched, a request
-// switched, a sheet closed, a file collapsed, a list emptied. How far the content
-// alone reaches is read with the two of them untranslated, where they sit at the
-// top of the box and reach past nothing, and the offset is brought back to that.
+// switched, a sheet closed, a file collapsed, a list emptied. The box is laid out
+// once with the two of them untranslated, where they sit at the top of the
+// content and reach past nothing, and that layout is all the browser needs to
+// bring the offset back itself.
 function clampScrollOffset(instance: OverlayScrollbars): void {
   const { scrollOffsetElement: el, scrollbarHorizontal, scrollbarVertical } = instance.elements();
   const { scrollTop, scrollLeft } = el;
-  // Measuring costs a layout, so only measure an axis that is sitting exactly at
-  // what it currently believes is its end, which is what a scrollbar being the
-  // furthest thing in the box looks like. A box honestly scrolled to its end
-  // looks the same and is measured too, and comes back with the offset it has.
-  const atEndY = scrollTop > 0 && scrollTop >= el.scrollHeight - el.clientHeight;
-  const atEndX = scrollLeft > 0 && scrollLeft >= el.scrollWidth - el.clientWidth;
+  // Measuring costs a layout, so only measure an axis that is sitting at what it
+  // currently believes is its end, which is what a scrollbar being the furthest
+  // thing in the box looks like. A box honestly scrolled to its end looks the
+  // same and is measured too, and comes back with the offset it has.
+  //
+  // "At" allows a pixel, because the offset and the two sizes are not read at
+  // the same precision. The offset is exact: it sits on the physical pixel grid,
+  // which is a fraction of a CSS pixel on a 2x display or in a zoomed window,
+  // and two in three of the offsets a real install has saved are fractional.
+  // `scrollHeight` and `clientHeight` are each rounded to a whole CSS pixel, so
+  // their difference lands anywhere within a pixel of the offset, and an exact
+  // comparison read 6000.5 as short of an end of 6001. That skipped the
+  // measurement, and with it the whole clamp, on every other fractional offset.
+  const atEndY = scrollTop > 0 && scrollTop >= el.scrollHeight - el.clientHeight - 1;
+  const atEndX = scrollLeft > 0 && scrollLeft >= el.scrollWidth - el.clientWidth - 1;
   if (!atEndY && !atEndX) return;
   const bars = [scrollbarHorizontal.scrollbar, scrollbarVertical.scrollbar];
   const translations = bars.map((bar) => bar.style.transform);
   bars.forEach((bar) => (bar.style.transform = 'none'));
-  const top = Math.min(scrollTop, el.scrollHeight - el.clientHeight);
-  const left = Math.min(scrollLeft, el.scrollWidth - el.clientWidth);
-  if (top === scrollTop && left === scrollLeft) {
+  // Reading the offset lays the box out, and that layout is the clamp: the
+  // browser brings an offset past the end of the content back as part of it, the
+  // way it does for a box that never had the pair, with its own arithmetic. The
+  // arithmetic is left to it on purpose. A target computed here from the two
+  // rounded sizes can land a fraction of a pixel short of the true end, and a box
+  // honestly at its end would then be nudged up by that fraction on every
+  // update, each nudge a scroll event the request pane records as the human's.
+  const moved = el.scrollTop !== scrollTop || el.scrollLeft !== scrollLeft;
+  if (!moved) {
     // Already inside its range: put the two back where they were and leave the
     // box exactly as it was, the scroll listeners on it included.
     bars.forEach((bar, i) => (bar.style.transform = translations[i]));
     return;
   }
-  el.scrollTop = top;
-  el.scrollLeft = left;
   // They stay untranslated until the library writes its own translation again,
-  // which it does from a `scroll` listener of its own, on the event the two
-  // assignments above dispatch. What it held was the offset from *before* the
-  // clamp, so putting that back here would leave `scrollHeight` reading as tall
-  // as the content that has just gone, for the rest of this frame. That matters
+  // which it does from a `scroll` listener of its own, on the event the clamp
+  // dispatches. What they held was the offset from *before* the clamp, so
+  // putting that back here would leave `scrollHeight` reading as tall as the
+  // content that has just gone, for the rest of this frame. That matters
   // because the request pane re-applies its remembered offset from a
   // ResizeObserver a tick after this runs (RequestDetail.tsx): it would read
   // that height and write an offset to match it. Untranslated the pair sit at

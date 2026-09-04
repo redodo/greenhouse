@@ -404,7 +404,14 @@ lands is asserted as well as photographed: the timeline has to overlap the pane'
 visible box, and the offset has to be one the content alone reaches, measured with
 the two `.os-scrollbar` elements untranslated (`overlay-scrollbars.ts` has the
 mechanism, and why a reading taken after that measurement reports the answer
-rather than the state).
+rather than the state). It runs on a **2x display**
+(`--force-device-scale-factor=2`, so the stills come out at 2x) because the
+offset it leaves the diff at is a fractional one, 6000.5, and a 1x display snaps
+that to a whole pixel: the clamp decides whether to measure by comparing the
+offset with two sizes that are rounded to whole pixels, and a fractional offset
+is what lost that comparison, so a whole-pixel run passed while a 2x display or
+a zoomed window still went black. A run whose display snapped the offset fails
+on that alone, the way one without overlay scrollbars does.
 
 ## Recording a UI animation (headless)
 
