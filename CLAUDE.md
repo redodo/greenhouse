@@ -517,7 +517,12 @@ Renderer (React, app/src/renderer)  ──ipcRenderer.invoke──►  Main (Ele
   position is *derived* and re-migrated forward whenever `head_commit` advances
   (agent commits, rebase) — see [`review-view.md`](./design/review-view.md) §5 for the line-mapping
   algorithm and `orchestrator/src/git.ts`'s `migrateLine` for the implementation.
-  A bad migration is a display bug only; the anchor is never lost.
+  A bad migration is a display bug only; the anchor is never lost. The same walk
+  carries a **commit-by-commit** view's *clicks* forward, since that view numbers
+  its lines as the commit on screen did while a peek resolves against the tree at
+  head: each file's lines are mapped once per commit (`lineMap` → `headLineMap` →
+  `app/src/renderer/src/tree-lines.ts`), and a line head no longer has goes inert
+  rather than resolving a symbol nobody clicked.
 - A comment can carry a **suggested change**: a fenced ```` ```suggestion ````
   block holding the exact replacement text for its line range (GitHub's
   convention). It's a Markdown convention, not a protocol field — the block rides

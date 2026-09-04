@@ -182,6 +182,7 @@ const handlers = {
   getReview: ({ source }: { source: ReviewSource }) => orch.getReview(source),
   getDiff: (args: Parameters<Orchestrator['getDiff']>[0]) => orch.getDiff(args),
   getDiffContext: (args: Parameters<Orchestrator['getDiffContext']>[0]) => orch.getDiffContext(args),
+  headLineMap: (args: Parameters<Orchestrator['headLineMap']>[0]) => orch.headLineMap(args),
   setFileViewed: (args: Parameters<Orchestrator['setFileViewed']>[0]) => orch.setFileViewed(args),
   setHunkViewed: (args: Parameters<Orchestrator['setHunkViewed']>[0]) => orch.setHunkViewed(args),
   getActivity: (args: Parameters<Orchestrator['getActivity']>[0]) => orch.getActivity(args),

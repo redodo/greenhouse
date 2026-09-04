@@ -1516,10 +1516,12 @@ export function searchAtRevision(repoDir: string, rev: string, query: string, ma
 }
 
 // --- live line migration (review-view.md §5) --------------------------------
-// Map a line number anchored at commit A to its position at commit B by walking
-// the hunks of the diff of `filePath` between A and B. Returns the new line, or
-// 'TOUCHED' if the anchored line was modified/deleted, or 'GONE' if the file
-// no longer exists.
+// How something anchored at commit A is found again at commit B: by walking the
+// hunks of the diff of its file between the two. `migrateLine` answers for one
+// line, saying 'TOUCHED' where that line was rewritten and 'GONE' where the file
+// went; `migrateFile` answers for the file itself; and `lineMap` answers for
+// every line of a file at once, which is what the review's code gestures ask for.
+
 // The file-level counterpart of migrateLine (review-view.md §5): where a
 // *line* anchor is invalidated by the anchored line being rewritten, a file
 // anchor only cares that the file still exists — so a rename it can simply
@@ -1541,6 +1543,42 @@ export function migrateFile(repoDir: string, fileA: string, commitA: string, com
   return fileA;
 }
 
+// One run of lines that a change left alone: every line in `[from, to]` at
+// commit A is the same line of content at commit B, `delta` further down. `to`
+// is null on the last run, which reaches the end of the file. A line in no run
+// at all is one the change rewrote, so it has no counterpart at B.
+export type LineSegment = { from: number; to: number | null; delta: number };
+
+// The hunk walk behind every line migration: A..B's `-U0` hunks for one file,
+// read as the runs of lines between them. Both callers below are this walk plus
+// a policy: one line for a comment anchor, or the whole file for the review's
+// code gestures.
+function lineSegments(hunks: DiffHunk[]): LineSegment[] {
+  const segments: LineSegment[] = [];
+  let cursor = 1; // first old line not yet accounted for
+  let delta = 0;
+  for (const h of hunks) {
+    // A hunk with oldCount=0 is a pure insertion, and git's `-<n>,0` header
+    // names the old line *before* the insertion point: that line itself does
+    // not move, only the lines after it do. A hunk that does cover old lines
+    // rewrote every one of them, so the run ends the line before it starts and
+    // resumes past its end.
+    const lastKept = h.oldCount === 0 ? h.oldStart : h.oldStart - 1;
+    if (lastKept >= cursor) segments.push({ from: cursor, to: lastKept, delta });
+    cursor = h.oldCount === 0 ? h.oldStart + 1 : h.oldStart + h.oldCount;
+    delta += h.newCount - h.oldCount;
+  }
+  segments.push({ from: cursor, to: null, delta });
+  return segments;
+}
+
+// The run `line` falls in, or undefined where the change rewrote it. Exported
+// because the renderer mirrors this lookup over the segments it is handed
+// (app/src/renderer/src/tree-lines.ts) rather than asking per line.
+export function segmentAt(segments: LineSegment[], line: number): LineSegment | undefined {
+  return segments.find((s) => line >= s.from && (s.to == null || line <= s.to));
+}
+
 export function migrateLine(repoDir: string, fileA: string, commitA: string, commitB: string, line: number) {
   if (commitA === commitB) return line;
   // follow renames A..B
@@ -1554,20 +1592,41 @@ export function migrateLine(repoDir: string, fileA: string, commitA: string, com
   const parsed = parseDiff(r.out);
   const f = parsed.files[0];
   if (!f) return line; // no changes to this file → same line
+  const seg = segmentAt(lineSegments(f.hunks), line);
+  return seg ? line + seg.delta : 'TOUCHED'; // in no run → the line itself changed
+}
 
-  let offset = 0;
-  for (const h of f.hunks) {
-    // A hunk with oldCount=0 is a pure insertion, and git's `-<n>,0` header
-    // names the old line *before* the insertion point: that line itself does
-    // not move, only the lines after it do. For a hunk that does cover old
-    // lines, the last one covered is oldStart+oldCount-1.
-    const lastOld = h.oldCount === 0 ? h.oldStart : h.oldStart + h.oldCount - 1;
-    if (lastOld < line) {
-      offset += h.newCount - h.oldCount; // hunk entirely before the line
-      continue;
-    }
-    if (h.oldCount > 0 && h.oldStart <= line) return 'TOUCHED'; // line is inside a change
-    break; // hunk starts after the line
-  }
-  return line + offset;
+// Where a whole file's lines at `commitA` sit at `commitB`: the path the file
+// has at B, and one entry per run of lines that survived the way between them.
+// `path: null` says the file is not at B at all, so none of its lines are.
+export type LineMap = { path: string | null; segments: LineSegment[] };
+
+const WHOLE_FILE: LineSegment[] = [{ from: 1, to: null, delta: 0 }];
+
+export function identityLineMap(file: string): LineMap {
+  return { path: file, segments: WHOLE_FILE };
+}
+
+// migrateLine over a whole file at once, for the review's *code* gestures
+// rather than for a comment anchor: a peek, a hover highlight or a deep dive
+// resolves against the tree at the review's head, while a commit-by-commit
+// diff numbers its lines as that commit did. Answering every line in one walk
+// is what keeps a hover from costing a `git diff` per identifier.
+//
+// It differs from migrateLine in following a rename, because the path is half
+// of the answer here: the tree knows the file by whatever name it has at B, and
+// asking a language server about the old one gets nothing.
+export function lineMap(repoDir: string, fileA: string, commitA: string, commitB: string): LineMap {
+  if (commitA === commitB) return identityLineMap(fileA);
+  const path = migrateFile(repoDir, fileA, commitA, commitB);
+  if (path === 'GONE') return { path: null, segments: [] };
+  // Blob against blob rather than a pathspec'd commit range: a pathspec is
+  // applied before rename detection (see migrateFile), and naming the two blobs
+  // sidesteps that question entirely, since `path` has already answered it.
+  const r = git(repoDir, [
+    ...PARSED_DIFF_CONFIG, 'diff', ...PARSED_DIFF_FLAGS, '-U0', `${commitA}:${fileA}`, `${commitB}:${path}`,
+  ]);
+  if (r.code !== 0) return { path: null, segments: [] };
+  const f = parseDiff(r.out).files[0];
+  return { path, segments: f ? lineSegments(f.hunks) : WHOLE_FILE };
 }

@@ -101,6 +101,14 @@ The happy path — click a RIGHT-side identifier, get references that are also o
 RIGHT-side diff lines — is clean because (1) and (2) share `head_commit`'s line
 numbering. Everything else (LEFT clicks, off-diff results) is the long tail.
 
+**Amended as built:** they share it in the whole-branch diff only. Reviewing
+**commit by commit**, (1) is numbered as the commit on screen numbered it while
+(2) is still at `head_commit`, so a click has to be carried forward through the
+same line migration a comment anchor uses; see
+[`review-view.md`](./review-view.md) §5 "The same walk, for a click". Until it
+was, a peek in an older commit's diff answered about whatever identifier had
+drifted onto that line number at head.
+
 ---
 
 ## The crux: where does the language server run?

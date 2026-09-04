@@ -10,6 +10,7 @@ import { CodeCell } from './CodeView';
 import { FoldSlot, useFoldState, type LineFold } from './fold-controls';
 import { computeFoldRegions, foldStarts, hiddenRows, offSideFor, toggleFold, type FoldRegion } from './fold-regions';
 import { codeGestures, useSelectionActions, warmResolvable, hideTokenHighlight, noteTreeHead } from './lsp-peek';
+import { useTreeLines } from './tree-lines';
 import SheetStack from './sheet-stack';
 import { fileTargetFor, type LspSource, type ReviewSource, type SheetEntry } from './sheets';
 import { treeFor } from './source-tree';
@@ -1855,6 +1856,7 @@ export default function ReviewView({
               file={f}
               source={source}
               diffRef={view}
+              headCommit={review.headCommit ?? null}
               onReload={load}
               readOnly={readOnly}
               collapsed={collapsed.paths.has(f.path)}
@@ -2184,6 +2186,7 @@ const FileDiff = React.memo(function FileDiff({
   file,
   source,
   diffRef,
+  headCommit,
   onReload,
   readOnly,
   collapsed,
@@ -2207,6 +2210,7 @@ const FileDiff = React.memo(function FileDiff({
   file: DiffFile;
   source: ReviewSource; // which review's code this file's diff came from
   diffRef: string; // 'ALL' or a commit sha — which side of the diff to fetch expanded context from
+  headCommit: string | null; // the review's head, which `diffRef`'s lines are translated to (tree-lines.ts)
   onReload: () => void;
   readOnly: boolean;
   collapsed: boolean;
@@ -2337,28 +2341,34 @@ const FileDiff = React.memo(function FileDiff({
 
   // The diff is a code surface like any other (design/side-sheets.md), so it
   // offers the same two gestures the peek snippets and file sheets do: hover an
-  // identifier on a RIGHT-side line (which maps onto the head clone the server
-  // indexed) and plain-click it to peek — no modifier key, so it never fights
-  // text selection — or select a span and ask the agent about it. Whichever
-  // opens, it opens the one shared stack, and everything reachable from there
-  // (deeper peeks, whole files, further questions) comes with it.
+  // identifier on a RIGHT-side line and plain-click it to peek (no modifier
+  // key, so it never fights text selection), or select a span and ask the agent
+  // about it. Whichever opens, it opens the one shared stack, and everything
+  // reachable from there (deeper peeks, whole files, further questions) comes
+  // with it.
   const [sheet, setSheet] = useState<SheetEntry | null>(null);
+  // Where the lines it renders are in the tree those gestures resolve against.
+  // In the ALL view they are themselves; a commit view's are lines of that
+  // commit, and are carried forward to the head the language server indexed
+  // (tree-lines.ts).
+  const treeLines = useTreeLines(source, file.path, diffRef, headCommit, visible);
   // `source` arrives as a prop and is memoized by the caller, so it keeps the
   // stable identity a sheet's data-fetch effect depends on: a fresh literal per
   // render would re-trigger it (and reset the sheet to "Looking up…") on any
   // unrelated re-render, e.g. dragging the split divider, while it's open.
-  // A line is peekable/askable only where it exists in the head clone: RIGHT
-  // side, non-null newNo. `lineOf` returning null is what makes the rest inert.
+  // A line is peekable only where the head tree has it: RIGHT side, non-null
+  // newNo, and a line `treeLines` can place there. `lineOf` returning null is
+  // what makes the rest inert.
   const gestures = useMemo(
     () =>
       (l: DiffLine, side: 'LEFT' | 'RIGHT') =>
         codeGestures(
           source,
-          file.path,
+          treeLines?.path ?? file.path,
           (target) => setSheet({ kind: 'peek', target, source }),
-          () => (drag || side === 'LEFT' ? null : l.newNo),
+          () => (drag || side === 'LEFT' ? null : (treeLines?.at(l.newNo) ?? null)),
         ),
-    [source, file.path, drag],
+    [source, file.path, drag, treeLines],
   );
   const { button: selActions, onMouseUp } = useSelectionActions(
     fileElRef,
@@ -2376,15 +2386,20 @@ const FileDiff = React.memo(function FileDiff({
   useEffect(() => hideTokenHighlight, []);
   // Prefetch resolvability for this file's identifiers the moment it's shown,
   // so hovering a token paints instantly instead of after the debounce + lookup.
-  // Only RIGHT-side lines (add/context, non-null newNo) are hoverable, so only
-  // those are worth warming; the canceller drops queued work if the file
-  // scrolls back out / unmounts before warming finishes.
+  // Only the lines the head tree has are hoverable, so only those are worth
+  // warming, and they're warmed under their line numbers *there*, which is
+  // what a hover will go on to ask about; the canceller drops queued work if the
+  // file scrolls back out / unmounts before warming finishes.
   useEffect(() => {
-    if (!visible) return;
+    if (!visible || !treeLines) return;
     const lines: { line: number; text: string }[] = [];
-    for (const h of file.hunks) for (const l of h.lines) if (l.newNo != null) lines.push({ line: l.newNo, text: l.text });
-    return warmResolvable(source, file.path, lines);
-  }, [visible, file, source]);
+    for (const h of file.hunks)
+      for (const l of h.lines) {
+        const line = treeLines.at(l.newNo);
+        if (line != null) lines.push({ line, text: l.text });
+      }
+    return warmResolvable(source, treeLines.path, lines);
+  }, [visible, file, source, treeLines]);
   useEffect(() => {
     if (!drag) return;
     const onUp = () => {

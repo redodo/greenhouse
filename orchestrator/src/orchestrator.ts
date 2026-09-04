@@ -71,6 +71,8 @@ import {
   MergeConflictError,
   migrateLine,
   migrateFile,
+  lineMap,
+  identityLineMap,
   commitList,
   commitChangelog,
   commitDiff,
@@ -2966,8 +2968,9 @@ export class Orchestrator extends EventEmitter {
   }
 
   // The on-disk tree the review view + LSP read for a task. While the task is
-  // in flight this is the live clone (checked out at head_commit, so RIGHT-side
-  // diff line numbers map straight onto it). Once the task is adopted/merged,
+  // in flight this is the live clone (checked out at head_commit, so the ALL
+  // view's RIGHT-side diff line numbers map straight onto it; a commit view's
+  // reach it through headLineMap). Once the task is adopted/merged,
   // destroyTask wipes workspace_dir in the background (deferDestroyTask) rather
   // than before the human sees the result — so this checks lifecycle rather
   // than clone existence, otherwise a review peek that lands mid-teardown could
@@ -3959,6 +3962,22 @@ export class Orchestrator extends EventEmitter {
     } catch (e) {
       return { ref: ref || 'ALL', files: [], error: String(errorMessage(e) || e) };
     }
+  }
+
+  // Where the lines a diff has just been rendered from sit in the tree this
+  // review's *code* reads out of: the tree the language server indexed and
+  // readSourceFile reads, which is the review's head.
+  //
+  // In the ALL view the two numberings are the same one, and nothing asks. A
+  // commit-by-commit view is what this exists for: its RIGHT-side line numbers
+  // are lines of `commit`, and every commit landed since has moved them. Handed
+  // to a language server as they are, they resolved whatever identifier had
+  // drifted onto that line at head, a different symbol from the one under the
+  // reviewer's pointer, which is the bug this answers.
+  headLineMap({ source, file, commit }: { source: ReviewSource; file: string; commit: string }) {
+    const refs = this.resolveReviewSource(source).refs();
+    if (!refs.head || !commit || commit === 'ALL') return identityLineMap(file);
+    return lineMap(refs.repo, file, commit, refs.head);
   }
 
   // Reveal hidden unchanged context around a hunk (the review view's

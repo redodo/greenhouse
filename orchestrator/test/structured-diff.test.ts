@@ -1,4 +1,4 @@
-// structuredDiff/migrateLine against real git repos: the diff the review view
+// structuredDiff and the line migrations against real git repos: the diff the review view
 // renders is parsed from `git diff` porcelain output, and that output is
 // shaped by the host machine's own git config — the same ~/.gitconfig the
 // human uses interactively. Several popular settings used to corrupt the
@@ -18,7 +18,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-import { structuredDiff, migrateLine } from '../src/git.ts';
+import { structuredDiff, migrateLine, lineMap, segmentAt } from '../src/git.ts';
 
 function gitOut(dir: string, args: string[]) {
   return execFileSync('git', ['-C', dir, ...args], { encoding: 'utf8' }).trim();
@@ -112,3 +112,63 @@ test('migrateLine still reports an edited line as TOUCHED and a shrunk file as s
   assert.equal(migrateLine(dir, 'f.txt', a, b, 4), 3); // shifted up past the change
 });
 
+// lineMap is migrateLine over a whole file at once, for the review's code
+// gestures: a peek, a hover highlight or a warm prefetch resolves against the
+// tree at the review's head, while a commit-by-commit diff numbers its lines as
+// that commit did, so every gesture translates through this. Asking per line
+// would mean a `git diff` per identifier hovered.
+function mapped(dir: string, file: string, a: string, b: string, line: number) {
+  const m = lineMap(dir, file, a, b);
+  if (m.path == null) return 'GONE';
+  const seg = segmentAt(m.segments, line);
+  return seg ? line + seg.delta : 'TOUCHED';
+}
+
+test('lineMap answers for every line what migrateLine answers for one', () => {
+  const { dir, commit } = makeRepo();
+  const a = commit({ 'f.txt': 'a\nb\nc\nd\ne\nf\n' }, 'A');
+  // Lines inserted at the top, one rewritten in the middle, one deleted at the
+  // end: every kind of run a map can have, in one file.
+  const b = commit({ 'f.txt': 'X\nY\na\nb\nC2\nd\ne\n' }, 'B');
+
+  for (const line of [1, 2, 3, 4, 5, 6]) {
+    assert.equal(mapped(dir, 'f.txt', a, b, line), migrateLine(dir, 'f.txt', a, b, line), `line ${line}`);
+  }
+  assert.equal(mapped(dir, 'f.txt', a, b, 3), 'TOUCHED'); // 'c' was rewritten
+  assert.equal(mapped(dir, 'f.txt', a, b, 4), 6); // 'd', pushed down by the two new lines
+});
+
+test('lineMap follows a rename, which is the whole point of it answering a path', () => {
+  const { dir, commit } = makeRepo();
+  // Twenty similar lines, so git's rename detection has something to pair on.
+  const body = (extra: string) =>
+    extra + Array.from({ length: 20 }, (_, i) => `const line${i + 1} = ${i + 1};`).join('\n') + '\n';
+  const a = commit({ 'f.ts': body('') }, 'A');
+  const b = commit({ 'f.ts': null, 'g.ts': body('// a header comment\n') }, 'B');
+
+  const m = lineMap(dir, 'f.ts', a, b);
+  assert.equal(m.path, 'g.ts');
+  assert.equal(mapped(dir, 'f.ts', a, b, 5), 6);
+  // migrateLine deliberately doesn't: a comment thread that followed a rename
+  // would still render under the old path (there's no display_file for a line
+  // anchor), while a language server has to be asked about the name the tree
+  // knows the file by.
+  assert.equal(migrateLine(dir, 'f.ts', a, b, 5), 'GONE');
+});
+
+test('lineMap says a file head no longer has is nowhere, and an untouched one is itself', () => {
+  const { dir, commit } = makeRepo();
+  const a = commit({ 'gone.txt': 'a\nb\n', 'kept.txt': 'x\ny\n' }, 'A');
+  const b = commit({ 'gone.txt': null, 'kept.txt': 'x\ny\nz\n' }, 'B');
+
+  assert.deepEqual(lineMap(dir, 'gone.txt', a, b), { path: null, segments: [] });
+  // Appending to a file moves none of the lines already in it.
+  assert.deepEqual(lineMap(dir, 'kept.txt', a, b), {
+    path: 'kept.txt',
+    segments: [{ from: 1, to: 2, delta: 0 }, { from: 3, to: null, delta: 1 }],
+  });
+  assert.deepEqual(lineMap(dir, 'kept.txt', a, a), {
+    path: 'kept.txt',
+    segments: [{ from: 1, to: null, delta: 0 }],
+  });
+});

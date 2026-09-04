@@ -18,7 +18,7 @@ import { act, fireEvent, render, screen } from '@testing-library/react';
 import ReviewView from './ReviewView';
 import Backdrop from './backdrop';
 import type { DiffFile, ReviewSource } from './env';
-import { makeCommit, makeReviewOf } from './test-fixtures';
+import { makeCommit, makeReviewOf, stubLineMap } from './test-fixtures';
 
 const FILE: DiffFile = {
   path: 'src/foo.ts',
@@ -50,6 +50,7 @@ function installApi() {
   const api = {
     getReview: vi.fn().mockResolvedValue(makeReviewOf([FILE], { commits: COMMITS })),
     getDiff: vi.fn().mockResolvedValue({ files: [FILE] }),
+    headLineMap: vi.fn(stubLineMap),
     getDiffContext: vi.fn().mockResolvedValue({ lines: [] }),
     getConfig: vi.fn().mockResolvedValue({ settings: {} }),
     onEvent: vi.fn().mockReturnValue(() => {}),

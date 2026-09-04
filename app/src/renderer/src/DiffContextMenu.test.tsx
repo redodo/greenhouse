@@ -10,7 +10,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import ReviewView from './ReviewView';
 import type { DiffFile, DiffHunk, Review, ReviewSource } from './env';
-import { makeComment, makeCommit, makeReviewOf, makeThread } from './test-fixtures';
+import { makeComment, makeCommit, makeReviewOf, makeThread, stubLineMap } from './test-fixtures';
 
 // One hunk of two lines starting at `newStart`, tagged so each hunk's content
 // (and therefore its hash) is distinct.
@@ -80,6 +80,7 @@ function installApi(files: DiffFile[] = [THREE, SINGLE], overrides: Partial<Revi
     openInEditor: vi.fn().mockResolvedValue(true),
     // What a single commit's Files changed tab renders instead of review.diff.
     getDiff: vi.fn().mockImplementation(async () => ({ files: JSON.parse(JSON.stringify(files)) })),
+    headLineMap: vi.fn(stubLineMap),
     getDiffContext: vi.fn().mockResolvedValue({ lines: Array.from({ length: 4 }, (_, i) => `ctx line ${i}`) }),
     listSideQuestions: vi.fn().mockResolvedValue([]),
   };

@@ -4,7 +4,7 @@ import { act, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import ReviewView from './ReviewView';
 import type { DiffFile, Review } from './env';
-import { makeCommit, makeReviewOf } from './test-fixtures';
+import { makeCommit, makeReviewOf, stubLineMap } from './test-fixtures';
 
 function makeFile(path: string, mark = path): DiffFile {
   return {
@@ -50,6 +50,7 @@ function installApi() {
       ref,
       files: ref === 'ALL' ? JSON.parse(JSON.stringify(files)) : [makeFile('src/foo.ts', ref)],
     })),
+    headLineMap: vi.fn(stubLineMap),
     getConfig: vi.fn().mockResolvedValue({ settings: {} }),
     onEvent: vi.fn().mockImplementation((cb: (evt: { name: string; data: any }) => void) => {
       emit = cb;

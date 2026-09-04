@@ -18,6 +18,7 @@ import type {
   Commit,
   Config,
   DiffFile,
+  LineMap,
   Message,
   Project,
   Review,
@@ -105,6 +106,15 @@ export function makeReviewOf(
   overrides: Partial<Review> = {},
 ): Review & { task: Task } {
   return makeReview({ diff: { files }, ...overrides });
+}
+
+// The `headLineMap` answer for a diff whose lines are already the tree's, which
+// is what any test not *about* commit-by-commit line drift wants from it: the
+// file under its own name, every line where it is (tree-lines.ts). A commit
+// view leaves the peek and hover gestures inert until this resolves, so a test
+// that renders one has to answer it.
+export async function stubLineMap(_source: unknown, file: string): Promise<LineMap> {
+  return { path: file, segments: [{ from: 1, to: null, delta: 0 }] };
 }
 
 export function makeFile(overrides: Partial<DiffFile> = {}): DiffFile {

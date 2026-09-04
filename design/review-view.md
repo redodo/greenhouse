@@ -318,6 +318,37 @@ map_line(L, diff):
   anchor** against the current target — never A→B→C incrementally — so errors
   don't accumulate.
 
+### The same walk, for a click
+
+A comment anchor is not the only thing that needs carrying forward. Everything
+the review does *with code* (a peek, the hover highlight that offers it, the
+warm prefetch behind that highlight) resolves against the tree at the current
+head, because that is the checkout the language server indexed and the one
+`readSourceFile` reads. The ALL view's RIGHT-side line numbers are lines of that
+very commit, so they need no translation and got none. A **commit-by-commit**
+view's are lines of the commit being read, and once a later commit on the branch
+has added or removed anything above them, the tree holds the reviewer's line
+somewhere else: clicking an identifier asked the server about whatever had
+drifted onto that line number at head, and the sheet came back about a symbol
+nobody had clicked.
+
+So a commit view asks for the file's whole map once (`headLineMap` →
+`git.ts`'s `lineMap`, the `map_line` walk above run over every line rather than
+one) and every gesture translates through it. Two things differ from a thread
+anchor's migration, both because a gesture names a place in a tree rather than
+annotating a diff:
+
+- **A rename is followed.** The tree knows the file by the name it has at head,
+  and a language server asked about the old one answers nothing. A line anchor
+  still goes `outdated` on a rename instead, since it has no `display_file` to
+  move to.
+- **A rewritten line is inert, not outdated.** There is nothing to mark: the
+  line simply has no counterpart at head, so it offers no hover highlight and
+  nothing to click, exactly as a LEFT-side line does. Resolving the wrong
+  identifier is worse than resolving none.
+
+The renderer side is `app/src/renderer/src/tree-lines.ts`.
+
 ### Migration outcomes → thread status / display
 
 | Outcome    | `status`   | UI treatment                                                        |

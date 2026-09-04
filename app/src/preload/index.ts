@@ -392,6 +392,8 @@ const api = {
     ipcRenderer.invoke('orchestrator:cmd', 'getDiff', { source, ref }),
   getDiffContext: (source: ReviewSource, ref: string, filePath: string, fromLine: number, count: number) =>
     ipcRenderer.invoke('orchestrator:cmd', 'getDiffContext', { source, ref, filePath, fromLine, count }),
+  headLineMap: (source: ReviewSource, file: string, commit: string) =>
+    ipcRenderer.invoke('orchestrator:cmd', 'headLineMap', { source, file, commit }),
   setFileViewed: (source: ReviewSource, file: string, hash: string | null) =>
     ipcRenderer.invoke('orchestrator:cmd', 'setFileViewed', { source, file, hash }),
   setHunkViewed: (source: ReviewSource, file: string, hash: string, viewed: boolean) =>

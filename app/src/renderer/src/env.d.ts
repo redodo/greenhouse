@@ -279,6 +279,15 @@ export type Review = {
   baseRemote: string | null;
 };
 export type DiffResult = { ref: string; files: DiffFile[]; error?: string };
+
+// Mirrors orchestrator/src/git.ts's LineSegment/LineMap: where the lines of a
+// file as some commit numbered them sit in the tree the review's code gestures
+// resolve against. One entry per run of lines the commits in between left
+// alone, `to: null` on the run that reaches the end of the file; a line in no
+// run at all was rewritten and has no counterpart there. `path: null` says the
+// file itself is not in that tree.
+export type LineSegment = { from: number; to: number | null; delta: number };
+export type LineMap = { path: string | null; segments: LineSegment[] };
 export type ActivityItem = {
   kind: 'text' | 'tool' | 'result' | 'done';
   tool?: string;
@@ -979,6 +988,7 @@ declare global {
         fromLine: number,
         count: number,
       ): Promise<{ lines: string[] }>;
+      headLineMap(source: ReviewSource, file: string, commit: string): Promise<LineMap>;
       setFileViewed(source: ReviewSource, file: string, hash: string | null): Promise<void>;
       setHunkViewed(source: ReviewSource, file: string, hash: string, viewed: boolean): Promise<void>;
       getActivity(taskId: string): Promise<{ items: ActivityItem[] }>;
