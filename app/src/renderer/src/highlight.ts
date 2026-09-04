@@ -7,12 +7,17 @@ import hljs from 'highlight.js'; // full bundle: covers Dockerfile, ini/toml, ko
 import 'highlight.js/styles/base16/gruvbox-dark-hard.css';
 import hcl from './hcl-lang';
 import hurl from './hurl-lang';
+import markdownLang from './markdown-lang';
 
 // highlight.js has no bundled Terraform/HCL or Hurl grammar (see hcl-lang.ts,
 // hurl-lang.ts), unlike every other language below which ships with the 'full
 // bundle' import above.
 hljs.registerLanguage('hcl', hcl);
 hljs.registerLanguage('hurl', hurl);
+// Markdown *is* in that bundle; this replaces it with the same grammar taught to
+// reach for an inline code span before it reaches for emphasis, so a `_` between
+// backticks stays text (markdown-lang.ts).
+hljs.registerLanguage('markdown', markdownLang);
 
 // Map file extensions to highlight.js languages (any grammar in the full
 // bundle imported above, plus the two registered here; an extension that isn't

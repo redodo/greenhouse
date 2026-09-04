@@ -147,6 +147,50 @@ describe('highlightFencedCode (hurl)', () => {
   });
 });
 
+describe('highlightFencedCode (markdown)', () => {
+  it('keeps an inline code span out of emphasis, in a heading and in prose', () => {
+    // An `_` between backticks used to open an italic run that swallowed
+    // everything up to the next `_`, three lines down and inside another code
+    // span (markdown-lang.ts).
+    const out = highlightFencedCode(
+      [
+        '### `read_df(uris)`',
+        '',
+        'Reads JSON Lines from one or more URIs into a single `DataFrame`. This is',
+        'what an exporter calls on the `gs_files` it is handed:',
+      ].join('\n'),
+      'markdown',
+    );
+    expect(out).toContain('<span class="hljs-code">`read_df(uris)`</span>');
+    expect(out).toContain('<span class="hljs-code">`gs_files`</span>');
+    expect(out).not.toContain('hljs-emphasis');
+  });
+
+  it('still reads emphasis, bold and a fence outside a code span', () => {
+    const out = highlightFencedCode('a *star* and _under_ and **bold** run', 'markdown');
+    expect(out).toContain('<span class="hljs-emphasis">*star*</span>');
+    expect(out).toContain('<span class="hljs-emphasis">_under_</span>');
+    expect(out).toContain('<span class="hljs-strong">**bold**</span>');
+    // A ``` fence stays one code block (reopened per line, as every multi-line
+    // token is) rather than being cut short by the inline span.
+    expect(highlightFencedCode('```js\nconst a_b = 1;\n```', 'markdown')).toBe(
+      ['```js', 'const a_b = 1;', '```'].map((l) => `<span class="hljs-code">${l}</span>`).join('\n'),
+    );
+  });
+
+  it('leaves a setext heading its underline', () => {
+    // The code span starts on the same character the heading's own lookahead
+    // does, so it goes in behind that one.
+    const out = highlightFencedCode('`a_b` title\n===========\n\nbody', 'markdown');
+    expect(out.split('\n')).toEqual([
+      '<span class="hljs-section"><span class="hljs-code">`a_b`</span> title</span>',
+      '<span class="hljs-section">===========</span>',
+      '',
+      'body',
+    ]);
+  });
+});
+
 describe('parseMarkdownSegments', () => {
   it('splits fenced code from surrounding prose in order', () => {
     const segs = parseMarkdownSegments('doc\n```ts\nconst x = 1\n```\nmore');

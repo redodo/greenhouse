@@ -491,13 +491,16 @@ function pythonApi(): StubApi {
 }
 
 // ---------------------------------------------------------------------------
-// markdown-prose — a hunk in a **Markdown** file, the surface where the
-// type-reference heuristic (highlight.ts markTypeRefs) has no code to help:
-// every sentence-initial capital in a design doc is a bare PascalCase word, so
-// a .md diff came out speckled in the type colour. Real content, straight out
-// of this repo's design/review-view.md, and its getDiffContext/readSourceFile
-// serve the same lines, so the whole-file sheet the path opens reads the same
-// as the diff does.
+// markdown-prose — a hunk in a **Markdown** file, covering the two things the
+// Markdown grammar gets asked to do here. One is the type-reference heuristic
+// (highlight.ts markTypeRefs), which has no code to work with: every
+// sentence-initial capital in a design doc is a bare PascalCase word, so a .md
+// diff came out speckled in the type colour. The other is a code span holding a
+// `_` (the blockquote's `reply_to_comment`), which used to open an italic run
+// that ran on over every line after it, see markdown-lang.ts. Real content,
+// straight out of this repo's design/review-view.md, and its
+// getDiffContext/readSourceFile serve the same lines, so the whole-file sheet
+// the path opens reads the same as the diff does.
 // ---------------------------------------------------------------------------
 
 const MD_PATH = 'design/review-view.md';
@@ -555,30 +558,33 @@ const MD_FILES: DiffFile[] = [
     path: MD_PATH,
     hunks: [
       {
-        oldStart: 28,
-        oldCount: 15,
-        newStart: 28,
-        newCount: 17,
-        header: '## 1. Concepts',
+        oldStart: 5,
+        oldCount: 20,
+        newStart: 5,
+        newCount: 20,
+        header: '# Review View — Data Model',
         lines: [
-          mdCtx(28),
-          mdCtx(29),
-          mdCtx(30),
-          mdCtx(31),
-          mdCtx(32),
-          mdCtx(33),
-          { type: 'del', oldNo: 34, newNo: null, text: '  Nothing stores that snippet: it is recomputed from the current diff.' },
-          { type: 'add', oldNo: null, newNo: 34, text: MD_LINES[33] },
-          { type: 'add', oldNo: null, newNo: 35, text: MD_LINES[34] },
-          { type: 'add', oldNo: null, newNo: 36, text: MD_LINES[35] },
-          mdCtx(37),
-          mdCtx(38),
-          mdCtx(39),
-          mdCtx(40),
-          mdCtx(41),
-          mdCtx(42),
-          mdCtx(43),
-          mdCtx(44),
+          mdCtx(5),
+          mdCtx(6),
+          mdCtx(7),
+          mdCtx(8),
+          { type: 'del', oldNo: 9, newNo: null, text: '> (`reply_to_comment`) mutates the' },
+          { type: 'add', oldNo: null, newNo: 9, text: MD_LINES[8] },
+          mdCtx(10),
+          mdCtx(11),
+          mdCtx(12),
+          mdCtx(13),
+          mdCtx(14),
+          mdCtx(15),
+          mdCtx(16),
+          mdCtx(17),
+          mdCtx(18),
+          mdCtx(19),
+          mdCtx(20),
+          mdCtx(21),
+          mdCtx(22),
+          mdCtx(23),
+          mdCtx(24),
         ],
       },
     ],
