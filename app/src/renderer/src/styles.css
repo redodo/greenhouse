@@ -1846,6 +1846,18 @@ html.project-dragging body {
 .project-item {
   padding: 4px 2px;
   margin: 0 2px;
+  /* The fill that square paints when the item is hovered, selected or
+     right-clicked is drawn in the same shape as the icon standing in it (see
+     .rail-avatar below), rather than in .rail-item's 10px rounded rectangle: a
+     strip of superellipse discs whose highlight is a rounded rectangle reads as
+     two unrelated shapes at 5px from each other. `corner-shape: squircle` with
+     `border-radius: 50%` on this 40px box is the disc's own superellipse scaled
+     by 40/30, so the highlight and the disc differ in size and in nothing else.
+     The selection stripe, the badge and the hit area are all measured from this
+     box and none of them move: a corner shape changes what the box paints, not
+     where its edges are. */
+  corner-shape: squircle;
+  border-radius: 50%;
 }
 /* That box is what the item *draws*; what it *answers to* is bigger. The item
    is 44px of a 56px rail (the rail's own 6px of padding on either side is not
