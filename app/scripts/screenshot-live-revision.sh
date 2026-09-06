@@ -125,9 +125,16 @@ await run(async (page) => {
   await page.rightClickAt(row.x, row.y);
   await page.waitFor(`!!document.querySelector('.ctx-menu-pop')`, { what: 'the row’s menu' });
   await page.wait(300); // the popover-in animation
-  const first = await page.evalJs(`document.querySelector('.ctx-menu-pop .mm-item').innerText`);
-  if (first.trim() !== 'Open Live Revision') {
-    throw new Error(`the row menu does not lead with the Live Revision: ${JSON.stringify(first)}`);
+  // The launch sits directly under Open in new window (§5.3), the other item
+  // that opens a window on this request, and that pair is what this shot is of.
+  const lead = JSON.parse(
+    await page.evalJs(
+      `JSON.stringify([...document.querySelectorAll('.ctx-menu-pop .mm-item')]
+         .slice(0, 2).map((i) => i.innerText.trim()))`,
+    ),
+  );
+  if (lead[1] !== 'Open Live Revision') {
+    throw new Error(`the row menu does not offer the Live Revision under Open in new window: ${JSON.stringify(lead)}`);
   }
   await page.shot(`${out}-menu.png`, { clip: { x: 0, y: 0, width: 720, height: 320, scale: 2 } });
   await page.pressEscape();
