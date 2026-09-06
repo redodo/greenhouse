@@ -3,11 +3,17 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import LiveRevisionWindow from './LiveRevisionWindow';
+import TitleBar from './TitleBar';
 
 // The window a Live Revision runs in (design/live-revision-spike.md §5.3): it
 // launches as it opens, and the wait is legible while it does — the build's own
 // log while it builds, the container's while it starts, and the failure itself
 // rather than a blank frame. The button that opens it is LiveRevision.test.tsx.
+//
+// The window is all frame: it names the revision through the title, which is the
+// window's own title bar strip, and offers "Open in browser" as a button in that
+// strip (titlebar-action.ts). The tests that need the button therefore render a
+// TitleBar beside the window, the way main.tsx does.
 
 afterEach(cleanup);
 
@@ -29,6 +35,9 @@ function installApi(over: Record<string, unknown> = {}): Record<string, ReturnTy
     forgetPreviewOrigin: vi.fn().mockResolvedValue(true),
     serverExitInfo: vi.fn().mockResolvedValue(null),
     onEvent: vi.fn(() => () => {}),
+    // What a TitleBar rendered beside the window calls (see below).
+    setTitleBarColors: vi.fn(),
+    onFullScreen: vi.fn(() => () => {}),
     ...over,
   } as Record<string, ReturnType<typeof vi.fn>>;
   (window as unknown as { api: unknown }).api = api;
@@ -56,8 +65,9 @@ it('shows the build log while it builds, then frames the running revision', asyn
   // Opening the window IS the launch — nothing else is pressed.
   await waitFor(() => expect(api.launchLiveRevision).toHaveBeenCalledWith(SOURCE));
   expect(screen.getByText(/Building the image/)).toBeTruthy();
-  // …and it names the revision it is of, in the header and in the window title.
-  expect(document.querySelector('.preview-modal-label')?.textContent).toBe('Rename two');
+  // …and it names the revision it is of, in the window title, which is all the
+  // naming there is now that the window has no header bar of its own.
+  expect(document.querySelector('.preview-modal-head')).toBeNull();
   expect(document.title).toBe('Live Revision — Rename two');
 
   // The build narrates itself into the loader — the long wait is the build, and
@@ -162,4 +172,46 @@ it('says so rather than launching nothing when its own URL carried no source', a
   await waitFor(() => expect(screen.getByText(/opened without a revision/)).toBeTruthy());
   expect(api.launchLiveRevision).not.toHaveBeenCalled();
   expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
+});
+
+// "Open in browser" was the one part of the removed header bar the title bar
+// could not already do, so the window publishes it as a button in the strip
+// (titlebar-action.ts). It arrives with the running revision: while the image is
+// still building there is no port to open.
+it('offers "Open in browser" in the title bar once the revision is running', async () => {
+  let resolveLaunch: ((v: { url: string; hostPort: number }) => void) | null = null;
+  const api = installApi({
+    launchLiveRevision: vi.fn(
+      () => new Promise((res) => (resolveLaunch = res as typeof resolveLaunch)),
+    ),
+  });
+  render(
+    <>
+      <TitleBar />
+      <LiveRevisionWindow source={SOURCE} label="Rename two" />
+    </>,
+  );
+
+  await waitFor(() => expect(api.launchLiveRevision).toHaveBeenCalled());
+  expect(screen.queryByRole('button', { name: 'Open in browser' })).toBeNull();
+
+  await act(async () => resolveLaunch?.({ url: 'http://127.0.0.1:20011/', hostPort: 20011 }));
+  const button = await screen.findByRole('button', { name: 'Open in browser' });
+  expect(button.closest('.titlebar')).toBeTruthy();
+
+  await userEvent.click(button);
+  expect(api.openExternal).toHaveBeenCalledWith('http://127.0.0.1:20011/');
+});
+
+// The store the button goes through is module-level rather than a prop, so a
+// strip that kept it would go on offering a port that nothing serves any more.
+it('takes the button away with the window that offered it', async () => {
+  const api = installApi();
+  render(<TitleBar />);
+  const win = render(<LiveRevisionWindow source={SOURCE} label="Rename two" />);
+  await waitFor(() => expect(api.launchLiveRevision).toHaveBeenCalled());
+  await screen.findByRole('button', { name: 'Open in browser' });
+
+  win.unmount();
+  await waitFor(() => expect(screen.queryByRole('button', { name: 'Open in browser' })).toBeNull());
 });

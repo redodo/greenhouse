@@ -1,7 +1,9 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import type { LiveRevisionPhase, LiveRevisionSource, LiveRevisionStatus } from './env';
 import { BuildLog } from './build-log';
-import { PreviewFrame, PreviewHead } from './preview-modal';
+import { OpenExternalIcon } from './icons';
+import { PreviewFrame } from './preview-modal';
+import { useSetTitleBarAction } from './titlebar-action';
 import ServerCrashBanner from './ServerCrashBanner';
 import ErrorBoundary from './ErrorBoundary';
 
@@ -15,6 +17,11 @@ import ErrorBoundary from './ErrorBoundary';
 // Codebase tab or the pull request it came from — and closing the window is what
 // tells the orchestrator to start reclaiming the container (main/index.ts's
 // `openLiveRevisionWindow`, on the window's `closed`).
+//
+// The frame fills the window. What is running, where it is served and the button
+// that opens it there used to be a bar of this window's own above the frame; the
+// title bar names the revision already, so that bar is gone and the button it
+// held is now in the strip (titlebar-action.ts).
 
 // What the loader says per phase. The build is the long wait and the only one with
 // anything to read, so it gets the log box; the two short phases just say what
@@ -51,6 +58,24 @@ export default function LiveRevisionWindow({
   useEffect(() => {
     document.title = `Live Revision — ${label}`;
   }, [label]);
+
+  // "Open in browser", in the strip rather than in a bar of this window's own.
+  // Offered only once the revision is up, since a port that is not answering yet
+  // is nothing to open, and the tip is where the URL that bar printed now goes.
+  const url = live?.url;
+  const openInBrowser = useMemo(
+    () =>
+      url
+        ? {
+            label: 'Open in browser',
+            tip: `Open ${url} in your browser`,
+            icon: <OpenExternalIcon />,
+            onClick: () => void window.api.openExternal(url),
+          }
+        : null,
+    [url],
+  );
+  useSetTitleBarAction(openInBrowser);
 
   useEffect(() => {
     if (!source) return;
@@ -113,7 +138,6 @@ export default function LiveRevisionWindow({
   return (
     <main className="live-revision-window">
       <ServerCrashBanner />
-      <PreviewHead label={label} url={live?.url} />
       {/* A popout has no sidebar to fall back on, but the boundary still beats a
           blank window: it names what threw and offers the reload. */}
       <ErrorBoundary label="Live Revision">

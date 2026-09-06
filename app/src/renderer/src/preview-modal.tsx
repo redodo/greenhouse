@@ -7,16 +7,18 @@ import Backdrop from './backdrop';
 //
 // Two surfaces use it: an agent's live demo (DemoCard), which frames it in
 // the modal below, and a whole Live Revision (LiveRevisionWindow.tsx), which
-// gets a window of its own instead of a modal.
+// gets a window of its own instead of a modal and so takes the frame alone,
+// without the head this modal puts above it.
 //
 // The iframe origin (127.0.0.1:<hostPort>) is never the app's own, so
 // `allow-same-origin` only grants the demo access to itself, not to Greenhouse.
 const IFRAME_SANDBOX =
   'allow-scripts allow-same-origin allow-forms allow-popups allow-modals allow-pointer-lock';
 
-/** The bar above the frame: what is being shown, where it is served, and the
-    caller's own actions (the modal's Close) after "Open in browser". */
-export function PreviewHead({
+/** The bar above the modal's frame: what is being shown, where it is served,
+    "Open in browser", and the modal's own Close after it. The window has no such
+    bar; its title bar holds the label and the button (LiveRevisionWindow.tsx). */
+function PreviewHead({
   label,
   url,
   children,

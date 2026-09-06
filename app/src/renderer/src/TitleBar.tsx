@@ -3,6 +3,7 @@ import { ArrowLeftIcon, ArrowRightIcon } from './icons';
 import { useHoverTip } from './hover-tip';
 import { chordLabel } from './shortkey-list';
 import { useNavControls } from './nav-history';
+import { useTitleBarAction, type TitleBarAction } from './titlebar-action';
 
 // The app's own title bar (design/window-chrome.md): every window is created
 // with the operating system's hidden, so this strip is what replaces it. It is
@@ -41,7 +42,7 @@ function TitleBarNav(): React.ReactElement {
   return (
     <div className="titlebar-nav">
       <button
-        className="titlebar-nav-btn"
+        className="titlebar-btn"
         aria-label="Back"
         disabled={!nav?.canBack}
         onClick={() => {
@@ -54,7 +55,7 @@ function TitleBarNav(): React.ReactElement {
         {backTip.tip}
       </button>
       <button
-        className="titlebar-nav-btn"
+        className="titlebar-btn"
         aria-label="Forward"
         disabled={!nav?.canForward}
         onClick={() => {
@@ -70,12 +71,41 @@ function TitleBarNav(): React.ReactElement {
   );
 }
 
+// The one button the route showing in this window has asked for
+// (titlebar-action.ts), in the same corner and the same gutters as the pair
+// above: the Live Revision window's "Open in browser", which has no header bar
+// of its own to sit in. Only the icon is drawn, so the hover tip is what says
+// both what the button does and where the revision is being served.
+function TitleBarActionButton({ action }: { action: TitleBarAction }): React.ReactElement {
+  const tip = useHoverTip(action.tip, { placement: 'below', align: 'center' });
+  return (
+    <div className="titlebar-action">
+      <button
+        className="titlebar-btn"
+        aria-label={action.label}
+        onClick={() => {
+          tip.hide();
+          action.onClick();
+        }}
+        {...tip.triggerProps}
+      >
+        {action.icon}
+        {tip.tip}
+      </button>
+    </div>
+  );
+}
+
 // `nav` asks for those two buttons. It is the route's business rather than the
 // strip's — only the main app has anywhere to go back to — and main.tsx answers
 // it there, so the pair has its place in the strip from the first paint instead
 // of pushing the title sideways once App's chunk has loaded.
 export default function TitleBar({ nav = false }: { nav?: boolean }): React.ReactElement {
   const [title, setTitle] = useState(document.title);
+  // Unlike `nav`, this is not the window's to decide: the action exists only
+  // once the route has something to offer (a Live Revision that is running),
+  // which is minutes after the window painted.
+  const action = useTitleBarAction();
 
   // Every route sets document.title for the taskbar entry, so the strip follows
   // that rather than being told the title a second way.
@@ -111,8 +141,9 @@ export default function TitleBar({ nav = false }: { nav?: boolean }): React.Reac
   );
 
   return (
-    <div className={`titlebar${nav ? ' has-nav' : ''}`}>
+    <div className={`titlebar${nav ? ' has-nav' : ''}${action ? ' has-action' : ''}`}>
       {nav && <TitleBarNav />}
+      {action && <TitleBarActionButton action={action} />}
       <span className="titlebar-title">{title}</span>
     </div>
   );

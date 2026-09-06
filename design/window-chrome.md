@@ -231,6 +231,36 @@ as its own lazy chunk, so leaving the strip to notice a history appearing would
 have the buttons arrive a beat after the window painted (and, on macOS, the
 title re-truncate when they did).
 
+## A route's own button in the strip
+
+The Live Revision window (`design/live-revision-spike.md` §5.3) frames a whole
+running application and nothing else. What it used to say about that application
+sat in a bar of its own above the frame: the revision's label, the loopback URL
+it is served on, and an "Open in browser" button. The strip a few pixels above
+that bar was already showing a title built from the same label, so the bar is
+gone, the frame fills the window under the strip, and the button is an icon
+button in the strip's left corner.
+
+Which button that is comes from the route rather than from the window. What it
+opens does not exist until the revision's container answers on its port, which is
+minutes after the window painted, so this cannot be a prop the way `nav` is.
+`titlebar-action.ts` is the same shape of module-level store `nav-history.ts`
+uses for the pair above, and for the same reason: the strip is a sibling of the
+route in `main.tsx` rather than its parent. The strip draws the action a route
+has published, or nothing.
+
+It is drawn in the same corner, in a band with the same 6 pixel gutters and the
+same `margin-left: env(titlebar-area-x, 78px)`, so everything the per-platform
+asymmetry above says about the nav band holds for it unchanged, and the title
+reserves the band's width (`--titlebar-action-w`, 32 pixels for one 20 pixel
+button) on both sides exactly as it reserves the rail's width for back and
+forward. No window has both bands: back and forward belong to the main window,
+and an action is offered by a popout's route.
+
+Only the icon is drawn, so the hover tip is what names the action, and it says
+the URL as well: that is the one thing the removed bar showed which the strip
+does not, and a human reading it is about to open it anyway.
+
 ## The border around the window
 
 Hiding the title bar also changes who draws the window's frame, which is visible

@@ -10,6 +10,11 @@
 <html data-theme="blue" data-mode="dark">
   <head>
     <meta charset="utf-8" />
+    <!-- The strip on the `?window=1` page follows document.title through this
+         element, as it does in the app's own index.html: a page without one has
+         nothing for TitleBar's MutationObserver to watch, and the strip stays
+         blank while the window names its revision. -->
+    <title>Greenhouse</title>
     <link rel="stylesheet" href="../src/renderer/src/styles.css" />
     <style>
       html,

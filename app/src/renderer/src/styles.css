@@ -1371,6 +1371,10 @@ samp {
    stay reachable while a sheet is open. */
 .titlebar {
   height: var(--titlebar-h);
+  /* The width of the action band below: one 20px button inside the same 6px
+     gutters the nav band keeps. Declared here because the title, which is a
+     sibling of the band, is what has to reserve it. */
+  --titlebar-action-w: 32px;
   display: flex;
   align-items: center;
   background: var(--nav-rail);
@@ -1436,7 +1440,27 @@ samp {
 .titlebar.has-nav .titlebar-title {
   --titlebar-left: calc(env(titlebar-area-x, 78px) + var(--rail-w));
 }
-.titlebar-nav-btn {
+/* The one button the route in this window has asked the strip for
+   (titlebar-action.ts): the Live Revision window's "Open in browser", which has
+   no header bar of its own to sit in. Same corner and same gutters as the nav
+   band above, so a window's own controls are always in one place, and the same
+   keep-out arithmetic for the title. A window never has both: back and forward
+   belong to the main window, and an action is offered by a popout's route. */
+.titlebar-action {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--titlebar-action-w);
+  padding-inline: 6px;
+  margin-left: env(titlebar-area-x, 78px);
+  app-region: no-drag;
+}
+.titlebar.has-action .titlebar-title {
+  --titlebar-left: calc(env(titlebar-area-x, 78px) + var(--titlebar-action-w));
+}
+/* Every icon button in the strip: the nav pair and the route's action alike. */
+.titlebar-btn {
   flex: 0 0 auto;
   display: flex;
   align-items: center;
@@ -1449,12 +1473,12 @@ samp {
   background: none;
   color: var(--muted);
 }
-.titlebar-nav-btn:hover:not(:disabled) {
+.titlebar-btn:hover:not(:disabled) {
   background: var(--rail-hover);
   border-color: transparent; /* the global button:hover paints an accent one */
   color: var(--text);
 }
-.titlebar-nav-btn:focus-visible:not(:disabled) {
+.titlebar-btn:focus-visible:not(:disabled) {
   border-color: var(--accent);
   outline: none;
 }
@@ -4520,10 +4544,10 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   flex-shrink: 0;
 }
 /* The Live Revision window (LiveRevisionWindow.tsx): the OS window IS the frame,
-   as it is for .config-window above, so the head and the frame fill it directly
-   instead of sitting on a floating card. Both of those are the modal's own parts
-   (.preview-modal-head / -frame / -loading), which is why this needs nothing but
-   the column they stack in. */
+   as it is for .config-window above, so the frame fills it directly instead of
+   sitting on a floating card, under the window's own title bar and nothing else.
+   The frame is the modal's own part (.preview-modal-frame / -loading), which is
+   why this needs nothing but the column it fills. */
 .live-revision-window {
   display: flex;
   flex-direction: column;

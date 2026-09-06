@@ -21,6 +21,7 @@
 #   <out>-building.png  the window, with podman's own build log under the phase
 #   <out>-starting.png  the same box, continuing with the container's own output
 #   <out>-live.png      the revision running in the window
+#   <out>-titlebar.png  that window's strip, which holds its Open in browser
 #   <out>-codebase.png  the Codebase tab, where it waits for a revision to be picked
 #   <out>-settings.png  Configuration → Containers, holding all four timeouts
 #
@@ -96,7 +97,11 @@ harness_bundle scripts/harness-live-revision.tsx
 # Held in a variable because the capture navigates back to it with `&window=1`
 # for the window half.
 HARNESS_URL="file://$(pwd)/scripts/harness-live-revision.html?port=${LIVE_PORT}"
-harness_start "$HARNESS_URL"
+# …in a window created the way the app creates one, because the window half's
+# subject includes the title bar strip: in Electron's default frame the page is
+# told no window-controls geometry and the strip's left band falls back to its
+# 78px macOS inset (harness_start_titlebar, lib/harness-window.js).
+harness_start_titlebar "$HARNESS_URL"
 
 CDP_PORT="$PORT" OUTBASE="$OUTBASE" MODE="$MODE" FRAMEDIR="$FRAMEDIR" HARNESS_URL="$HARNESS_URL" \
   node --input-type=module <<'EOF'
@@ -207,6 +212,34 @@ await run(async (page) => {
   await page.wait(2000); // …and let the framed revision paint
   await page.shot(`${out}-live.png`);
 
+  // 7. The window is all frame: what it is showing is the title, and the one
+  //    thing the header bar above the frame used to add is now a button in the
+  //    strip (titlebar-action.ts).
+  if (await page.evalJs(`document.querySelector('.preview-modal-head') ? 'yes' : 'no'`) === 'yes') {
+    throw new Error('the window still draws a header bar above the frame');
+  }
+  await page.waitFor(`!!document.querySelector('.titlebar-action button')`, {
+    what: 'the strip’s Open in browser button',
+  });
+  // The band begins where the platform's own window controls end: 0 on Windows
+  // and Linux, the traffic lights' width on macOS (design/window-chrome.md). The
+  // window above reports that geometry, so this is the placement the app gets.
+  const band = JSON.parse(
+    await page.evalJs(`(() => {
+      const probe = document.createElement('div');
+      probe.style.cssText = 'position:absolute;left:env(titlebar-area-x, 78px)';
+      document.body.appendChild(probe);
+      const areaX = probe.getBoundingClientRect().x;
+      probe.remove();
+      const x = document.querySelector('.titlebar-action').getBoundingClientRect().x;
+      return JSON.stringify({ areaX, x });
+    })()`),
+  );
+  if (band.x !== band.areaX) {
+    throw new Error(`the action band starts at ${band.x}, not at the window controls' edge (${band.areaX})`);
+  }
+  await page.shot(`${out}-titlebar.png`, { clip: await page.clipOf('.titlebar', { scale: 2 }) });
+
   await cast.stop();
   const dir = process.env.FRAMEDIR;
   cast.write(dir);
@@ -216,7 +249,7 @@ EOF
 
 if [ "$MODE" = "gif" ]; then
   harness_gif "$FRAMEDIR" "$OUT" 24 1000
-  echo "wrote $OUT (+ ${OUTBASE}-header/-menu/-building/-starting/-live/-codebase/-settings.png)"
+  echo "wrote $OUT (+ ${OUTBASE}-header/-menu/-building/-starting/-live/-titlebar/-codebase/-settings.png)"
 else
   cp "${OUTBASE}-live.png" "$OUT"
   echo "wrote $OUT (+ the other -*.png states)"

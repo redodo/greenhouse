@@ -633,6 +633,16 @@ conversation rather than a whole revision, and both take it from one
 `PreviewFrame` — including the origin-forgetting §4.1 ends on, which is a
 property of framing a recycled loopback port and not of the modal.
 
+*(Amended once more, on a later request:)* the window has no head of its own
+above that frame. The modal's `PreviewHead` came along with the frame at first,
+and in a window it repeated the title bar: the label it printed is the label the
+window's own strip already names the revision with. So the frame now fills the
+window under the strip, and the one part of the head the strip could not do,
+"Open in browser", is a button in the strip instead (`titlebar-action.ts`, and
+`window-chrome.md`'s "A route's own button in the strip"). The URL the head
+printed is what that button's hover tip says. `PreviewHead` stays where it
+started, above the demo modal's frame, which has no title bar over it.
+
 The same launch is also offered on a **request's right-click menu**, directly
 under its Open in new window item, so a revision can be run without opening the
 request first. The two sit together because both open a window on that request. The menu shows

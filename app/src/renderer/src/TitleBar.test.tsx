@@ -1,7 +1,9 @@
 import React from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import TitleBar from './TitleBar';
+import { useSetTitleBarAction } from './titlebar-action';
 
 function installApi() {
   const api = {
@@ -68,5 +70,48 @@ describe('TitleBar', () => {
 
     act(() => fullScreenListeners.forEach((l) => l(false)));
     expect(document.documentElement.hasAttribute('data-fullscreen')).toBe(false);
+  });
+
+  // A route can ask the strip for one button of its own (titlebar-action.ts):
+  // the Live Revision window's "Open in browser", which has no header bar left
+  // to sit in. The strip is a sibling of the route rather than its parent, so
+  // this goes through a module-level store and has to be given up again when the
+  // route offering it goes.
+  it('draws the button the route offers, and gives it up with the route', async () => {
+    installApi();
+    const onClick = vi.fn();
+    function Route({ offer }: { offer: boolean }): null {
+      useSetTitleBarAction(
+        React.useMemo(
+          () =>
+            offer
+              ? { label: 'Open in browser', tip: 'Open it', icon: <svg />, onClick }
+              : null,
+          [offer],
+        ),
+      );
+      return null;
+    }
+    const { rerender } = render(
+      <>
+        <TitleBar />
+        <Route offer />
+      </>,
+    );
+
+    const button = await screen.findByRole('button', { name: 'Open in browser' });
+    // The title reserves room for the band, so the strip has to say it is there.
+    expect(document.querySelector('.titlebar.has-action')).toBeTruthy();
+    await userEvent.click(button);
+    expect(onClick).toHaveBeenCalled();
+
+    rerender(
+      <>
+        <TitleBar />
+        <Route offer={false} />
+      </>,
+    );
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Open in browser' })).toBeNull());
+    expect(document.querySelector('.titlebar.has-action')).toBeNull();
   });
 });

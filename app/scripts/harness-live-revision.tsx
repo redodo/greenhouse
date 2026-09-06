@@ -9,10 +9,15 @@
 // orchestrator broadcasts it, and the URL the frame ends up on is a container
 // this capture's own script really built and published (`?port=` on the page),
 // so what the window frames is a Live Revision rather than a picture of one.
+//
+// The window page mounts a TitleBar above the route as main.tsx does, because
+// the window's own strip is part of what it shows: it names the revision, and it
+// holds the "Open in browser" the window offers it (titlebar-action.ts).
 import React from 'react';
 import { createRoot } from 'react-dom/client';
 import App from '../src/renderer/src/App';
 import LiveRevisionWindow from '../src/renderer/src/LiveRevisionWindow';
+import TitleBar from '../src/renderer/src/TitleBar';
 import { makeConfig, makeProject, makeSettings, makeTask } from '../src/renderer/src/test-fixtures';
 import { installStubApi } from './lib/stub-api';
 import type { Task } from '../src/renderer/src/env';
@@ -149,6 +154,12 @@ installStubApi({
     return { url: LIVE_URL, hostPort: Number(new URL(LIVE_URL).port) };
   },
   closeLiveRevision: async () => ({ key: KEY }),
+  // The strip's own three calls. `onFullScreen` has to answer with a real
+  // unsubscribe: the stub's catch-all resolves a promise, which React would take
+  // for an effect cleanup and call.
+  setTitleBarColors: () => {},
+  onFullScreen: () => () => {},
+  openExternal: async () => true,
   // Pressing the button (or picking the row menu's first item) asks the main
   // process for a window; here it is recorded so the capture can assert that
   // the press really asked for one, and nothing is framed in the page itself.
@@ -189,7 +200,10 @@ document.documentElement.dataset.mode = 'dark';
 // and the revision it ends up framing are the ones above.
 createRoot(document.getElementById('root')!).render(
   params.get('window') ? (
-    <LiveRevisionWindow source={SOURCE} label={tasks[0].title} />
+    <>
+      <TitleBar />
+      <LiveRevisionWindow source={SOURCE} label={tasks[0].title} />
+    </>
   ) : (
     <App />
   ),

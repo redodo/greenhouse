@@ -138,6 +138,19 @@ harness_start() {
   harness_electron "$target" "$@"
 }
 
+# The same, in a window created the way the app creates one: the page is told
+# the window-controls overlay's geometry through env(titlebar-area-*) instead of
+# falling back to the macOS constants those variables have in styles.css. Use it
+# for a capture that includes the app's own title bar strip, where the fallbacks
+# put the strip's left band 78px in and the title's keep-out on the wrong side.
+# $1 is the page to load; lib/harness-window.js is the main script that opens it.
+harness_start_titlebar() {
+  local target="$1"; shift
+  HARNESS_ENV="${HARNESS_ENV:-} HARNESS_TARGET=$target"
+  harness_xvfb
+  harness_electron "$(dirname "${BASH_SOURCE[0]}")/harness-window.js" "$@"
+}
+
 # Encode the frames a screencast left in $1 into the gif at $2, at $3 fps and $4
 # pixels wide (a generated palette, or the gradients band badly).
 #
