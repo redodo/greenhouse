@@ -126,4 +126,7 @@ the item were tried first and read as a mark on the rail rather than on the
 project. It keeps the two properties the bold label had: `--text` rather than
 the accent, and no mark at all on the selected project, whose unread requests
 are bolded in the list beside the rail. The badge remains, and both marks are
-captured with the rest by `app/scripts/screenshot-rail-markers.sh`.
+captured with the rest by `app/scripts/screenshot-rail-markers.sh`. Where the
+badge has `app/scripts/widget-badge-style.ts` for trying another set of values
+on, the dot has `app/scripts/widget-unread-dot.ts`: the strip with a slider for
+the distance between the dot and the icon and one for its diameter.

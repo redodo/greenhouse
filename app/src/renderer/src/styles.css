@@ -1653,8 +1653,10 @@ samp {
    the disc starting 4px into the item's padding box. Positions out in the 8px
    gutter to the left (the rail's 6px of padding plus the item's 2px margin,
    where .project-item::before draws the selection stripe) were tried first and
-   read as a mark on the rail rather than on the project. On a project wearing a
-   picture the dot covers 2px of it, which is the cost of this position.
+   read as a mark on the rail rather than on the project; this one was picked in
+   review with scripts/widget-unread-dot.ts, which is also where another
+   distance or diameter can be tried on. On a project wearing a picture the dot
+   covers 2px of it, which is the cost of this position.
    Nothing at all is drawn on the selected project, which is what the bold label
    did too: its requests are listed beside the rail with their unread titles in
    bold. So the dot and the stripe are never drawn at the same time, even now
