@@ -1,26 +1,33 @@
 #!/usr/bin/env bash
 # Headless still of the nav rail's per-project markers on the compact icon
 # strip: the selected project's accent stripe + fill (styles.css
-# .project-item.active::before), the .rail-badge counting the requests an agent
-# is working on right now (App.tsx's `runningCounts`), and the working disc's
-# morph keeping the project's identity tint — the same Xvfb + Electron + CDP way
-# scripts/screenshot-project-page.sh drives the REAL app and the real
-# orchestrator behind it, because the badge is a function of the task rows the
-# orchestrator serves, not of anything a static harness could hold.
+# .project-item.active::before), the .rail-unread dot on the icon of a project
+# that holds a request an agent has handed back, the .rail-badge counting the
+# requests an agent is working on right now (App.tsx's `runningCounts`), and the
+# working disc's morph keeping the project's identity tint — the same Xvfb +
+# Electron + CDP way scripts/screenshot-project-page.sh drives the REAL app and
+# the real orchestrator behind it, because the badge is a function of the task
+# rows the orchestrator serves, not of anything a static harness could hold.
 #
-# Three scratch projects are created against this repo's own .git with a few
-# requests each, and `run_state` is then set straight on the task rows in the
-# throwaway SQLite DB: a real 'running' needs an agent in a container. The rows
-# are written while the app is up and picked up with a renderer reload, because
-# a server boot is exactly what reconcile() resets a stale 'running' row from.
+# Four scratch projects are created against this repo's own .git with a few
+# requests each, and `run_state`/`unread` are then set straight on the task rows
+# in the throwaway SQLite DB: a real 'running' needs an agent in a container,
+# and `unread` is otherwise only ever set by an agent handing a turn back. The
+# rows are written while the app is up and picked up with a renderer reload,
+# because a server boot is exactly what reconcile() resets a stale 'running' row
+# from.
 #
 # The counts (RUNNING below) are deliberately unalike, so one still says
 # everything the markers do: the project running a single request gets the
 # avatar loader without a number, and the selected project shows the badge in
-# its accent form beside its stripe.
+# its accent form beside its stripe. UNREAD is the same idea for the dot: one
+# project whose only mark it is, one in a project an agent is also working in,
+# where the dot is drawn over the morphing disc, and one in the selected
+# project, where the dot is deliberately not drawn at all.
 #
 # The stripe is a pseudo-element, so it is asserted through getComputedStyle:
-# opaque accent on the selected item's ::before, transparent on the others.
+# opaque accent on the selected item's ::before, transparent on the others. The
+# dot is an element, so it is asserted as the set of projects that have one.
 #
 # HOME points at a temp dir, so nothing touches your real ~/.greenhouse.
 #
@@ -60,7 +67,7 @@ await run(async (page) => {
   const sleep = (ms) => page.wait(ms);
   const gitDir = process.env.GITDIR;
   await sleep(1200); // React shell + orchestrator handshake
-  for (const name of ['Greenhouse', 'Orchard', 'Beacon']) {
+  for (const name of ['Greenhouse', 'Orchard', 'Beacon', 'Almanac']) {
     await page.evalJs(
       `window.api.createProject({ name: ${JSON.stringify(name)}, hostGitDir: ${JSON.stringify(gitDir)} })`,
     );
@@ -72,8 +79,15 @@ await run(async (page) => {
     const projects = await window.api.listProjects();
     const titles = {
       Greenhouse: ['Warm the frames'],
-      Orchard: ['Prune the west row', 'Net the cherries'],
-      Beacon: ['Dim the tower at dusk', 'Regrind the lens', 'Log the fog nights', 'Replace the foghorn belt'],
+      Orchard: ['Prune the west row', 'Net the cherries', 'Stake the young trees'],
+      Beacon: [
+        'Dim the tower at dusk',
+        'Regrind the lens',
+        'Log the fog nights',
+        'Replace the foghorn belt',
+        'Sweep the gallery',
+      ],
+      Almanac: ['Refile the tide tables'],
     };
     for (const p of projects) {
       for (const title of titles[p.name]) {
@@ -86,24 +100,32 @@ await run(async (page) => {
 });
 EOF
 
-# The running requests, while the server that would have reconciled them away
-# at boot is already up. Written straight to the DB because a real 'running'
-# needs an agent in a container.
+# The running and the unread requests, while the server that would have
+# reconciled the running ones away at boot is already up. Written straight to
+# the DB because a real 'running' needs an agent in a container, and a real
+# 'unread' needs one to hand a turn back. A request is one or the other here,
+# never both: a turn handed back has stopped running.
 HOME="$TMPHOME" node --experimental-sqlite --input-type=module <<'EOF'
 import { DatabaseSync } from 'node:sqlite';
 import path from 'node:path';
 const RUNNING = { Greenhouse: 1, Orchard: 2, Beacon: 4 };
+const UNREAD = { Orchard: 1, Beacon: 1, Almanac: 1 };
 const db = new DatabaseSync(path.join(process.env.HOME, '.greenhouse', 'orchestrator.db'));
 const rows = db
   .prepare(`SELECT t.id, p.name FROM task t JOIN project p ON p.id = t.project_id ORDER BY t.created_at`)
   .all();
-const left = { ...RUNNING };
+const running = { ...RUNNING };
+const unread = { ...UNREAD };
 for (const { id, name } of rows) {
-  if (!left[name]) continue;
-  left[name] -= 1;
-  db.prepare(`UPDATE task SET run_state = 'running', lifecycle = 'WORKING' WHERE id = ?`).run(id);
+  if (running[name]) {
+    running[name] -= 1;
+    db.prepare(`UPDATE task SET run_state = 'running', lifecycle = 'WORKING' WHERE id = ?`).run(id);
+  } else if (unread[name]) {
+    unread[name] -= 1;
+    db.prepare(`UPDATE task SET unread = 1, lifecycle = 'AWAITING_REVIEW' WHERE id = ?`).run(id);
+  }
 }
-console.log(`set running: ${JSON.stringify(RUNNING)}`);
+console.log(`set running: ${JSON.stringify(RUNNING)}, unread: ${JSON.stringify(UNREAD)}`);
 EOF
 
 CDP_PORT="$PORT" OUT_PATH="$OUT" DARK_PATH="$DARK" RAIL_PATH="$RAIL" RAIL_DARK_PATH="$RAIL_DARK" node --input-type=module <<'EOF'
@@ -132,6 +154,27 @@ await run(async (page) => {
     `[...document.querySelectorAll('.project-item')].map((el) => el.getAttribute('aria-label') + '=' + getComputedStyle(el, '::before').backgroundColor)`,
   );
   console.log('stripes:', JSON.stringify(stripes));
+  const dots = await page.evalJs(
+    `[...document.querySelectorAll('.project-item')].filter((el) => el.querySelector('.rail-unread')).map((el) => el.getAttribute('aria-label'))`,
+  );
+  console.log('unread dots:', JSON.stringify(dots));
+  // Beacon holds an unread request too, but it is the selected project, so the
+  // dot is withheld there (App.tsx's RailProject).
+  if (dots.join(',') !== 'Orchard,Almanac') {
+    throw new Error(`unread dot on ${dots.join(',') || 'nothing'}: it belongs to Orchard and Almanac here`);
+  }
+  // Where the dot is drawn on the icon: how far its left edge is inside the
+  // item's border box, and how much of it is over the disc. Both are what the
+  // position was picked as, so a change to either shows up here.
+  console.log(
+    'dot on the icon (px inside the item / px over the disc):',
+    await page.evalJs(`(() => {
+      const item = [...document.querySelectorAll('.project-item')].find((el) => el.querySelector('.rail-unread'));
+      const dot = item.querySelector('.rail-unread').getBoundingClientRect();
+      const disc = item.querySelector('.rail-avatar').getBoundingClientRect();
+      return [+(dot.left - item.getBoundingClientRect().left).toFixed(1), +(dot.right - disc.left).toFixed(1)];
+    })()`),
+  );
   const wrong = await page.evalJs(`(() => {
     const items = [...document.querySelectorAll('.project-item')];
     const bg = (el) => getComputedStyle(el, '::before').backgroundColor;

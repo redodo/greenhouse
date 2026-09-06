@@ -4,7 +4,9 @@
 // every project, selected included. Since the item draws no name, its hover tip
 // is where the full name is stated, on every project. Selection's accent stripe
 // is a pseudo-element (styles.css .project-item.active::before), so it has no
-// DOM to assert on here; unread requests put no mark on the rail for now.
+// DOM to assert on here. The unread dot is an element (.rail-unread), drawn on
+// the icon's left edge and only on an unselected project, so the two marks are
+// never drawn at the same time.
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, waitFor } from '@testing-library/react';
@@ -72,6 +74,12 @@ const badges = () =>
       .filter(([, n]) => n !== undefined),
   );
 
+// Which projects carry the unread dot, by name.
+const dotted = () =>
+  Array.from(document.querySelectorAll<HTMLElement>('.rail-projects .project-item'))
+    .filter((el) => el.querySelector('.rail-unread'))
+    .map((el) => el.getAttribute('aria-label'));
+
 const tipText = (): string | null => document.querySelector('.hover-tip')?.textContent ?? null;
 
 describe('nav rail project markers', () => {
@@ -113,6 +121,41 @@ describe('nav rail project markers', () => {
     await waitFor(() => expect(badges()).toEqual({ 'Project Three': '2' }));
     emitEvent('task:updated', makeTask({ id: 't2', project_id: 'p3', run_state: 'idle' }));
     await waitFor(() => expect(badges()).toEqual({}));
+  });
+
+  it('dots a project holding an unread request, but never the selected one', async () => {
+    installApi([
+      // p1 is the selected project: its unread request is bolded in the list
+      // beside the rail, which is why its icon gets no dot.
+      makeTask({ id: 't1', project_id: 'p1', unread: 1 }),
+      makeTask({ id: 't2', project_id: 'p2', unread: 1 }),
+      makeTask({ id: 't3', project_id: 'p2', unread: 0 }),
+      makeTask({ id: 't4', project_id: 'p3', unread: 0 }),
+    ]);
+    render(<App />);
+    await waitFor(() => expect(railItem('Project Three')).toBeTruthy());
+    expect(dotted()).toEqual(['Project Two']);
+  });
+
+  it('takes the dot off a project once its last unread request is read', async () => {
+    const { emitEvent } = installApi([
+      makeTask({ id: 't1', project_id: 'p3', unread: 1 }),
+      makeTask({ id: 't2', project_id: 'p3', unread: 1 }),
+    ]);
+    render(<App />);
+    await waitFor(() => expect(dotted()).toEqual(['Project Three']));
+    emitEvent('task:updated', makeTask({ id: 't2', project_id: 'p3', unread: 0 }));
+    expect(dotted()).toEqual(['Project Three']); // t1 is still unread
+    emitEvent('task:updated', makeTask({ id: 't1', project_id: 'p3', unread: 0 }));
+    await waitFor(() => expect(dotted()).toEqual([]));
+  });
+
+  it('drops a project\'s dot as it becomes the selected one', async () => {
+    installApi([makeTask({ id: 't1', project_id: 'p2', unread: 1 })]);
+    render(<App />);
+    await waitFor(() => expect(dotted()).toEqual(['Project Two']));
+    fireEvent.click(railItem('Project Two')!);
+    await waitFor(() => expect(dotted()).toEqual([]));
   });
 
   it('derives each project a stable tint hue from its name', async () => {

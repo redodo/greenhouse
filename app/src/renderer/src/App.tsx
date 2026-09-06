@@ -192,14 +192,16 @@ function runningBadge(n: number): string {
 // and hidden on any press so it does not sit over a drag, the context menu,
 // or whatever a click opens. A component of its own for that hook.
 // Selection is the item's fill plus the accent stripe on its left edge
-// (styles.css's .project-item.active::before); unread requests put no mark
-// on the rail for now.
+// (styles.css's .project-item.active::before). A project holding an unread
+// request draws a dot on the left edge of its icon (.rail-unread), but only
+// while it is unselected, so the two marks are never drawn at the same time.
 function RailProject({
   project,
   active,
   dragging,
   ctxTarget,
   running,
+  unread,
   onMouseDown,
   onClick,
   onAuxClick,
@@ -210,6 +212,7 @@ function RailProject({
   dragging: boolean;
   ctxTarget: boolean;
   running: number;
+  unread: boolean;
   onMouseDown: (e: React.MouseEvent<HTMLButtonElement>) => void;
   onClick: (e: React.MouseEvent<HTMLButtonElement>) => void;
   onAuxClick: (e: React.MouseEvent<HTMLButtonElement>) => void;
@@ -245,6 +248,10 @@ function RailProject({
         onContextMenu(e);
       }}
     >
+      {/* Withheld on the selected project: its own unread requests are already
+          bolded in the request list beside the rail, which is what the bold
+          project label used to do here. */}
+      {unread && !active && <span className="rail-unread" title="Unread requests" />}
       <span className={`rail-avatar ${running > 0 ? 'working' : ''}`} ref={tip.anchorRef}>
         <ProjectGlyph name={project.name} icon={project.icon} />
       </span>
@@ -1499,6 +1506,18 @@ export default function App({ projectId }: { projectId?: string }): React.ReactE
     }
     return m;
   }, [tasks]);
+  // Which projects hold an unread request: what draws the dot on an unselected
+  // project's rail icon, so a project an agent has handed a turn back in is
+  // visible without switching to it. A set rather than a count, because the dot
+  // says the same thing whatever the number, and because it is drawn only while
+  // the project is unselected (see RailProject).
+  const unreadProjects = useMemo(() => {
+    const s = new Set<string>();
+    for (const t of Object.values(tasks)) {
+      if (t.unread) s.add(t.project_id);
+    }
+    return s;
+  }, [tasks]);
   // And, per project, which requests its rail menu's Pause and Resume would act
   // on: the same two tests rowMenuItems runs on a single row (an agent still
   // there to freeze, running for Pause and already frozen for Resume), sorted
@@ -2145,6 +2164,7 @@ export default function App({ projectId }: { projectId?: string }): React.ReactE
                     dragging={projectDrag.dragging === p.id}
                     ctxTarget={projectMenu?.projectId === p.id}
                     running={runningCounts.get(p.id) ?? 0}
+                    unread={unreadProjects.has(p.id)}
                     onMouseDown={(e) => {
                       if (e.button === 1) e.preventDefault(); // no middle-click autoscroll
                       projectDrag.onMouseDown(e, p.id);

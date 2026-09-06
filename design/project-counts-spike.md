@@ -119,6 +119,11 @@ The unread signal keeps the bold `.rail-label` on an unselected project, which i
 what it was before the badge existed, and `unreadProjects` is a set again.
 
 *Since amended:* the rail became a compact icon strip with no project labels,
-which removed the bold-label unread mark; a replacement unread mark is still to
-be designed, while the badge remains and is captured with the other rail
-markers by `app/scripts/screenshot-rail-markers.sh`.
+which removed the bold-label unread mark. Its replacement is a 4px dot on the
+left edge of the project's icon (`.rail-unread`), drawn on an unselected
+project that holds an unread request. Positions out in the 8px gutter beside
+the item were tried first and read as a mark on the rail rather than on the
+project. It keeps the two properties the bold label had: `--text` rather than
+the accent, and no mark at all on the selected project, whose unread requests
+are bolded in the list beside the rail. The badge remains, and both marks are
+captured with the rest by `app/scripts/screenshot-rail-markers.sh`.

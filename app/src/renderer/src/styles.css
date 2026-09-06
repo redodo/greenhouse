@@ -1629,8 +1629,7 @@ samp {
    the row keeps between its bar and its fill, so the bar never collides with
    the item's fills and does not touch them either.
    Like the row's, the bar is always present and transparent, so selecting a
-   project only recolors it: no layout shift, and it can fade rather than snap.
-   Unread requests put no mark on the rail for now. */
+   project only recolors it: no layout shift, and it can fade rather than snap. */
 .project-item::before {
   content: '';
   position: absolute;
@@ -1645,6 +1644,43 @@ samp {
 }
 .project-item.active::before {
   background: var(--accent);
+}
+/* The unread mark: a 4px dot on the left edge of the icon of an UNSELECTED
+   project that holds a request an agent has handed back (App.tsx's
+   `unreadProjects`). It replaces the bold label the rail had until the labels
+   were dropped.
+   `left: 2px` places it half on the item's own background and half on the disc,
+   the disc starting 4px into the item's padding box. Positions out in the 8px
+   gutter to the left (the rail's 6px of padding plus the item's 2px margin,
+   where .project-item::before draws the selection stripe) were tried first and
+   read as a mark on the rail rather than on the project. On a project wearing a
+   picture the dot covers 2px of it, which is the cost of this position.
+   Nothing at all is drawn on the selected project, which is what the bold label
+   did too: its requests are listed beside the rail with their unread titles in
+   bold. So the dot and the stripe are never drawn at the same time, even now
+   that they no longer occupy the same pixels.
+   --text rather than the accent: the accent means "this is the project you are
+   looking at" in the stripe an item away, so an unread dot in it would repeat
+   one colour for two meanings. Full-strength --text is what the bold labels
+   used and what the request list's unread titles still use.
+   scripts/check-contrast.sh grades its outer half against the rail at the 3:1
+   non-text floor over all 28 theme x mode palettes; the inner half is the same
+   foreground on the same tinted disc as the initials, which that file sweeps
+   across the hue wheel.
+   z-index for two reasons: .rail-avatar is a stacking context of its own
+   (z-index: 0), so a dot painted over the disc has to be above it, and the
+   hit-area overlay (.project-item::after) is a later sibling that would
+   otherwise take the pointer, and with it the `title` that says what the dot
+   means. */
+.rail-unread {
+  position: absolute;
+  z-index: 1;
+  left: 2px;
+  top: calc(50% - 2px);
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: var(--text);
 }
 /* How many requests a project has an agent working on right now, as a badge in
    the item's top-right corner (App.tsx's `runningCounts`) — the number the
