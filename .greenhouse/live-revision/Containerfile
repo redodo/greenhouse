@@ -99,11 +99,16 @@ RUN apt-get update && apt-get install -y --no-install-recommends ripgrep \
 ENV BUN_INSTALL=/usr/local
 RUN curl -fsSL https://bun.sh/install | bash
 
-# Claude Code, so the human can run the "Get token" flow from inside the Live
-# Revision instead of pasting a token from their own machine. The CLI is what
-# `beginTokenSetup` spawns; it contains no credential of its own, so the image
-# stays secret-free.
-RUN npm install -g @anthropic-ai/claude-code
+# Claude Code and the Codex CLI, so the human can run the "Get token" and "Sign
+# in to Codex" flows from inside the Live Revision instead of pasting a token
+# from their own machine. The CLIs are what `beginTokenSetup` and
+# `beginCodexLogin` spawn; neither contains a credential of its own, so the
+# image stays secret-free. One limit: `codex login` opens the browser itself and
+# receives the OAuth redirect on localhost:1455, and this image has no browser,
+# so a Codex sign-in started here can only be completed by a browser that can
+# reach this container's port 1455; the human's own browser reaches their own
+# machine's instead.
+RUN npm install -g @anthropic-ai/claude-code @openai/codex
 
 # Dependencies BEFORE the source, keyed on the lockfiles alone, so editing a
 # source file leaves both installs cached and rebuilds the app alone.
