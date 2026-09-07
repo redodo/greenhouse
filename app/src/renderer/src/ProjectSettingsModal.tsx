@@ -138,7 +138,12 @@ export default function ProjectSettingsModal({
         </div>
 
         <label className="field-label">Name</label>
-        <input autoFocus value={name} onChange={(e) => setName(e.target.value)} />
+        {/* Deliberately not autoFocus'd, unlike the same field in
+            NewProjectModal: an existing project already has a name, and this
+            modal is opened far more often to change something further down it
+            than to rename anything. Without it the focus stays on the backdrop
+            root, which is what answers Escape (overlay-escape.ts). */}
+        <input value={name} onChange={(e) => setName(e.target.value)} />
 
         <label className="field-label">Icon</label>
         <p className="hint">
