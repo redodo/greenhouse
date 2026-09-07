@@ -959,6 +959,7 @@ export class Orchestrator extends EventEmitter {
   declare _mcpServerSnapshotDir: string;
   declare usage: any;
   declare claudeUpdate: any;
+  declare claudeInstall: Promise<any> | null;
   declare wakeTimer: NodeJS.Timeout;
   declare usageTimer: NodeJS.Timeout;
   declare claudeUpdateTimer: NodeJS.Timeout;
@@ -1072,7 +1073,17 @@ export class Orchestrator extends EventEmitter {
     // Cached Claude Code CLI version-freshness check (installed-in-image vs.
     // npm's `latest`) — same cache-then-poll shape as `usage` above, see
     // refreshClaudeUpdate()/claude-version.ts.
-    this.claudeUpdate = { installed: null, latest: null, updateAvailable: false, error: null, fetchedAt: null };
+    this.claudeUpdate = {
+      installed: null,
+      latest: null,
+      updateAvailable: false,
+      updating: false,
+      error: null,
+      fetchedAt: null,
+    };
+    // The rebuild installClaudeCode() has running, if any, so a second request
+    // for one joins it instead of starting another.
+    this.claudeInstall = null;
   }
 
   // The MCP server sources bind-mounted read-only into every task container.
@@ -2493,6 +2504,9 @@ export class Orchestrator extends EventEmitter {
     writeSettings(this.config.settingsFile, patch);
     const cfg = this.getConfig();
     this.emit('config:updated', cfg);
+    // Switching the automatic Claude Code update on applies a waiting update
+    // now rather than at the poll's next tick, up to five minutes away.
+    if (patch.claudeAutoUpdate === true) void this.refreshClaudeUpdate();
     return cfg;
   }
 
@@ -4710,11 +4724,22 @@ export class Orchestrator extends EventEmitter {
   // ---- Claude Code version freshness (claude-version.ts) --------------------
   //
   // Compares what's actually baked into the sandbox image against npm's
-  // published `latest`, so the sidebar can flag "an update is available" (a
-  // new Claude Code release sometimes unlocks new models). Polled on the same
-  // cadence as usage limits and refreshed on demand; never throws — a failure
-  // (registry unreachable, image not built yet) is stored as
-  // `this.claudeUpdate.error` and the last-known values are kept.
+  // published `latest`, so Configuration → Claude Code can say whether an
+  // update is available (a new Claude Code release sometimes unlocks new
+  // models). Polled on the same cadence as usage limits and refreshed on
+  // demand; never throws: a failure (registry unreachable, image not built
+  // yet) is stored as `this.claudeUpdate.error` and the last-known values are
+  // kept.
+  //
+  // With settings' `claudeAutoUpdate` on (the default), finding an update is
+  // also what applies it: the same re-pin and rebuild the section's Update
+  // button does, run from here without anyone pressing it. The guard is the
+  // pin, not the installed version: an update is applied only while the pin
+  // still names an older version than `latest`, so a rebuild that failed (or
+  // one that a task's own build overtook) is not retried on every poll but
+  // waits for the next release, or for the next task launch, which rebuilds
+  // with the pin anyway (ensureContainer). The Update button stays for
+  // retrying by hand.
   async refreshClaudeUpdate() {
     try {
       const [installed, latest] = await Promise.all([
@@ -4722,6 +4747,7 @@ export class Orchestrator extends EventEmitter {
         fetchLatestClaudeVersion(),
       ]);
       this.claudeUpdate = {
+        ...this.claudeUpdate,
         installed,
         latest,
         updateAvailable: !!(installed && latest && installed !== latest),
@@ -4732,7 +4758,18 @@ export class Orchestrator extends EventEmitter {
       this.claudeUpdate = { ...this.claudeUpdate, error: errorMessage(e) };
     }
     this.emit('claude:updated', this.claudeUpdate);
+    const { updateAvailable, latest, updating } = this.claudeUpdate;
+    if (updateAvailable && !updating && this.claudeAutoUpdateWanted(latest)) {
+      return this.installClaudeCode(latest);
+    }
     return this.claudeUpdate;
+  }
+
+  // Whether the automatic update should install `latest` now: the switch is on
+  // and the pin has not already been moved to it (see refreshClaudeUpdate).
+  claudeAutoUpdateWanted(latest: string) {
+    const settings = readSettings(this.config.settingsFile);
+    return settings.claudeAutoUpdate !== false && String(settings.claudeCodeVersion || '').trim() !== latest;
   }
 
   getClaudeUpdate() {
@@ -4763,22 +4800,14 @@ export class Orchestrator extends EventEmitter {
     }
   }
 
-  // The sidebar's "Update" action: re-resolve npm's `latest`, persist it as the
-  // new pin (so this rebuild — and every later ensureContainer's ensureImage()
-  // call — passes it as the CLAUDE_CODE_VERSION build-arg),
-  // and rebuild the base image right away rather than waiting for the next task
-  // to trigger it lazily, so the human sees a real result immediately instead of
-  // a button that silently defers the work. A no-op rebuild (still refreshes the
-  // check) when this deployment doesn't ship sandbox sources to build from
-  // (imageDir with no Containerfile — e.g. a packaged build that pre-built the
-  // image elsewhere).
-  //
-  // A failed version lookup leaves the existing pin alone and reports itself
-  // through the same `error` field as the periodic check: the alternative —
-  // rebuilding with no pin — would silently *unpin* a deliberate choice, and the
-  // renderer (ClaudeCodeUpdate.tsx) awaits this for its new status rather than
-  // handling a rejection.
+  // Configuration → Claude Code's "Update" action: re-resolve npm's `latest`
+  // and install it (installClaudeCode). A failed version lookup leaves the
+  // existing pin alone and reports itself through the same `error` field as the
+  // periodic check: the alternative, rebuilding with no pin, would silently
+  // *unpin* a deliberate choice, and the renderer (ClaudeCodeUpdate.tsx) awaits
+  // this for its new status rather than handling a rejection.
   async updateClaudeCode() {
+    if (this.claudeInstall) return this.claudeInstall;
     let latest;
     try {
       latest = await fetchLatestClaudeVersion();
@@ -4787,11 +4816,48 @@ export class Orchestrator extends EventEmitter {
       this.emit('claude:updated', this.claudeUpdate);
       return this.claudeUpdate;
     }
-    writeSettings(this.config.settingsFile, { claudeCodeVersion: latest });
-    if (this.config.imageDir && fs.existsSync(path.join(this.config.imageDir, 'Containerfile'))) {
-      await ensureImage(this.config.image, this.config.imageDir, { claudeVersion: latest });
-    }
-    return this.refreshClaudeUpdate();
+    return this.installClaudeCode(latest);
+  }
+
+  // Persist `latest` as the new pin (so this rebuild, and every later
+  // ensureContainer's ensureImage() call, passes it as the CLAUDE_CODE_VERSION
+  // build-arg), and rebuild the base image right away rather than waiting for
+  // the next task to trigger it lazily, so the human sees a real result
+  // immediately instead of a button that silently defers the work. A no-op
+  // rebuild (still refreshes the check) when this deployment doesn't ship
+  // sandbox sources to build from (imageDir with no Containerfile, e.g. a
+  // packaged build that pre-built the image elsewhere).
+  //
+  // One install at a time: the button and the automatic update can both ask
+  // while a rebuild is running, and a second `podman build` of the same tag
+  // would only race the first. Both get the running one's promise. The status
+  // says `updating` for its duration, so the section can show the rebuild
+  // whichever of the two started it, and a build failure lands in `error` the
+  // way a failed check does rather than rejecting.
+  installClaudeCode(latest: string) {
+    if (this.claudeInstall) return this.claudeInstall;
+    this.claudeInstall = (async () => {
+      this.claudeUpdate = { ...this.claudeUpdate, updating: true, error: null };
+      this.emit('claude:updated', this.claudeUpdate);
+      writeSettings(this.config.settingsFile, { claudeCodeVersion: latest });
+      let buildError: string | null = null;
+      try {
+        if (this.config.imageDir && fs.existsSync(path.join(this.config.imageDir, 'Containerfile'))) {
+          await ensureImage(this.config.image, this.config.imageDir, { claudeVersion: latest });
+        }
+      } catch (e) {
+        buildError = errorMessage(e);
+      }
+      this.claudeUpdate = { ...this.claudeUpdate, updating: false };
+      this.claudeInstall = null;
+      const status = await this.refreshClaudeUpdate();
+      if (buildError) {
+        this.claudeUpdate = { ...status, error: buildError };
+        this.emit('claude:updated', this.claudeUpdate);
+      }
+      return this.claudeUpdate;
+    })();
+    return this.claudeInstall;
   }
 
   listAccounts() {

@@ -169,9 +169,15 @@ base image installs (`npm install -g
 @anthropic-ai/claude-code@$CLAUDE_CODE_VERSION`, threaded in as a build-arg). It
 is resolved from npm's
 `latest` once — the first time anything needs a version,
-`Orchestrator#claudeCodeVersion` — persisted, and after that changed only by the
-sidebar's "Update Claude Code" button, which re-resolves `latest`, rewrites the
-pin and rebuilds straight away.
+`Orchestrator#claudeCodeVersion`, persisted, and after that changed only by an
+update (`Orchestrator#installClaudeCode`), which rewrites the pin and rebuilds
+straight away. Two things ask for one: Configuration → Claude Code's "Update and
+rebuild image" button, which re-resolves `latest` first, and the periodic version
+check itself (`refreshClaudeUpdate`, every five minutes) while settings'
+`claudeAutoUpdate` is on, which it is by default. The check installs only while
+the pin still names an older version than `latest`, so a rebuild that failed is
+not retried on every poll: the next task launch builds with the pin anyway, and
+the button is the retry by hand.
 
 Two things follow. The version is a *recorded choice*: two hosts with the same
 settings build the same image, and a rebuild for an unrelated reason (an edited

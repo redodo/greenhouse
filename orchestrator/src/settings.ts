@@ -125,15 +125,23 @@ const DEFAULTS = {
   // Which Claude Code CLI version the sandbox image installs — not a
   // Configuration-modal field, same as lastProjectId above.
   // Resolved from npm's `latest` once, the first time an image is built
-  // (Orchestrator#claudeCodeVersion), and thereafter changed only by the
-  // sidebar's "Update Claude Code" action (Orchestrator#updateClaudeCode): the
-  // CLI a task runs is a recorded choice, not whatever `latest` happened to be
-  // the last time something rebuilt. Threaded into ensureImage() as the
-  // CLAUDE_CODE_VERSION build-arg, which lands in the `npm install -g` step's
-  // own instruction text — so podman's layer cache rebuilds that step when the
-  // pin changes and reuses it when it hasn't. Empty means "not resolved yet" —
-  // the build falls back to an unpinned `latest` and the next one retries.
+  // (Orchestrator#claudeCodeVersion), and thereafter changed only by an update
+  // (Orchestrator#installClaudeCode: Configuration → Claude Code's Update
+  // button, or the automatic update below): the CLI a task runs is a recorded
+  // choice, not whatever `latest` happened to be the last time something
+  // rebuilt. Threaded into ensureImage() as the CLAUDE_CODE_VERSION build-arg,
+  // which lands in the `npm install -g` step's own instruction text, so
+  // podman's layer cache rebuilds that step when the pin changes and reuses it
+  // when it hasn't. Empty means "not resolved yet": the build falls back to an
+  // unpinned `latest` and the next one retries.
   claudeCodeVersion: '',
+  // Move the pin to npm's `latest` and rebuild the sandbox image as soon as the
+  // periodic version check finds a newer release, instead of waiting for the
+  // Update button to be pressed (Orchestrator#refreshClaudeUpdate). On by
+  // default: a request's container runs whatever the image holds, and a stale
+  // CLI is the one thing about the image the human would otherwise have to keep
+  // checking on. Off keeps the pin where it is until the button is pressed.
+  claudeAutoUpdate: true,
 };
 
 // The settings object every reader gets: DEFAULTS's own keys, typed by what each
