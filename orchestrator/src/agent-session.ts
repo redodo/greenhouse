@@ -31,8 +31,10 @@ export function vendorOf(row: { vendor?: string | null } | null | undefined): Ve
 
 // What a session reports while a turn runs, in vendor-neutral terms.
 export type AgentEvent =
-  // The process produced its first output for this turn: the CLI is running the
-  // turn rather than still being launched (runTurn drops the launching phase).
+  // The CLI is running this turn rather than still being launched, so runTurn
+  // drops the launching phase. Each driver reports it at its own first proof of
+  // that: the first stream line of the turn (Claude), or the reply accepting
+  // turn/start (Codex).
   | { kind: 'started' }
   // Which model the CLI resolved this session to, with its display name when
   // the CLI knows one (Codex's catalogue); null leaves the naming to the

@@ -3,9 +3,9 @@
 // whose stdout we feed recorded-shape JSON-RPC lines into. It is the Codex
 // counterpart of send-message.test.ts's ClaudeSession-over-a-fake-process, and
 // it pins the two things the driver is responsible for: the normalised
-// AgentEvents it reports (model, usage as deltas of Codex's cumulative total,
-// activity), and how it classifies a turn's own end (clean, or a usage-limit
-// failure the orchestrator turns into BLOCKED).
+// AgentEvents it reports (started, model, usage as deltas of Codex's cumulative
+// total, activity), and how it classifies a turn's own end (clean, or a
+// usage-limit failure the orchestrator turns into BLOCKED).
 //
 // Run with:  node --test
 import { test } from 'node:test';
@@ -58,7 +58,7 @@ const credential = {
   refresh: async () => ({ accessToken: 'at2', accountId: 'acct', planType: 'plus' }),
 };
 
-test('a clean turn reports model, usage deltas and activity, and persists the thread id', async () => {
+test('a clean turn reports started, model, usage deltas and activity, and persists the thread id', async () => {
   const events: AgentEvent[] = [];
   let persistedThread = '';
   let server: ReturnType<typeof fakeAppServer>;
@@ -92,6 +92,13 @@ test('a clean turn reports model, usage deltas and activity, and persists the th
 
   const model = events.find((e) => e.kind === 'model');
   assert.deepEqual(model, { kind: 'model', id: 'gpt-6-astra', name: null });
+
+  // 'started' is what drops the task's 'launching' phase, so it has to arrive
+  // while the turn runs rather than at its end: without it the request reads as
+  // "Launching agent…" for the whole turn.
+  const startedAt = events.findIndex((e) => e.kind === 'started');
+  assert.notEqual(startedAt, -1, 'the turn reports that the agent is engaged');
+  assert.ok(startedAt < events.findIndex((e) => e.kind === 'activity'), 'started precedes the turn\'s activity');
 
   // The two usage deltas: first (uncached 4000, cacheRead 6000, out 200), then
   // (uncached 3000, cacheRead 12000, out 300); context is the latest `last`.

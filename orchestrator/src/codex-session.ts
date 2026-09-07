@@ -436,6 +436,12 @@ export class CodexSession implements AgentSession {
           if (this._modelId) this._emit({ kind: 'model', id: this._modelId, name: null });
           this._turnId = await this._startTurn(text);
           if (!this._turnId) throw new Error('turn/start returned no turn id');
+          // The app-server accepted the turn, so the agent is engaged rather
+          // than still being launched. Reported here rather than off the first
+          // notification because `turn/started` can arrive before the reply
+          // that tells us the turn's id, and because everything before this
+          // point (the handshake, the login, thread/start) really is launch.
+          this._emit({ kind: 'started' });
         } catch (e) {
           this._resolveTurn({ exited: !this.alive, code: this.alive ? undefined : -1, err: String(e instanceof Error ? e.message : e) });
         }
