@@ -67,6 +67,24 @@ test('the conditional subprompts load only when their fact holds', () => {
   assert.match(buildPrompt('initial', task, { additionalPrompt: ' x ' }), /Standing instructions[\s\S]*\nx\n/);
 });
 
+test('the memory nudge names the store path for Codex, which has no auto-memory to find it', () => {
+  // A Claude task's memory store is mounted at Claude Code's own auto-memory
+  // path, which the CLI loads and names on its own; a Codex task's is mounted at
+  // /workspace/.home/memory with nothing to announce it, so the prompt has to.
+  const codex = flat(buildPrompt('initial', task, { memoriesEnabled: true, agent: 'codex' }));
+  assert.match(codex, /persistent memory directory/);
+  assert.match(codex, /\/workspace\/\.home\/memory/);
+
+  // Claude's prompt keeps the vendor-neutral paragraph and does not name the
+  // path (its auto-memory does), so this change leaves the Claude prompt as it was.
+  const claude = flat(buildPrompt('initial', task, { memoriesEnabled: true, agent: 'claude' }));
+  assert.match(claude, /persistent memory directory/);
+  assert.doesNotMatch(claude, /\/workspace\/\.home\/memory/);
+
+  // No store to describe means no path either.
+  assert.doesNotMatch(flat(buildPrompt('initial', task, { agent: 'codex' })), /\/workspace\/\.home\/memory/);
+});
+
 test('a garbled context_dirs is treated as no context mount, not as a crash', () => {
   const p = buildPrompt('initial', { ...task, context_dirs: '{oops' }, {});
   assert.doesNotMatch(flat(p), /mounted under \/context\//);

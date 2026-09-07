@@ -17,3 +17,9 @@ that failed. The same goes for any other fact that cost real work and will still
 for the next request. Where the repo's own conventions welcome a committed script or
 doc instead, commit that and let a memory point at it: a committed file reaches every
 clone of the repo, a memory only this install.
+{% if agent == 'codex' %}
+
+That directory is `/workspace/.home/memory`. Read its `MEMORY.md` index at the start of
+the task to see what earlier requests recorded, and write each new note as its own
+Markdown file in that directory, adding a line for it to `MEMORY.md`.
+{% endif %}
