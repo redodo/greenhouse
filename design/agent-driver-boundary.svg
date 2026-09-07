@@ -1,0 +1,191 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1180" height="690" viewBox="0 0 1180 690" font-family="-apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif">
+  <defs>
+    <marker id="arrow" markerWidth="10" markerHeight="10" refX="8" refY="3" orient="auto" markerUnits="strokeWidth">
+      <path d="M0,0 L8,3 L0,6 Z" fill="#5b6472"/>
+    </marker>
+    <style>
+      .title  { font-size: 21px; font-weight: 700; fill: #1b2733; }
+      .sub    { font-size: 12px; fill: #5b6472; }
+      .who    { font-size: 13px; font-weight: 700; fill: #1b2733; }
+      .where  { font-size: 10.5px; fill: #6b7480; letter-spacing: 0.06em; }
+      .rowlab { font-size: 10px; fill: #6b7480; }
+      .mono   { font-size: 11px; fill: #24303d; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+      .monos  { font-size: 10px; fill: #4d5561; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+      .val    { font-size: 10px; fill: #24303d; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+      .edge   { font-size: 11px; fill: #5b6472; }
+      .note   { font-size: 11px; fill: #4d5561; }
+    </style>
+  </defs>
+
+  <text x="26" y="36" class="title">Where the agent boundary would sit</text>
+  <text x="26" y="58" class="sub">The orchestrator asks its agent for the same things whichever CLI answers. One driver interface states those asks; each CLI answers them its own way; everything in the container that is not the CLI stays shared.</text>
+  <text x="26" y="76" class="sub">Solid border = exists today (the Claude path keeps its behaviour behind the boundary). Dashed border = proposed, nothing built.</text>
+
+  <!-- ================= column 1: the agent-neutral orchestrator ================= -->
+  <text x="26" y="112" class="where">1 · ORCHESTRATOR, AGENT-NEUTRAL</text>
+  <rect x="26" y="126" width="232" height="404" rx="8" fill="#f7f9fb" stroke="#5b6472" stroke-width="2"/>
+  <text x="42" y="152" class="who">Orchestrator</text>
+  <text x="42" y="168" class="monos">orchestrator/src/orchestrator.ts</text>
+  <line x1="40" y1="180" x2="244" y2="180" stroke="#dde3ea" stroke-width="1.4"/>
+  <text x="42" y="200" class="mono">scheduler, slots, pause/thaw</text>
+  <text x="42" y="220" class="mono">turn rows, nudges, classification</text>
+  <text x="42" y="240" class="mono">prompts (nunjucks templates)</text>
+  <text x="42" y="260" class="mono">signals.jsonl → applySignal</text>
+  <text x="42" y="280" class="mono">turn.json · requests.json</text>
+  <text x="42" y="300" class="mono">review, comments, migration</text>
+  <text x="42" y="320" class="mono">git: mergeability, adopt, merge</text>
+  <text x="42" y="340" class="mono">attachments copy-out</text>
+  <text x="42" y="360" class="mono">checks, LSP peek, Live Revision</text>
+  <text x="42" y="380" class="mono">SQLite rows (+ task.vendor)</text>
+  <line x1="40" y1="396" x2="244" y2="396" stroke="#dde3ea" stroke-width="1.4"/>
+  <text x="42" y="416" class="note">Asks the driver for exactly the</text>
+  <text x="42" y="432" class="note">things between "a turn is due"</text>
+  <text x="42" y="448" class="note">and "the turn ended", plus what</text>
+  <text x="42" y="464" class="note">the container needs before the</text>
+  <text x="42" y="480" class="note">process exists. Reads nothing</text>
+  <text x="42" y="496" class="note">CLI-specific itself.</text>
+
+  <!-- calls -->
+  <line x1="258" y1="330" x2="288" y2="330" stroke="#5b6472" stroke-width="1.8" marker-end="url(#arrow)"/>
+  <text x="260" y="320" class="edge">calls</text>
+
+  <!-- ================= column 2: the driver interface ================= -->
+  <text x="290" y="112" class="where">2 · ONE DRIVER INTERFACE</text>
+  <rect x="290" y="126" width="236" height="404" rx="8" fill="#fbf7ee" stroke="#b8860b" stroke-width="2.4" stroke-dasharray="7 4"/>
+  <text x="306" y="152" class="who">AgentDriver (proposed)</text>
+  <text x="306" y="168" class="monos">one object per supported CLI</text>
+  <line x1="304" y1="180" x2="512" y2="180" stroke="#dde3ea" stroke-width="1.4"/>
+  <text x="306" y="200" class="mono">spawn(container, task, resume)</text>
+  <text x="306" y="216" class="monos">→ AgentSession</text>
+  <text x="318" y="234" class="mono">runTurn(prompt) → outcome</text>
+  <text x="318" y="252" class="mono">injectMessage(text)</text>
+  <text x="318" y="270" class="mono">interruptTurn · scheduleTurnEnd</text>
+  <text x="318" y="288" class="monos">events: model · usage · activity ·</text>
+  <text x="318" y="302" class="monos">        rateLimited</text>
+  <line x1="304" y1="314" x2="512" y2="314" stroke="#dde3ea" stroke-width="1.4"/>
+  <text x="306" y="334" class="mono">imageBuildArgs(settings)</text>
+  <text x="306" y="352" class="mono">containerEnv(task, credential)</text>
+  <text x="306" y="370" class="mono">homeFiles(task, project)</text>
+  <text x="306" y="388" class="mono">memoryMount(project)</text>
+  <line x1="304" y1="400" x2="512" y2="400" stroke="#dde3ea" stroke-width="1.4"/>
+  <text x="306" y="420" class="mono">models() · efforts()</text>
+  <text x="306" y="438" class="mono">modelDisplayName() · coauthorEmail</text>
+  <text x="306" y="456" class="mono">installedVersion() · latestVersion()</text>
+  <text x="306" y="474" class="mono">usage(account)</text>
+  <text x="306" y="500" class="note">Same operations ClaudeSession</text>
+  <text x="306" y="516" class="note">already exposes, named once.</text>
+
+  <!-- one implementation each -->
+  <line x1="526" y1="150" x2="664" y2="150" stroke="#5b6472" stroke-width="1.8" marker-end="url(#arrow)"/>
+  <text x="530" y="142" class="edge">one implementation each</text>
+
+  <!-- ================= column 3: the two implementations, row by row ================= -->
+  <text x="560" y="112" class="where">3 · ONE IMPLEMENTATION PER CLI, ROW BY ROW</text>
+
+  <!-- Claude Code driver: exists today -->
+  <rect x="668" y="126" width="232" height="404" rx="8" fill="#eef4fb" stroke="#2f6db0" stroke-width="2.4"/>
+  <text x="680" y="152" class="who">Claude Code driver</text>
+  <text x="680" y="168" class="monos">today's ClaudeSession + claudeArgs</text>
+
+  <!-- Codex driver: proposed -->
+  <rect x="908" y="126" width="246" height="404" rx="8" fill="#eefaf1" stroke="#2e8b57" stroke-width="2.4" stroke-dasharray="7 4"/>
+  <text x="920" y="152" class="who">Codex driver</text>
+  <text x="920" y="168" class="monos">proposed: CodexSession over JSON-RPC</text>
+
+  <!-- row separators across the label column and both drivers -->
+  <line x1="560" y1="178" x2="1154" y2="178" stroke="#dde3ea" stroke-width="1.4"/>
+  <g stroke="#e6ebf0" stroke-width="1">
+    <line x1="560" y1="197" x2="1154" y2="197"/>
+    <line x1="560" y1="219" x2="1154" y2="219"/>
+    <line x1="560" y1="241" x2="1154" y2="241"/>
+    <line x1="560" y1="263" x2="1154" y2="263"/>
+    <line x1="560" y1="285" x2="1154" y2="285"/>
+    <line x1="560" y1="307" x2="1154" y2="307"/>
+    <line x1="560" y1="329" x2="1154" y2="329"/>
+    <line x1="560" y1="351" x2="1154" y2="351"/>
+    <line x1="560" y1="373" x2="1154" y2="373"/>
+    <line x1="560" y1="395" x2="1154" y2="395"/>
+    <line x1="560" y1="417" x2="1154" y2="417"/>
+    <line x1="560" y1="439" x2="1154" y2="439"/>
+    <line x1="560" y1="461" x2="1154" y2="461"/>
+    <line x1="560" y1="483" x2="1154" y2="483"/>
+    <line x1="560" y1="505" x2="1154" y2="505"/>
+  </g>
+
+  <!-- row labels -->
+  <g class="rowlab">
+    <text x="560" y="191">process</text>
+    <text x="560" y="213">wire</text>
+    <text x="560" y="235">a turn</text>
+    <text x="560" y="257">mid-turn text</text>
+    <text x="560" y="279">interrupt</text>
+    <text x="560" y="301">after restart</text>
+    <text x="560" y="323">MCP server</text>
+    <text x="560" y="345">credential</text>
+    <text x="560" y="367">model that ran</text>
+    <text x="560" y="389">tokens</text>
+    <text x="560" y="411">rate limit</text>
+    <text x="560" y="433">usage limits</text>
+    <text x="560" y="455">in the image</text>
+    <text x="560" y="477">state on mount</text>
+    <text x="560" y="499">instructions</text>
+    <text x="560" y="521">skills</text>
+  </g>
+
+  <!-- Claude values -->
+  <g class="val">
+    <text x="680" y="191">claude -p (podman exec -i)</text>
+    <text x="680" y="213">stream-json lines, both ways</text>
+    <text x="680" y="235">user message → result event</text>
+    <text x="680" y="257">same message; read at next tool</text>
+    <text x="680" y="279">control_request: interrupt</text>
+    <text x="680" y="301">--resume &lt;uuid&gt;</text>
+    <text x="680" y="323">--mcp-config mcp.json</text>
+    <text x="680" y="345">CLAUDE_CODE_OAUTH_TOKEN (env)</text>
+    <text x="680" y="367">system/init event</text>
+    <text x="680" y="389">assistant.message.usage</text>
+    <text x="680" y="411">result 429 + "resets 6pm"</text>
+    <text x="680" y="433">api.anthropic.com oauth/usage</text>
+    <text x="680" y="455">@anthropic-ai/claude-code@pin</text>
+    <text x="680" y="477">~/.claude/</text>
+    <text x="680" y="499">CLAUDE.md</text>
+    <text x="680" y="521">~/.claude/skills</text>
+  </g>
+
+  <!-- Codex values -->
+  <g class="val">
+    <text x="920" y="191">codex app-server (podman exec -i)</text>
+    <text x="920" y="213">JSON-RPC lines, both ways</text>
+    <text x="920" y="235">turn/start → turn/completed</text>
+    <text x="920" y="257">turn/steer + expectedTurnId</text>
+    <text x="920" y="279">turn/interrupt</text>
+    <text x="920" y="301">thread/resume {threadId}</text>
+    <text x="920" y="323">config.toml [mcp_servers] + env</text>
+    <text x="920" y="345">access token in; refresh on host</text>
+    <text x="920" y="367">thread/start reply</text>
+    <text x="920" y="389">thread/tokenUsage/updated</text>
+    <text x="920" y="411">codexErrorInfo + resetsAt</text>
+    <text x="920" y="433">account/rateLimits/read</text>
+    <text x="920" y="455">@openai/codex@pin</text>
+    <text x="920" y="477">$CODEX_HOME = ~/.codex/</text>
+    <text x="920" y="499">AGENTS.md (the project's own)</text>
+    <text x="920" y="521">$CODEX_HOME/skills</text>
+  </g>
+
+  <!-- down into the container -->
+  <line x1="142" y1="530" x2="142" y2="558" stroke="#5b6472" stroke-width="1.8" marker-end="url(#arrow)"/>
+  <text x="152" y="548" class="edge">tails signals.jsonl, writes turn.json and requests.json</text>
+  <line x1="784" y1="530" x2="784" y2="558" stroke="#5b6472" stroke-width="1.8" marker-end="url(#arrow)"/>
+  <line x1="1031" y1="530" x2="1031" y2="558" stroke="#5b6472" stroke-width="1.8" marker-end="url(#arrow)"/>
+  <text x="796" y="548" class="edge">each driver execs its own CLI into the same container</text>
+
+  <!-- ================= shared band ================= -->
+  <rect x="26" y="560" width="1128" height="104" rx="8" fill="#f4f6f9" stroke="#5b6472" stroke-width="2"/>
+  <text x="42" y="582" class="where">SHARED INSIDE EVERY TASK CONTAINER, WHICHEVER DRIVER · ALL OF IT EXISTS TODAY</text>
+  <text x="42" y="606" class="mono">greenhouse-agent MCP server (stdio MCP) → .agent/signals.jsonl</text>
+  <text x="42" y="626" class="mono">turn.json · requests.json · model.json on the /workspace bind mount</text>
+  <text x="42" y="646" class="mono">the clone at /workspace/repo; HOME=/workspace/.home on the same mount</text>
+  <text x="600" y="606" class="mono">git hooks: pre-commit · pre-push · pre-rebase · prepare-commit-msg</text>
+  <text x="600" y="626" class="mono">podman pause / unpause between turns; --privileged for nested engines</text>
+  <text x="600" y="646" class="mono">read-only host .git as the `host` remote; forced commit identity</text>
+</svg>
