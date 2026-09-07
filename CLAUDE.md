@@ -373,16 +373,29 @@ Renderer (React, app/src/renderer)  ──ipcRenderer.invoke──►  Main (Ele
   rewrite a commit the base branch already contains (G5b) — the review diff is
   computed against the base, so an already-integrated commit handed a new sha
   comes back as new work. A fourth hook, `prepare-commit-msg`, credits the model as a
-  co-author (`Co-Authored-By: Claude Opus 5 <noreply@anthropic.com>`) when the
+  co-author (`Co-Authored-By: Claude Opus 5 <noreply@anthropic.com>`, or
+  `<noreply@openai.com>` for a Codex model) when the
   agent's message doesn't already, naming the model the orchestrator recorded in
-  `.agent/model.json` from Claude Code's `system`/`init` event (`recordModelInfo`,
+  `.agent/model.json` (`{id, name, email}`) from the CLI's own init/`thread/start`
+  (`recordModelInfo`,
   which also stores it on the task as `resolved_model` — the `model` column holds
   only the alias the human picked).
-- **One task = one long-lived Claude Code session AND (where possible) one
-  long-lived `claude` process** (`ClaudeSession` in `orchestrator.ts`), spawned
-  once as `podman exec -i ... claude -p --input-format stream-json` and driven
-  turn-by-turn by writing each turn's prompt as a stream-json user message to its
-  stdin. The process is **kept alive between turns**, frozen in place with
+- **A request runs under one of two agent CLIs, behind an agent-driver
+  boundary** (`AgentSession` in `orchestrator/src/agent-session.ts`): Claude Code
+  (`ClaudeSession`, `claude-session.ts`) or Codex (`CodexSession`,
+  `codex-session.ts`, over Codex's JSON-RPC `app-server`), chosen by the
+  account's vendor (`design/codex-support.md`). Everything below describes the
+  Claude driver, which is the original and still the default; the Codex driver
+  matches it point for point behind the same interface, and `runTurn` reads a
+  normalised `AgentEvent` stream from either without knowing which. The rest of
+  this doc says "Claude Code" where it means "the agent CLI" unless it is
+  naming a Claude-specific detail.
+- **One task = one long-lived agent session AND (where possible) one
+  long-lived agent process** (`ClaudeSession`/`CodexSession` in `orchestrator.ts`,
+  behind `AgentSession`), spawned
+  once (Claude: `podman exec -i ... claude -p --input-format stream-json`; Codex:
+  `podman exec -i ... codex app-server`) and driven
+  turn-by-turn by writing each turn's prompt to it. The process is **kept alive between turns**, frozen in place with
   `podman pause` (not `podman stop`) while a task waits, so the next turn reuses
   the warm prompt cache — this avoids `claude --resume`, whose per-resume
   cache rebuild (Claude Code ≥ v2.1.69) was making almost every turn pay full

@@ -1,15 +1,15 @@
 # Codex beside Claude Code: what it takes on every front
 
-> **Status: analysis / proposal, nothing built.** Written 2026-09-07 against the
-> two CLIs as they stood that week: Claude Code 2.1.263 (the version the sandbox
-> image pins) and Codex CLI 0.153.4 (npm `@openai/codex`). The Codex facts marked
-> *verified* below were established by installing that CLI in this task's own
-> container and driving its app-server and its `exec` mode by hand, with no
-> OpenAI credential, so everything up to the first model request was exercised
-> for real and nothing past it was. §7 lists exactly which facts came from
-> which source. Companion to [`configuration.md`](./configuration.md), whose
-> thesis ("Greenhouse is Claude Code plus three things") this document revises,
-> and to [`mcp-contract.md`](./mcp-contract.md), which it leaves unchanged.
+> **Status: built.** Written 2026-09-07 as analysis against Claude Code 2.1.263
+> and Codex CLI 0.153.4 (npm `@openai/codex`); the driver landed the same week
+> and this banner records what shipped. The proposal below stands as the design
+> and reads in the future tense throughout; **§9 "As built"** at the end is the
+> authoritative account of what was implemented, what was deferred, and where
+> the code deviates from a §-here. Everything §7 marked *unverified* was then
+> exercised against a live ChatGPT Plus subscription and is confirmed in §9.
+> Companion to [`configuration.md`](./configuration.md), whose thesis
+> ("Greenhouse is Claude Code plus three things") this document revises, and to
+> [`mcp-contract.md`](./mcp-contract.md), which it leaves unchanged.
 
 ## 0. The answer in one page
 
@@ -1020,3 +1020,82 @@ the commit this document was written at.
   `UsageBars`, `WelcomeScreen`, `ConfigSections` tests; the
   `harness-claude-update`, `screenshot-claude-login`, `harness-account-visibility`,
   `harness-context-size` and `harness-usage-hold` capture harnesses.
+
+## 9. As built
+
+The driver landed as the proposal describes, with the boundary (§3), the Codex
+`app-server` session (§2.1, §4.1), the subscription account with a host-side
+refresh (§4.3), the activity and token mapping (§4.7, §4.8), the sandbox image
+step (§4.2), the prompt conditionals (§4.12) and the attribution email (§4.13).
+A request filed under a Codex account reaches `AWAITING_REVIEW` with its commit
+credited to the exact model.
+
+### 9.1 What §7 left unverified, now confirmed
+
+All against a live ChatGPT Plus subscription on Codex 0.153.4:
+
+- **A Codex agent stops on its own after a terminal MCP tool.** `submit_for_review`
+  is followed by one short `agentMessage` and then `turn/completed` (status
+  `completed`) with no interrupt, the same shape as Claude. `endTurnSoon`'s
+  grace interrupt is the backstop, not the common path.
+- **Client-supplied tokens are accepted from a third-party client.**
+  `account/login/start {type:"chatgptAuthTokens", accessToken, chatgptAccountId}`
+  logs the in-container server in, and the server sends the client
+  `account/chatgptAuthTokens/refresh` (`reason:"unauthorized"`) when the access
+  token is expired. So the §2.3 primary path holds and the §4.3 `auth.json`
+  fallback was not needed.
+- **`turn/steer` / `turn/interrupt`** behave as §2.1/§4.9 describe: a steer is
+  acknowledged and joins the active turn, refused once the turn is no longer
+  active ("no active turn to steer"); an interrupt ends the turn `interrupted`.
+- **`thread/tokenUsage/updated.total` is cumulative for the loaded thread** and
+  resets to a turn's own usage after a `thread/resume` in a fresh process, which
+  is why the driver deltas from the previous total per live session. Codex's
+  `inputTokens` includes cached reads, so the uncached share is
+  `inputTokens − cachedInputTokens − cacheWriteInputTokens` (§4.8).
+- **`turn/start` on a not-loaded thread fails "thread not found"** (code -32600),
+  so a resume must `thread/resume` first; a resume of a lost thread falls back to
+  a fresh `thread/start` rather than wedging the task (§2.8, §4.1).
+- **Rate limits** arrive as `turn/completed` status `failed` with `codexErrorInfo`
+  `usageLimitExceeded`/`rateLimitExceeded`; the reset time comes from the latest
+  `account/rateLimits/updated` window that is at 100 percent, else the default
+  backoff (§4.8). Usage limits (§4.4) read from
+  `https://chatgpt.com/backend-api/wham/usage` host-side with the account's access
+  token, the same shape `account/rateLimits/read` returns.
+
+The one path still unexercised against the live credential is the **OAuth token
+refresh HTTP call itself** (`refreshCodexTokens`): running it would rotate the
+human's refresh token, so it is implemented to the CLI's own request shape (read
+off the binary, §2.3) and covered by a mocked-fetch unit test. The stored access
+token is valid for days, so a real turn never needed it.
+
+### 9.2 Where the code differs from the proposal
+
+- **The vendor is derived from the account's `type`, not a separate `vendor`
+  field.** A `codex` account runs Codex, every other kind runs Claude (§4.3's
+  `vendor` reduces to that). The task row still gets a `vendor` column (§4.15).
+- **Model choices are the catalogue as a constant, not a live `model/list`.**
+  §4.6/§2.5 preferred asking `model/list` and caching it; the driver ships the
+  verified 0.153.4 catalogue as `FALLBACK_CODEX_MODELS` and `getConfig` serves it
+  per vendor, matching how Claude's list is already hardcoded. Refreshing it from
+  a running `model/list` is deferred (§9.3).
+- **Both CLIs install into the one base image unconditionally.** As §4.2 chose;
+  a Claude-only install pays the Codex binary's ~250 MB once. Because there is no
+  Codex auto-update yet, the pin never moves on its own, so the install layer
+  builds once and caches, the daily-rebuild cost §2.9 warned of does not arise.
+
+### 9.3 Deferred (each its own follow-up)
+
+- **The Codex version card and automatic update** (§4.5). The image pins Codex
+  (`settings.codexVersion`, resolved once from npm and cached) and installs it,
+  but Configuration → Agent CLIs still shows only Claude Code's card, and there
+  is no automatic bump. The Claude version machinery was left untouched to avoid
+  a rename across its tests and harnesses; generalising it to both CLIs is the
+  follow-up.
+- **A live `model/list` refresh** of the Codex catalogue (§9.2).
+- **The optional `account` field on the API's `create_request`** (§4.16, §5 item
+  1), untouched, as the review left it.
+- **`thread/fork` for deep dives** (§4.10), Claude's path is unchanged; the
+  Codex fork is a nicety, not parity.
+- **Documentation beyond this file and `AGENTS.md`**, `container-sandbox.md`
+  §7/§8 and `configuration.md` §0 still describe the Claude-only world; §4.17's
+  full sweep is a follow-up.

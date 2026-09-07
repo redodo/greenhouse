@@ -14,9 +14,11 @@ Agents never touch `master` and never commit as the human.
    clone inside a container; the host repo's `.git` is bind-mounted **read-only**.
    The *only* write back into the host repo is **Adopt** — explicit,
    human-triggered, and conflict-gated.
-2. **All AI runs through Claude Code**, in a per-task container, driven by a small
-   MCP server that is the agent's only channel for changing state or talking to
-   the human.
+2. **All AI runs through one of the supported agent CLIs** (Claude Code or
+   Codex, chosen per request by its account's vendor, see
+   [`codex-support.md`](./codex-support.md)), in a per-task container, driven by
+   a small MCP server that is the agent's only channel for changing state or
+   talking to the human.
 3. **Agents commit with their own identity**, enforced by env + git hooks; blast
    radius is nil because commits live in a throwaway clone until Adopt.
 4. **Parallel by default, capped by a queue.** Fire-and-forget tasks; a fixed
