@@ -2253,6 +2253,17 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   z-index: 70;
   transform: translateY(-50%); /* `top` is the trigger's vertical middle */
   pointer-events: none;
+  /* Sized by its content, not by where it is. A fixed box with only `left`
+     set is otherwise shrink-to-fit against the room between that `left` and
+     the window's right edge, and the transform that centres or right-anchors
+     the chip moves the box only after it has been laid out. So a chip whose
+     `left` was near the right edge (the title bar's Shortkeys button, a
+     switch button at the end of the review bar) came out a few words wide
+     and four lines tall while there was room for it to the left. max-content
+     lays the text out to its own width, capped by the max-width below, and
+     the correction in hover-tip.tsx then moves the whole card inside the
+     window. */
+  width: max-content;
   /* How close a tip comes to the window's edges: HOVER_TIP_MARGIN in
      hover-tip.tsx, which measures each card once it is laid out and moves it
      back inside the window. That correction can only place a card the window
@@ -7797,6 +7808,14 @@ section.convo-composer {
   position: fixed;
   z-index: 71; /* above the sticky review bar (30), the split menus (40), and hover tips (70) — an open menu should never sit under a tip left over from the row it was opened on */
   min-width: 160px;
+  /* Its own width, wherever it opens: a fixed box with only `left` set is laid
+     out shrink-to-fit against the room between that `left` and the window's
+     right edge, so a right-click near the edge produced a menu at the
+     min-width above with its titles wrapped onto two lines. With the width
+     its content wants, ContextMenu's layout effect measures that width and
+     moves the menu left to fit. (.hover-tip has the same rule for the same
+     reason.) */
+  width: max-content;
   padding: 4px;
   background: var(--panel);
   border: 1px solid var(--border);
