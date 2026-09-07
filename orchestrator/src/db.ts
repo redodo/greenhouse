@@ -50,7 +50,8 @@ CREATE TABLE IF NOT EXISTS task (
   model          TEXT,                     -- claude --model (null only on a draft; createTask/startDraft fill it in from settings.model)
   resolved_model TEXT,                     -- exact model that alias resolved to ('claude-opus-5'), as Claude Code reported it for this session (recordModelInfo)
   effort         TEXT,                     -- claude --effort (null only on a draft, same as model above)
-  account_id     TEXT,                     -- chosen Claude subscription (accounts.ts; null = default account)
+  account_id     TEXT,                     -- chosen subscription (accounts.ts; null = default account)
+  vendor         TEXT,                      -- which agent CLI runs this task (claude|codex); copied from the account at creation, null = claude
   adopted_branch TEXT,                     -- set on Adopt (for read-only history)
   adopted_sha    TEXT,
   adopted_base_sha TEXT,
@@ -312,6 +313,7 @@ const MIGRATIONS = [
   ['task', 'model', 'TEXT'],
   ['task', 'effort', 'TEXT'],
   ['task', 'account_id', 'TEXT'],
+  ['task', 'vendor', 'TEXT'],
   ['task', 'adopted_branch', 'TEXT'],
   ['task', 'adopted_sha', 'TEXT'],
   ['task', 'adopted_base_sha', 'TEXT'],

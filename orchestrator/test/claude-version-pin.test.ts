@@ -68,6 +68,19 @@ mock.module(new URL('../src/claude-version.ts', import.meta.url).href, {
   },
 });
 
+// Every real build also resolves the Codex CLI pin, so the ensureImage options
+// carry a codexVersion (settings.codexVersion, resolved once and cached). This
+// stays fixed here so the assertions below can pin the claudeVersion alongside
+// it without a real npm fetch, the same reason claude-version.ts is mocked.
+const CODEX_VERSION = '9.9.9';
+mock.module(new URL('../src/agent-cli.ts', import.meta.url).href, {
+  namedExports: {
+    fetchLatestCliVersion: async () => CODEX_VERSION,
+    AGENT_CLIS: {},
+    parseCliVersion: () => null,
+  },
+});
+
 const { Orchestrator } = await import('../src/orchestrator.ts');
 
 // An Orchestrator with its own settings file and an imageDir that DOES hold a
@@ -128,7 +141,7 @@ test('the Update action re-pins to the new latest and rebuilds with it', async (
   assert.equal(readPin(settingsFile)!, '2.2.0');
   // The rebuild is triggered right there, with the new pin as the build input —
   // not deferred to whenever the next task happens to launch.
-  assert.deepEqual(ctl.images, [{ claudeVersion: '2.2.0' }]);
+  assert.deepEqual(ctl.images, [{ target: 'claude', claudeVersion: '2.2.0' }]);
 });
 
 test('a failed Update keeps the existing pin instead of unpinning it', async () => {
@@ -166,7 +179,7 @@ test('the check installs a newer release by itself while auto-update is on', asy
 
   const status = await orch.refreshClaudeUpdate();
   assert.equal(readPin(settingsFile)!, '2.2.0');
-  assert.deepEqual(ctl.images, [{ claudeVersion: '2.2.0' }]);
+  assert.deepEqual(ctl.images, [{ target: 'claude', claudeVersion: '2.2.0' }]);
   // The status handed back is the one taken after the rebuild.
   assert.equal(status.updating, false);
   assert.equal(status.error, null);
@@ -199,7 +212,7 @@ test('switching auto-update on applies a waiting update at once', async () => {
   for (let i = 0; i < 50 && !ctl.images.length; i++) await new Promise((r) => setTimeout(r, 10));
   await orch.claudeInstall;
   assert.equal(readPin(settingsFile)!, '2.2.0');
-  assert.deepEqual(ctl.images, [{ claudeVersion: '2.2.0' }]);
+  assert.deepEqual(ctl.images, [{ target: 'claude', claudeVersion: '2.2.0' }]);
 });
 
 test('an automatic update that did not take is not retried every poll', async () => {
@@ -222,7 +235,7 @@ test('an automatic update that did not take is not retried every poll', async ()
   // A further release moves the pin again, and so is installed.
   ctl.latest = '2.3.0';
   await orch.refreshClaudeUpdate();
-  assert.deepEqual(ctl.images.at(-1), { claudeVersion: '2.3.0' });
+  assert.deepEqual(ctl.images.at(-1), { target: 'claude', claudeVersion: '2.3.0' });
   assert.equal(readPin(settingsFile)!, '2.3.0');
 });
 

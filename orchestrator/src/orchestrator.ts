@@ -36,6 +36,22 @@ import {
 import { SignalWatcher } from './signals.ts';
 import type { Signal, SignalPayloads, SignalType } from './signals.ts';
 import { ClaudeSession } from './claude-session.ts';
+import { CodexSession } from './codex-session.ts';
+import type { CodexCredential } from './codex-session.ts';
+import { vendorOf } from './agent-session.ts';
+import type { AgentEvent, AgentSession, Vendor } from './agent-session.ts';
+import { fetchLatestCliVersion } from './agent-cli.ts';
+import {
+  CODEX_HOME,
+  CODEX_MEMORY_DIR,
+  codexHomeOnHost,
+  codexModelName,
+  defaultCodexModel,
+  FALLBACK_CODEX_MODELS,
+  renderCodexConfig,
+} from './codex-config.ts';
+import { codexAccessToken, fetchCodexUsage, tokensFromAuthJson } from './codex-auth.ts';
+import type { CodexTokens } from './codex-auth.ts';
 import { LspManager } from './lsp.ts';
 import { buildInjectedMessage, buildPrompt, buildSideQuestionPrompt, NUDGE_PROMPT, SIDE_QUESTION_NUDGE } from './prompts.ts';
 import type { PromptExtra } from './prompts.ts';
@@ -51,8 +67,9 @@ import {
   publicAccount,
   isRunnable,
   defaultAccountId,
+  accountVendor,
 } from './accounts.ts';
-import type { Account, LoginAccount, SetupTokenAccount } from './accounts.ts';
+import type { Account, CodexLoginAccount, ClaudeLoginAccount, ClaudeSetupTokenAccount } from './accounts.ts';
 import { usageAccounts, usageForAccount } from './claude-usage.ts';
 import type { Usage } from './claude-usage.ts';
 import { fetchLatestClaudeVersion } from './claude-version.ts';
@@ -105,8 +122,7 @@ import {
 import { countTree } from './scc.ts';
 import { labelArgs, listRunningContainers } from './containers.ts';
 import type { RunningContainer } from './containers.ts';
-import { distillCtx, distillEvent, distillLog } from './activity.ts';
-import type { StreamEvent } from './activity.ts';
+import { distillLog } from './activity.ts';
 import type { SQLInputValue } from 'node:sqlite';
 import {
   demoPath,
@@ -180,84 +196,21 @@ const USAGE_EVENT_INTERVAL_MS = 250;
 // smaller context (`parent_tool_use_id` set — see ClaudeSession's header) and
 // would otherwise stomp the session's, and an event with no usage at all (the
 // terminal `result`, which only brings cost) measures nothing.
-// A Claude Code `assistant` event, as the usage accounting reads it: the same
-// stream as activity.ts's, plus the token counts that only this reads.
-export type UsageEvent = StreamEvent & {
-  parent_tool_use_id?: string;
-  message?: { id?: string; usage?: Record<string, number>; model?: string };
-  // On the `system`/`init` event: which model this session actually resolved to.
-  subtype?: string;
-  model?: string;
-  // On the terminal `result` event: what the whole turn cost.
-  total_cost_usd?: number;
-  session_id?: string;
-};
+// The Claude stream helpers moved to claude-stream.ts (so ClaudeSession can
+// classify its own turns without importing the orchestrator), re-exported here
+// because the tests and older imports still reach for them at this path.
+export { sessionContext, rateLimitFromResult, parseResetClock } from './claude-stream.ts';
+export type { UsageEvent } from './claude-stream.ts';
 
-export function sessionContext(ev: UsageEvent) {
-  if (ev.parent_tool_use_id) return null;
-  const u = ev.message?.usage || {};
-  const context =
-    (u.input_tokens || 0) +
-    (u.cache_creation_input_tokens || 0) +
-    (u.cache_read_input_tokens || 0);
-  return context > 0 ? context : null;
-}
-
-// How long to wait before replaying a rate-limited turn whose message states no
-// reset time we can read. Short on purpose: it is a guess, and the common case
-// is the stated reset time below rather than this.
-const RATE_LIMIT_DEFAULT_BACKOFF_MS = 15 * 60 * 1000;
-
-// How far past a stated reset time to schedule the replay. Resuming on the exact
-// second the window ends can be refused again by a server whose clock or
-// accounting rounds the other way, and that second refusal restates the same
-// reset time, which parseResetClock then reads as tomorrow's: a one-second
-// disagreement would block the request for a further day.
-const RATE_LIMIT_RESET_MARGIN_MS = 60 * 1000;
-
-// Classify a `result` event as rate-limited (api_error_status 429 / "session
-// limit"), answering {resetAt, message}, or not (null). The turn hands us the
-// result event in memory (ClaudeSession tracks the last one seen), so there's no
-// log re-read and no flush race. Only an errored result is considered: the
-// /limit/i fallback is tested against whatever the agent last wrote, and a turn
-// that ended fine after a reply mentioning a limit must not be requeued as
-// though the account were blocked.
-export function rateLimitFromResult(ev: StreamEvent, at = now()) {
-  if (!ev || ev.type !== 'result' || !ev.is_error) return null;
-  const msg = String(ev.result || '');
-  const isRl = (ev as { api_error_status?: number }).api_error_status === 429 || /limit/i.test(msg);
-  if (!isRl) return null;
-  const stated = parseResetClock(msg, at);
-  const resetAt = stated === null ? at + RATE_LIMIT_DEFAULT_BACKOFF_MS : stated + RATE_LIMIT_RESET_MARGIN_MS;
-  return { resetAt, message: msg || 'rate limited' };
-}
-
-// The reset time a rate-limit message states, as epoch ms, or null if it states
-// none we can read. Claude Code writes the clock with minutes ("resets 4:30pm
-// (UTC)") and, when they are zero, without them ("You're out of usage credits ·
-// resets 6pm (UTC)"). Only the first form used to parse, so the second fell back
-// to the 15-minute backoff and relaunched the agent every 15 minutes into a
-// window that had two hours left on it. An hour written with neither minutes nor
-// a meridiem ("resets 6") is genuinely ambiguous, so it returns null and the
-// caller backs off rather than guessing 6am. The clock is UTC and the answer is
-// its next occurrence.
-export function parseResetClock(msg: string, at = now()) {
-  const m = msg.match(/resets\s+(?:at\s+)?(\d{1,2})(?::(\d{2}))?\s*(am|pm)?/i);
-  if (!m) return null;
-  const [, hh, mm, ap] = m;
-  if (mm === undefined && ap === undefined) return null;
-  let h = Number(hh);
-  const min = mm === undefined ? 0 : Number(mm);
-  if (ap) {
-    const pm = ap.toLowerCase() === 'pm';
-    if (pm && h < 12) h += 12;
-    if (!pm && h === 12) h = 0;
-  }
-  if (h > 23 || min > 59) return null;
-  const d = new Date(at);
-  d.setUTCHours(h, min, 0, 0);
-  const t = d.getTime();
-  return t <= at ? t + 24 * 60 * 60 * 1000 : t; // already passed today → tomorrow
+// A Codex account's stored credential as the auth helpers take it.
+function codexTokensOf(a: CodexLoginAccount): CodexTokens {
+  return {
+    accessToken: a.accessToken,
+    refreshToken: a.refreshToken,
+    accountId: a.accountId,
+    planType: a.planType ?? null,
+    expiresAt: a.expiresAt || 0,
+  };
 }
 
 // The task-row columns that make a `task:updated` fat, and that a genuine update
@@ -313,6 +266,11 @@ const appendTail = (buf: string, chunk: string, max: number) => {
   const next = buf + chunk;
   return next.length > 2 * max ? next.slice(next.length - max) : next;
 };
+
+// Drop ANSI colour codes, so a TUI's coloured value (Codex's device code sits
+// inside a `\x1b[94m…\x1b[0m`) can be matched as the plain string it is.
+// eslint-disable-next-line no-control-regex
+const stripAnsi = (s: string) => s.replace(/\x1b\[[0-9;]*m/g, '');
 
 // Run one check's command inside the task container, capturing exit code +
 // output and killing it past `timeoutMs` (podman's run() has no timeout, so we
@@ -943,7 +901,7 @@ export class Orchestrator extends EventEmitter {
   declare db: ReturnType<typeof openDb>;
   declare accounts: Account[];
   declare watcher: SignalWatcher;
-  declare liveSessions: Map<string, ClaudeSession>;
+  declare liveSessions: Map<string, AgentSession>;
   declare deleting: Set<string>;
   declare searchAborters: Map<string, AbortController>;
   declare containerIdleTimers: Map<string, NodeJS.Timeout>;
@@ -967,6 +925,7 @@ export class Orchestrator extends EventEmitter {
   declare _terminals: Map<string, any>;
   declare tokenSetupProc: any;
   declare loginProc: any;
+  declare codexLoginProc: any;
   declare baseCommitIndexes: Map<string, any>;
   declare _appTaskRowsSql: string;
   declare cloneReadyTimeoutMs: number;
@@ -1770,6 +1729,33 @@ export class Orchestrator extends EventEmitter {
     }
   }
 
+  // The vendor a request runs, and the model and effort it runs at, given the
+  // account it named and whatever model/effort it picked. The vendor is the
+  // account's (the default account's when none is named). Each of model/effort
+  // is the request's own pick, else the account's default for its vendor, else
+  // the vendor's own default, Claude's from settings.ts, Codex's from its
+  // catalogue. Shared by createTask and startDraft so a draft and a direct
+  // request resolve them the same way.
+  resolveAgentChoice(
+    accountId: string | null | undefined,
+    model?: string | null,
+    effort?: string | null,
+  ): { vendor: Vendor; model: string; effort: string } {
+    const account = accountId ? this.accounts.find((a) => a.id === accountId) : this.defaultAccount();
+    const vendor: Vendor = account ? accountVendor(account) : 'claude';
+    const settings = readSettings(this.config.settingsFile);
+    let m = model || account?.defaultModel || (vendor === 'codex' ? defaultCodexModel(FALLBACK_CODEX_MODELS) : settings.model);
+    // A Codex account must run a Codex model even if the request named a Claude
+    // one (e.g. a form that hadn't switched its picker): fall back to the Codex
+    // default rather than handing the app-server an alias it doesn't know.
+    if (vendor === 'codex' && !FALLBACK_CODEX_MODELS.some((x) => x.id === m)) {
+      m = defaultCodexModel(FALLBACK_CODEX_MODELS);
+    }
+    const codexEffort = FALLBACK_CODEX_MODELS.find((x) => x.id === m)?.defaultEffort || 'medium';
+    const e = effort || account?.defaultEffort || (vendor === 'codex' ? codexEffort : settings.effort);
+    return { vendor, model: m, effort: e };
+  }
+
   createTask({ title, requestText, baseBranch, tip, projectId, contextDirs, model, effort, accountId }: NewTask) {
     const project = this.getProject(projectId);
     if (!project) throw new Error('no such project');
@@ -1797,16 +1783,15 @@ export class Orchestrator extends EventEmitter {
     const ctx = Array.isArray(contextDirs)
       ? contextDirs.map((d: string) => String(d ?? '').trim()).filter(Boolean).map((d) => path.resolve(d))
       : [];
-    // If the caller didn't specify model/effort, fall back to the
-    // Configuration-modal defaults (settings.ts, never empty) so the task
-    // records the model and effort it actually ran at rather than landing null.
-    const settings = readSettings(this.config.settingsFile);
-    const effectiveModel = model || settings.model;
-    const effectiveEffort = effort || settings.effort;
     // Which subscription this task authenticates as. If the caller named an
     // account that no longer exists, drop it to null so it falls back to the
-    // default account at container-launch time (tokenForTask).
+    // default account at container-launch time (tokenForTask/codexAccountForTask).
     const acctId = accountId && this.accounts.some((a) => a.id === accountId) ? accountId : null;
+    // The vendor, model and effort it runs at, recorded on the row so it stays
+    // what it was even after the account or a global default moves. The vendor
+    // is copied from the account because a removed account must not orphan the
+    // task's on-disk conversation onto the wrong CLI.
+    const { vendor, model: effectiveModel, effort: effectiveEffort } = this.resolveAgentChoice(acctId, model, effort);
     // The base and the optional fork point (github-integration-spike.md §4) are
     // stored trimmed: what entrypoint.sh receives is the stored value, and
     // `git rev-parse "main "` resolves nothing — validating the trimmed name
@@ -1821,12 +1806,12 @@ export class Orchestrator extends EventEmitter {
     this.db
       .prepare(
         `INSERT INTO task (id,title,request_text,base_branch,tip,host_gitdir,project_id,session_id,
-           workspace_dir,context_dirs,model,effort,account_id,lifecycle,run_state,created_at,updated_at)
-         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?, 'QUEUED','idle', ?, ?)`,
+           workspace_dir,context_dirs,model,effort,account_id,vendor,lifecycle,run_state,created_at,updated_at)
+         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?, 'QUEUED','idle', ?, ?)`,
       )
       .run(
         id, title, requestBody, base, tipRef, project.host_gitdir, projectId, uuid, ws,
-        JSON.stringify(ctx), effectiveModel, effectiveEffort, acctId, t, t,
+        JSON.stringify(ctx), effectiveModel, effectiveEffort, acctId, vendor, t, t,
       );
     // Remembered so the new-request form can default to it next time (per project).
     this.db
@@ -1988,14 +1973,17 @@ export class Orchestrator extends EventEmitter {
     this.requireCloneableRepo(hostRepoDir);
     this.requireRefsExist(hostRepoDir, task.base_branch, task.tip);
     this.requireContextDirs(this.contextMounts(task).map((m: { host: string }) => m.host));
-    const settings = readSettings(this.config.settingsFile);
-    const effectiveModel = task.model || settings.model;
-    const effectiveEffort = task.effort || settings.effort;
+    const { vendor, model: effectiveModel, effort: effectiveEffort } = this.resolveAgentChoice(
+      task.account_id,
+      task.model,
+      task.effort,
+    );
     const t = now();
     this.updateTask(taskId, {
       title: task.title || 'Untitled',
       model: effectiveModel,
       effort: effectiveEffort,
+      vendor,
       lifecycle: 'QUEUED',
       draft_saved: 0,
       updated_at: t,
@@ -2132,8 +2120,11 @@ export class Orchestrator extends EventEmitter {
   // Containerfile (a packaged deployment that pre-builds the image).
   async codebaseImage(projectId: string, repoDir: string) {
     if (this.config.imageDir && fs.existsSync(path.join(this.config.imageDir, 'Containerfile'))) {
-      await ensureImage(this.config.image, this.config.imageDir, {
+      const { image, target } = this.reviewImage();
+      await ensureImage(image, this.config.imageDir, {
+        target,
         claudeVersion: readSettings(this.config.settingsFile).claudeCodeVersion || '',
+        codexVersion: readSettings(this.config.settingsFile).codexVersion || '',
       });
     }
     return this.projectImageFor(projectId, repoDir, 'HEAD')();
@@ -2367,9 +2358,29 @@ export class Orchestrator extends EventEmitter {
   // silently-overridden choice if offered here. TokenSettings' account
   // management view uses listAccounts() directly to see both kinds.
   getConfig() {
+    const claudeEfforts = ['low', 'medium', 'high', 'xhigh', 'max'];
+    // The model and effort choices per vendor, so the request form shows the
+    // options for the chosen account's CLI. Each model names the effort ladder
+    // it accepts (Claude's is one ladder for all; Codex's differs per model) and
+    // its own default. The Claude list stays the hardcoded aliases plus the
+    // fast-mode entry; the Codex list is its catalogue (codex-config.ts). The
+    // top-level models/efforts stay Claude's, for readers that predate `agents`.
+    const claudeModels = ['opus', 'sonnet', 'haiku', 'fable', FAST_MODE_MODEL].map((id) => ({
+      id,
+      label: id,
+      efforts: claudeEfforts,
+      defaultEffort: 'medium',
+    }));
+    const codexModels = FALLBACK_CODEX_MODELS.map((m) => ({
+      id: m.id,
+      label: m.displayName,
+      efforts: m.efforts,
+      defaultEffort: m.defaultEffort,
+    }));
     return {
       models: ['opus', 'sonnet', 'haiku', 'fable', FAST_MODE_MODEL],
-      efforts: ['low', 'medium', 'high', 'xhigh', 'max'],
+      efforts: claudeEfforts,
+      agents: { claude: { models: claudeModels }, codex: { models: codexModels } },
       defaultMaxConcurrent: this.config.maxConcurrent,
       // How many cores the host has, so the CPU-allowance field can say what
       // leaving it empty means on this machine.
@@ -2494,7 +2505,7 @@ export class Orchestrator extends EventEmitter {
     // Same live read for the human's light/dark mode: which mode the review is
     // being read in is a property of the reader right now, not of the request,
     // so a flip steers the turns enqueued after it.
-    return buildPrompt(reason, task, { ...extra, additionalPrompt, canFindRequests, memoriesEnabled, uiMode: mode });
+    return buildPrompt(reason, task, { ...extra, additionalPrompt, canFindRequests, memoriesEnabled, uiMode: mode, agent: vendorOf(task) });
   }
 
   // Persist Configuration-modal edits (base dir / model / effort defaults).
@@ -3118,12 +3129,17 @@ export class Orchestrator extends EventEmitter {
   // on, preceded by the tail of what the build has printed already, so a peek
   // that joins a build in flight still opens on a full box of output.
   projectImageFor(projectId: string, repoDir: string, ref: string) {
+    // The review's agent-agnostic base (the default vendor's image); the derived
+    // image is built FROM it, and it is folded into the key and the tag below so
+    // a change of default vendor re-resolves rather than reusing a derived image
+    // built on the other agent's base.
+    const base = this.reviewImage().image;
     // U+001F (unit separator), not a literal NUL: it has the same "can't appear
     // in a path or a git ref" property, but one raw NUL byte anywhere in a file
     // makes grep call the whole thing binary and print no matches at all — on
     // this, the largest source file in the repo. (`rg`, and `grep -a`, are
     // unaffected either way.)
-    const key = `${projectId}\u001f${repoDir}\u001f${ref}`;
+    const key = `${projectId}\u001f${repoDir}\u001f${ref}\u001f${base}`;
     let thunk: (opts?: any) => Promise<any> = this._lspImageThunks.get(key);
     if (!thunk) {
       let inflight: Promise<string> | null = null;
@@ -3149,17 +3165,17 @@ export class Orchestrator extends EventEmitter {
         if (fresh) {
           inflight = (async () => {
             const body = readProjectContainerfile(repoDir, ref, this.projectConfigOverlayDir(projectId));
-            if (!body) return this.config.image;
+            if (!body) return base;
             validateProjectContainerfile(body);
             return ensureProjectImage(
-              this.config.image,
+              base,
               body,
               readProjectDepManifests(repoDir, ref),
               // Names the image; same triple → same tag. The projectId is in there
               // because the overlay is per project: two projects on one repo can build
               // different images from the same ref, and a shared name would leave one
               // of them untagged (so `podman image prune`-collectable).
-              `${projectId} ${repoDir} ${ref}`,
+              `${base} ${projectId} ${repoDir} ${ref}`,
               { onLog: emit },
             );
           })();
@@ -4697,24 +4713,73 @@ export class Orchestrator extends EventEmitter {
   // list apart from a not-yet-fetched one.
   async refreshUsage() {
     const accounts = usageAccounts(this.accounts);
+    const codex = this.accounts.filter((a): a is CodexLoginAccount => a.type === 'codex');
     const previous = new Map<string | null, Usage>(
       ((this.usage || []) as (Usage & { accountId: string | null })[]).map((u) => [u.accountId, u]),
     );
     const opts = { onRefreshed: () => writeAccounts(this.config.accountsFile, this.accounts) };
-    const forAccount = async (account: Account) => {
-      const accountId = account?.id ?? null;
+    const withHistory = (accountId: string | null) => {
       const { accountId: _id, label: _label, ...prev } = previous.get(accountId) || ({} as any);
+      return previous.has(accountId) ? (prev as Usage) : null;
+    };
+    const forClaude = async (account: Account) => {
+      const accountId = account?.id ?? null;
       return {
         accountId,
         label: account ? account.label || 'Untitled' : '',
-        ...(await usageForAccount(account, previous.has(accountId) ? prev : null, opts)),
+        vendor: 'claude' as Vendor,
+        ...(await usageForAccount(account, withHistory(accountId), opts)),
       };
     };
-    this.usage = await Promise.all(
-      (accounts.length ? accounts : [null as unknown as Account]).map(forAccount),
+    const forCodex = async (account: CodexLoginAccount) => ({
+      accountId: account.id,
+      label: account.label || 'Untitled',
+      vendor: 'codex' as Vendor,
+      ...(await this.codexUsageForAccount(account, withHistory(account.id))),
+    });
+    // One entry per usage-relevant account, Claude accounts then Codex ones, so
+    // the sidebar shows each subscription side by side whichever CLI it is for.
+    // With no accounts at all there's still one entry, the "no account
+    // configured" error the sidebar hangs its "Add one" link off.
+    const claudeEntries = await Promise.all(
+      (accounts.length || codex.length ? accounts : [null as unknown as Account]).map(forClaude),
     );
+    const codexEntries = await Promise.all(codex.map(forCodex));
+    this.usage = [...claudeEntries, ...codexEntries];
     this.emit('usage:updated', this.usage);
     return this.usage;
+  }
+
+  // One Codex account's usage limits, in the same shape the sidebar renders for
+  // Claude: fetched host-side (codex-auth.ts) with the account's access token,
+  // refreshed first when near expiry. Never throws, a failed fetch keeps the
+  // last-known buckets under an error, exactly as usageForAccount does.
+  async codexUsageForAccount(account: CodexLoginAccount, previous: Usage | null): Promise<Usage> {
+    const failed = (error: string): Usage => ({
+      fetchedAt: null,
+      session: null,
+      week: null,
+      weekScoped: null,
+      ...previous,
+      error,
+    });
+    try {
+      const tokens = await codexAccessToken(codexTokensOf(account), {
+        onRefreshed: (t) => {
+          Object.assign(account, {
+            accessToken: t.accessToken,
+            refreshToken: t.refreshToken,
+            accountId: t.accountId,
+            planType: t.planType,
+            expiresAt: t.expiresAt,
+          });
+          writeAccounts(this.config.accountsFile, this.accounts);
+        },
+      });
+      return { ...(await fetchCodexUsage({ accessToken: tokens.accessToken, accountId: tokens.accountId })), error: null };
+    } catch (e) {
+      return failed((e instanceof Error && e.message) || String(e));
+    }
   }
 
   getUsage() {
@@ -4743,7 +4808,7 @@ export class Orchestrator extends EventEmitter {
   async refreshClaudeUpdate() {
     try {
       const [installed, latest] = await Promise.all([
-        getInstalledClaudeVersion(this.config.image),
+        getInstalledClaudeVersion(this.agentImage('claude')),
         fetchLatestClaudeVersion(),
       ]);
       this.claudeUpdate = {
@@ -4800,6 +4865,52 @@ export class Orchestrator extends EventEmitter {
     }
   }
 
+  // Which Codex CLI version the sandbox image installs, the same resolve-once,
+  // pin-and-persist shape as claudeCodeVersion above (settings.codexVersion,
+  // threaded into ensureImage as CODEX_VERSION). Resolved once from npm and then
+  // stable, so the Codex install layer builds once and caches rather than
+  // re-downloading its ~250 MB on every rebuild. There is no automatic-update
+  // path for it yet; bumping the pin is a follow-up (a Codex version card beside
+  // Claude Code's in Configuration → Agent CLIs).
+  async codexVersion() {
+    const pinned = String(readSettings(this.config.settingsFile).codexVersion || '').trim();
+    if (pinned) return pinned;
+    try {
+      const latest = await fetchLatestCliVersion('codex');
+      writeSettings(this.config.settingsFile, { codexVersion: latest });
+      return latest;
+    } catch {
+      return '';
+    }
+  }
+
+  // The base sandbox image for a vendor: one tag per agent CLI, built from the
+  // Containerfile's `claude`/`codex` stage. `config.image` is the shared prefix;
+  // the vendor suffix keeps the two agents in separate images, since neither is
+  // installed alongside the other (design/codex-support.md §4.2).
+  agentImage(vendor: Vendor): string {
+    return `${this.config.image}-${vendor}`;
+  }
+
+  // The vendor a request runs under when it names no account: the default
+  // account's, else Claude. It is also the vendor whose image the review's
+  // agent-agnostic containers run on (see reviewImage).
+  defaultVendor(): Vendor {
+    const a = this.defaultAccount();
+    return a ? accountVendor(a) : 'claude';
+  }
+
+  // The image and build target the review's agent-agnostic containers use: the
+  // LSP peek, the Codebase tab's scc run and the GitHub PR peek all need a
+  // project's language servers rather than any agent, and both agent images
+  // carry the same common tooling, so they run on the default vendor's image.
+  // A single-vendor install therefore builds exactly one base image and reuses
+  // one derived image per project, unchanged from before Codex.
+  reviewImage(): { image: string; target: Vendor } {
+    const vendor = this.defaultVendor();
+    return { image: this.agentImage(vendor), target: vendor };
+  }
+
   // Configuration → Claude Code's "Update" action: re-resolve npm's `latest`
   // and install it (installClaudeCode). A failed version lookup leaves the
   // existing pin alone and reports itself through the same `error` field as the
@@ -4843,7 +4954,10 @@ export class Orchestrator extends EventEmitter {
       let buildError: string | null = null;
       try {
         if (this.config.imageDir && fs.existsSync(path.join(this.config.imageDir, 'Containerfile'))) {
-          await ensureImage(this.config.image, this.config.imageDir, { claudeVersion: latest });
+          await ensureImage(this.agentImage('claude'), this.config.imageDir, {
+            target: 'claude',
+            claudeVersion: latest,
+          });
         }
       } catch (e) {
         buildError = errorMessage(e);
@@ -4865,46 +4979,58 @@ export class Orchestrator extends EventEmitter {
     return this.accounts.map((a) => publicAccount(a, defaultId));
   }
 
-  // The raw token a task should run under: its selected account if set (and
-  // still present and runnable), else the first runnable account as a
-  // default. Empty when none. A 'login' account never runs a task (see
-  // beginLogin) — its broader-than-inference scope has no business inside a
-  // sandboxed container, so it's skipped here even if explicitly selected.
-  // Only the account the request names is read, so this takes just that — a
-  // caller with a whole row can still pass it.
+  // The Claude setup-token a Claude task runs under: its selected account if it
+  // is one (and still present), else the default setup-token account. Empty when
+  // none. Only ever reached for a Claude task, a Codex task authenticates
+  // through codexCredentialForTask instead.
   tokenForTask(task: Pick<TaskRow, 'account_id'> | null | undefined) {
     if (task && task.account_id) {
       const a = this.accounts.find((x) => x.id === task.account_id);
-      if (a && isRunnable(a)) return a.token;
-      // account was removed, or isn't runnable — fall back to the default so
-      // the task can still run rather than hard-failing.
+      if (a && a.type !== 'login' && a.type !== 'codex') return a.token; // a setup-token account
     }
-    return this.defaultAccount()?.token || '';
+    return this.defaultSetupTokenAccount()?.token || '';
+  }
+
+  // The Codex account a task runs under: its selected account if it is a Codex
+  // one, else the default account when that is a Codex one. Undefined otherwise
+  // (a Claude task, or no Codex account to fall back to).
+  codexAccountForTask(task: Pick<TaskRow, 'account_id'> | null | undefined): CodexLoginAccount | undefined {
+    if (task && task.account_id) {
+      const a = this.accounts.find((x) => x.id === task.account_id);
+      if (a?.type === 'codex') return a;
+    }
+    const def = this.defaultAccount();
+    return def?.type === 'codex' ? def : undefined;
   }
 
   // The runnable account a task without one of its own runs under — the human's
-  // pick (setDefaultAccount) or the first runnable one. Undefined when none.
-  // Which account a task runs under when it names none. Always a setup-token
-  // one: defaultAccountId picks among the runnable accounts, and a login
-  // account is never runnable (accounts.ts).
-  defaultAccount(): SetupTokenAccount | undefined {
+  // pick (setDefaultAccount) or the first runnable one, whichever vendor.
+  defaultAccount(): Account | undefined {
     const id = defaultAccountId(this.accounts);
-    return this.accounts.find((a): a is SetupTokenAccount => a.id === id && isRunnable(a));
+    return this.accounts.find((a) => a.id === id && isRunnable(a));
   }
 
-  // Backward-compatible single-token status (App's "no token → tasks can't
-  // run" banner): reports the default runnable (setup-token) account — a
-  // 'login'-only setup correctly still shows "no token", since tasks can't
-  // run under one (see tokenForTask).
+  // The default *setup-token* account specifically, for a Claude task's env file
+  // and the token-shape banner. A Codex-default install has none, which is fine
+  // there: nothing Claude runs.
+  defaultSetupTokenAccount(): ClaudeSetupTokenAccount | undefined {
+    const runnable = this.accounts.filter(isRunnable).filter((a): a is ClaudeSetupTokenAccount => a.type !== 'codex');
+    return runnable.find((a) => a.default) || runnable[0];
+  }
+
+  // Whether any account can run a task at all, a setup-token or a Codex login,
+  // which is what App's "no agent signed in → tasks can't run" banner asks. When
+  // the default is a setup-token, its shape is reported too (the account
+  // visibility widgets read it); a Codex-only install answers "signed in" with
+  // no token shape.
   getTokenStatus() {
     const a = this.defaultAccount();
     if (!a) return { present: false };
     const p = publicAccount(a);
-    // Only a setup-token account has a shape to report; the default account is
-    // always one of those (accounts.ts's defaultAccountId picks among runnable
-    // accounts, and a login account is never runnable).
-    if (p.type !== 'setup-token') return { present: false };
-    return { present: true, validPrefix: p.validPrefix, prefix: p.prefix, length: p.length, savedAt: p.savedAt };
+    if (p.type === 'setup-token') {
+      return { present: true, validPrefix: p.validPrefix, prefix: p.prefix, length: p.length, savedAt: p.savedAt };
+    }
+    return { present: true, validPrefix: true, savedAt: p.savedAt };
   }
 
   addAccount({ label, token }: { label: string; token: string }) {
@@ -5085,7 +5211,7 @@ export class Orchestrator extends EventEmitter {
         if (!creds || !creds.accessToken || !creds.refreshToken || !creds.expiresAt) {
           throw new Error('no credentials written — login did not complete');
         }
-        const acct: LoginAccount = {
+        const acct: ClaudeLoginAccount = {
           id: newAccountId(),
           label: String(label || '').trim() || 'Untitled',
           type: 'login',
@@ -5117,6 +5243,92 @@ export class Orchestrator extends EventEmitter {
     setTimeout(() => {
       if (this.loginProc === proc) proc.kill();
     }, 5 * 60 * 1000);
+
+    return { started: true };
+  }
+
+  // The Codex counterpart of beginTokenSetup/beginLogin: sign in to a ChatGPT
+  // subscription with `codex login --device-auth`, which prints a verification
+  // URL and a one-time code (the UI shows both) and, once the human completes it
+  // in a browser, writes an auth.json we read into a new `codex` account. Run
+  // with CODEX_HOME pointed at a throwaway dir under the Greenhouse home so the
+  // host user's own ~/.codex is never read or written; the refresh token it
+  // holds then stays here on the host and only short-lived access tokens ever
+  // enter a container (codex-auth.ts). Emits `codex-login:setup` events
+  // mirroring token:setup's phases.
+  beginCodexLogin({ label = '' }: { label?: string } = {}) {
+    if (this.codexLoginProc) return { started: false, reason: 'already running' };
+    const emit = (phase: string, extra: any = {}) => this.emit('codex-login:setup', { phase, ...extra });
+    const scratchDir = fs.mkdtempSync(path.join(path.dirname(this.config.accountsFile), 'codex-login-'));
+    const cleanup = () => {
+      try {
+        fs.rmSync(scratchDir, { recursive: true, force: true });
+      } catch {
+        /* best-effort */
+      }
+    };
+    let buf = '';
+    let sent = false;
+    const proc = spawn('codex', ['login', '--device-auth'], {
+      stdio: ['ignore', 'pipe', 'pipe'],
+      env: { ...process.env, CODEX_HOME: scratchDir },
+    });
+    this.codexLoginProc = proc;
+    emit('started');
+
+    const onChunk = (d: string) => {
+      buf = appendTail(buf, d, SETUP_OUTPUT_MAX);
+      if (!sent) {
+        // The device flow prints a fixed verification URL and a one-time code
+        // (XXXX-XXXX); the human needs both.
+        const url = /https:\/\/auth\.openai\.com\/codex\/device\S*/.exec(buf)?.[0];
+        const code = /\b[A-Z0-9]{4}-[A-Z0-9]{4,}\b/.exec(stripAnsi(buf))?.[0];
+        if (url && code) {
+          sent = true;
+          emit('url', { url, code });
+        }
+      }
+    };
+    proc.stdout.on('data', onChunk);
+    proc.stderr.on('data', onChunk);
+
+    const finish = (exit: number | null) => {
+      this.codexLoginProc = null;
+      try {
+        if (exit !== 0) throw new Error(`login exited with code ${exit}`);
+        const tokens = tokensFromAuthJson(JSON.parse(fs.readFileSync(path.join(scratchDir, 'auth.json'), 'utf8')));
+        if (!tokens) throw new Error('no credentials written; login did not complete');
+        const acct: CodexLoginAccount = {
+          id: newAccountId(),
+          label: String(label || '').trim() || 'Untitled',
+          type: 'codex',
+          accessToken: tokens.accessToken,
+          refreshToken: tokens.refreshToken,
+          accountId: tokens.accountId,
+          planType: tokens.planType,
+          expiresAt: tokens.expiresAt,
+          savedAt: now(),
+        };
+        this.accounts.push(acct);
+        this.persistAccounts();
+        emit('done', { status: publicAccount(acct, defaultAccountId(this.accounts)) });
+      } catch (e) {
+        emit('failed', { error: errorMessage(e) });
+      } finally {
+        cleanup();
+      }
+    };
+
+    proc.on('error', (e) => {
+      this.codexLoginProc = null;
+      cleanup();
+      emit('failed', { error: `could not launch 'codex': ${e.message}` });
+    });
+    proc.on('close', finish);
+
+    setTimeout(() => {
+      if (this.codexLoginProc === proc) proc.kill();
+    }, 15 * 60 * 1000); // the device code's own 15-minute expiry
 
     return { started: true };
   }
@@ -5190,43 +5402,15 @@ export class Orchestrator extends EventEmitter {
       this.writeTurnMode(t, turn);
       this.writeRequestIndex(t);
 
-      // One long-lived `claude` process per task, driven turn-by-turn over
-      // stdin in stream-json input mode (ClaudeSession) — so turns after the
-      // first read the prompt cache instead of paying `--resume`'s full rebuild
-      // (see ClaudeSession's header). `--resume`/`--session-id` are only used to
-      // (re)establish the on-disk session when spawning a fresh process: a
-      // brand-new task creates it (--session-id), anything after that resumes
-      // it (--resume) — most importantly the first turn after an orchestrator
-      // restart, when the previous in-memory process died with us. Each turn's
-      // user message rides stdin as a stream-json event, never an argv element
-      // — a prompt embedding an inline screenshot (base64 data URI) can run past
-      // the kernel's argv size limit and fail the spawn with E2BIG. `-i` keeps
-      // stdin attached through podman exec so that pipe reaches the container.
-      const claudeArgs = (resume: boolean) => [
-        'exec', '-i', '-e', 'HOME=/workspace/.home', '-w', '/workspace/repo', container,
-        'claude', '-p',
-        ...(resume ? ['--resume', t.session_id] : ['--session-id', t.session_id]),
-        ...claudeModelArgs(t.model),
-        ...(t.effort ? ['--effort', t.effort] : []),
-        '--input-format', 'stream-json',
-        '--output-format', 'stream-json', '--verbose',
-        '--dangerously-skip-permissions',
-        '--mcp-config', '/opt/greenhouse-agent/mcp.json',
-      ];
-
       // stream distilled activity to the UI as the agent works; host-stamp each
       // event and persist it so timestamps survive reloads/backfill.
       const activityFile = path.join(t.workspace_dir, 'activity.jsonl');
-      // The distiller's state for this turn (activity.ts): what pairs a **visual
-      // image read**'s two halves, and where the picture it carries is kept. The
-      // bytes arrive in the stream itself — nothing is copied out of the
-      // container for this — and they are kept in this task's own workspace, so
-      // they last exactly as long as the feed that shows them (attachments.ts's
-      // storeActivityImage).
-      const distill = distillCtx({
-        saveImage: (data: string, mediaType) =>
-          storeActivityImage(data, mediaType, t.workspace_dir, t.id),
-      });
+      // Where a **visual image read**'s bytes go (a Claude turn puts them on the
+      // stream; a Codex turn names a path instead and this is unused). Kept in
+      // the task's own workspace, content-addressed, so Adopt/Merge take them
+      // with it (attachments.ts's storeActivityImage).
+      const saveImage = (data: string, mediaType: string) =>
+        storeActivityImage(data, mediaType, t.workspace_dir, t.id);
 
       // Reuse this task's long-lived session if it's still alive (the frozen
       // process from its previous turn); otherwise the loop below spawns a
@@ -5238,31 +5422,24 @@ export class Orchestrator extends EventEmitter {
         session = undefined;
       }
 
-      // Live token/cost accounting, updated as the turn streams. Claude emits
-      // one 'assistant' event per content block, all sharing a message id +
-      // usage, so we count each message id once. `addUsage` takes the raw
-      // usage object as-is and stores every component (input/output/
-      // cache_creation/cache_read) so a future change to what the headline
-      // number counts doesn't need another migration. `tokens_used` is the
-      // headline count and excludes cache_read_input_tokens (the same context
-      // re-read on every step, ~20x the real ingestion/generation); the raw
-      // components are what the activity readout breaks that total down into.
-      // Cost only arrives on the
-      // terminal 'result' event — assistant events carry none. Tracked both
-      // on the task (cumulative, for the live "agent working" display) and on
-      // the turn (this turn's own share, so a finished turn's message reports
-      // only what it actually used instead of the task's running total).
-      //
-      // `context_tokens` is the odd one out: not a total but the session's
-      // current context length (sessionContext above), so it's assigned rather
-      // than accumulated, and only on the task — the Claude Code session spans
-      // every turn of the task, so there's no per-turn version of it.
-      const countedMsgs = new Set<string>();
-      const addUsage = (usage: Record<string, number>, cost: number, context: number | null = null) => {
-        const input = usage.input_tokens || 0;
-        const output = usage.output_tokens || 0;
-        const cacheCreation = usage.cache_creation_input_tokens || 0;
-        const cacheRead = usage.cache_read_input_tokens || 0;
+      // Live token/cost accounting, updated as the turn streams. Both drivers
+      // report each request's tokens as a normalised `usage` AgentEvent (the
+      // per-message dedup and the delta-from-cumulative are the driver's job),
+      // so this stores every component the same way whichever CLI produced it.
+      // `tokens_used` is the headline count and excludes cache reads (the same
+      // context re-read on every step); the raw components are what the activity
+      // readout breaks it down into. Cost arrives only from Claude (Codex
+      // reports none), so a Codex task's cost stays zero and its readout hides
+      // the line. `context_tokens` is a level, not a sum, assigned, and only
+      // when the event measured one.
+      const addUsage = (
+        input: number,
+        output: number,
+        cacheRead: number,
+        cacheCreation: number,
+        cost: number,
+        context: number | null,
+      ) => {
         const tokens = input + output + cacheCreation;
         const cur = this.getTask(task.id);
         if (!cur) return;
@@ -5272,7 +5449,6 @@ export class Orchestrator extends EventEmitter {
           input_tokens: (cur.input_tokens || 0) + input,
           output_tokens: (cur.output_tokens || 0) + output,
           cache_creation_tokens: (cur.cache_creation_tokens || 0) + cacheCreation,
-          // A level, not a sum — assigned, and only when the caller measured one.
           ...(context === null ? {} : { context_tokens: context }),
           cost_usd: (cur.cost_usd || 0) + cost,
         });
@@ -5293,57 +5469,43 @@ export class Orchestrator extends EventEmitter {
         this.emitUsage(task.id);
       };
 
-      let engaged = false;
-      const onLine = (line: string) => {
-        let ev: UsageEvent;
-        try {
-          ev = JSON.parse(line);
-        } catch {
-          return;
-        }
-        // first line of output means claude is actually running the turn, not
-        // just being launched — drop the building/launching sub-status.
-        if (!engaged) {
-          engaged = true;
-          const cur = this.getTask(task.id);
-          if (cur?.phase) {
-            this.updateTask(task.id, { phase: null });
-            this.emitTask(task.id);
+      // The normalised stream both drivers report through (agent-session.ts's
+      // AgentEvent), the vendor-neutral replacement for the old `onLine` parse.
+      const onEvent = (ev: AgentEvent) => {
+        switch (ev.kind) {
+          case 'started': {
+            // The CLI is running the turn now, not just being launched, drop
+            // the building/launching sub-status.
+            const cur = this.getTask(task.id);
+            if (cur?.phase) {
+              this.updateTask(task.id, { phase: null });
+              this.emitTask(task.id);
+            }
+            return;
           }
-        }
-        if (ev.type === 'system' && ev.subtype === 'init' && ev.model) {
-          // Which model Claude Code actually resolved this session to — the task
-          // only carries an alias ('opus'), and the exact version is what the
-          // commit trailer must name (recordModelInfo).
-          this.recordModelInfo(this.requireTask(task.id), ev.model);
-        }
-        if (ev.type === 'assistant' && ev.message?.id && !countedMsgs.has(ev.message.id)) {
-          countedMsgs.add(ev.message.id);
-          const u = ev.message.usage || {};
-          const hasUsage =
-            (u.input_tokens || 0) + (u.output_tokens || 0) +
-            (u.cache_creation_input_tokens || 0) + (u.cache_read_input_tokens || 0) > 0;
-          if (hasUsage) addUsage(u, 0, sessionContext(ev));
-        } else if (ev.type === 'result') {
-          // total_cost_usd on a result is CUMULATIVE across the whole session
-          // (Agent SDK semantics), so with one process serving many turns we
-          // charge only the delta since the previous turn's result — not the
-          // running total, which would balloon the per-turn and cumulative cost.
-          const total = ev.total_cost_usd || 0;
-          const delta = total - (session?.lastCost || 0);
-          if (session) session.lastCost = total;
-          if (delta > 0) addUsage({}, delta);
-        }
-        for (const base of distillEvent(ev, distill)) {
-          // stamp the turn so the UI can attach this activity to the agent's
-          // conversation reply for that turn
-          const item = { ...base, ts: now(), turn: turn.id };
-          try {
-            fs.appendFileSync(activityFile, JSON.stringify(item) + '\n');
-          } catch {
-            /* best effort */
-          }
-          this.emit('agent:activity', { taskId: task.id, item });
+          case 'model':
+            // Which model the CLI resolved this session to, the task only
+            // carries an alias, and the exact version is what the commit trailer
+            // must name (recordModelInfo).
+            this.recordModelInfo(this.requireTask(task.id), ev.id);
+            return;
+          case 'usage':
+            addUsage(ev.input, ev.output, ev.cacheRead, ev.cacheWrite, 0, ev.context);
+            return;
+          case 'cost':
+            if (ev.usd > 0) addUsage(0, 0, 0, 0, ev.usd, null);
+            return;
+          case 'activity':
+            for (const base of ev.items) {
+              const item = { ...base, ts: now(), turn: turn.id };
+              try {
+                fs.appendFileSync(activityFile, JSON.stringify(item) + '\n');
+              } catch {
+                /* best effort */
+              }
+              this.emit('agent:activity', { taskId: task.id, item });
+            }
+            return;
         }
       };
 
@@ -5383,20 +5545,11 @@ export class Orchestrator extends EventEmitter {
         // one; session_id is unique per task/container, so pkill can only match
         // this task's own orphan (exit 1 = nothing to kill, the normal case).
         if (!session || !session.alive) {
-          await run(['exec', container, 'pkill', '-f', t.session_id]);
-          for (
-            let i = 0;
-            i < 20 && (await run(['exec', container, 'pgrep', '-f', t.session_id])).code === 0;
-            i++
-          ) {
-            await sleep(TERMINAL_SIGNAL_GRACE_MS / 20);
-          }
-          await run(['exec', container, 'pkill', '-9', '-f', t.session_id]);
-          session = new ClaudeSession(spawnPodman(claudeArgs(!!t.session_started)));
+          session = await this.spawnAgentSession(t, container);
           this.liveSessions.set(task.id, session);
         }
 
-        outcome = await session.runTurn(promptForStdin, { onLine, logFile });
+        outcome = await session.runTurn(promptForStdin, { onEvent, logFile, saveImage });
 
         // A message the human injected into this turn (sendMessage) that the
         // turn's end did not confirm as delivered: the process died holding it,
@@ -5413,9 +5566,11 @@ export class Orchestrator extends EventEmitter {
           );
         }
 
-        // Self-heal: spawned fresh with --session-id but the session already
-        // exists on disk (a failed earlier attempt created it) — the process
-        // exits immediately complaining. Drop it and respawn with --resume.
+        // Self-heal (Claude only): spawned fresh with --session-id but the
+        // session already exists on disk (a failed earlier attempt created it),
+        // so the process exits immediately complaining. Drop it and respawn with
+        // --resume. Codex generates its own thread id per thread/start, so it
+        // never collides this way.
         if (outcome.exited && !t.session_started && /already in use/i.test(outcome.err || '')) {
           this.updateTask(task.id, { session_started: 1 });
           t.session_started = 1;
@@ -5423,8 +5578,10 @@ export class Orchestrator extends EventEmitter {
           session = undefined;
           continue;
         }
-        // Any process that emitted a line established the on-disk session; a
-        // later (re)spawn must resume it, not recreate it.
+        // Any process that emitted output established the on-disk session/thread;
+        // a later (re)spawn must resume it, not recreate it. (A Codex thread's id
+        // is persisted separately, from its thread/start reply, see
+        // spawnAgentSession's onThreadId.)
         if (session.sawOutput && !t.session_started) {
           this.updateTask(task.id, { session_started: 1 });
           t.session_started = 1;
@@ -5453,14 +5610,14 @@ export class Orchestrator extends EventEmitter {
                 .prepare<{ 1: number }>(`SELECT 1 FROM side_message WHERE turn_id=? AND author='agent'`)
                 .get(turn.id)
             : ['AWAITING_REVIEW', 'CLARIFYING'].includes(fresh.lifecycle);
-        // Classify off the in-memory result event (present on a normal turn end
-        // and carried over from just before a process death) — no log re-read,
-        // no flush race.
-        const rl = rateLimitFromResult(outcome.result);
+        // The driver classified the turn's own end (agent-session.ts): a usage
+        // limit among the failure means BLOCKED-and-requeued, any other failure
+        // means FAILED. No log re-read, no flush race.
+        const rl = outcome.failure?.rateLimit ?? null;
         if (sawTerminal) {
           this.updateTurn(turn.id, { status: 'done', ended_at: now() });
-          // The turn's `result` event has now been through onLine/addUsage (the
-          // sole source of total_cost_usd), so turn.cost_usd is final. The
+          // The turn's terminal event has now been through onEvent/addUsage (the
+          // sole source of a Claude turn's cost), so turn.cost_usd is final. The
           // questions/submission message was created earlier, the instant the
           // terminal signal landed, so patch this turn's cost into it now.
           this.finalizeTurnCost(task.id, turn.id);
@@ -5496,7 +5653,7 @@ export class Orchestrator extends EventEmitter {
           // message that ended it carries its turn_id instead, and this puts
           // the turn's duration/cost on it for the timeline's activity card.
           this.finalizeTurnCost(task.id, turn.id);
-        } else if (!outcome.exited && !outcome.result?.is_error && nudges < MAX_NUDGES) {
+        } else if (!outcome.exited && !outcome.failure && nudges < MAX_NUDGES) {
           // Turn ended cleanly but no terminal signal: the agent stopped short.
           // Nudge the same live session and re-classify (see the loop comment).
           nudges++;
@@ -5504,9 +5661,9 @@ export class Orchestrator extends EventEmitter {
           continue;
         } else {
           const why = outcome.exited
-            ? `claude exit ${outcome.code}${outcome.err ? `: ${outcome.err.split('\n').slice(-3).join(' ')}` : ''}`
-            : outcome.result?.is_error
-              ? `claude error: ${String(outcome.result.result || outcome.result.subtype || 'unknown').split('\n').slice(0, 2).join(' ')}`
+            ? `agent exit ${outcome.code}${outcome.err ? `: ${outcome.err.split('\n').slice(-3).join(' ')}` : ''}`
+            : outcome.failure
+              ? `agent error: ${outcome.failure.message}`
               : `no terminal signal${nudges ? ` (after ${nudges} nudge${nudges > 1 ? 's' : ''})` : ''}`;
           // Drop the session on failure: a retry replays this same prompt, and
           // a resumed --resume avoids re-sending it into a still-live transcript
@@ -5575,10 +5732,102 @@ export class Orchestrator extends EventEmitter {
     }
   }
 
+  // The one place the vendor union is taken apart to start a task's process:
+  // reap any orphan from a hard crash, then spawn the CLI this task's account
+  // runs and wrap it in its AgentSession. Claude Code is `claude -p
+  // --input-format stream-json` driven over stdin, keyed on --session-id/--resume;
+  // Codex is `codex app-server` driven over JSON-RPC, its thread started or
+  // resumed inside the session. Each turn's user message rides stdin, never an
+  // argv element, a prompt embedding an inline screenshot can run past the
+  // kernel's argv size limit and fail the spawn with E2BIG, so `-i` keeps stdin
+  // attached through podman exec.
+  async spawnAgentSession(t: TaskRow, container: string): Promise<AgentSession> {
+    const vendor = vendorOf(t);
+    if (vendor === 'codex') {
+      // A stray app-server from a hard crash would drive the container
+      // unattended; there is only one per container, so reap it by name.
+      await run(['exec', container, 'pkill', '-9', '-f', 'codex app-server']).catch(() => {});
+      const credential = await this.codexCredentialForTask(t);
+      const argv = [
+        'exec', '-i',
+        '-e', 'HOME=/workspace/.home',
+        '-e', `CODEX_HOME=${CODEX_HOME}`,
+        '-w', '/workspace/repo', container,
+        'codex', 'app-server',
+      ];
+      return new CodexSession(spawnPodman(argv), {
+        credential,
+        // A started thread resumes by its own id (persisted onto session_id);
+        // before the first thread/start there is none, so start fresh.
+        resumeThreadId: t.session_started ? t.session_id : null,
+        model: t.model || undefined,
+        effort: t.effort || undefined,
+        cwd: '/workspace/repo',
+        onThreadId: (id) => {
+          this.updateTask(t.id, { session_id: id, session_started: 1 });
+          t.session_id = id;
+          t.session_started = 1;
+        },
+      });
+    }
+    // Claude: session_id is unique per task/container, so pkill matches only
+    // this task's own orphan (exit 1 = nothing to kill, the normal case).
+    await run(['exec', container, 'pkill', '-f', t.session_id]);
+    for (let i = 0; i < 20 && (await run(['exec', container, 'pgrep', '-f', t.session_id])).code === 0; i++) {
+      await sleep(TERMINAL_SIGNAL_GRACE_MS / 20);
+    }
+    await run(['exec', container, 'pkill', '-9', '-f', t.session_id]);
+    const resume = !!t.session_started;
+    const argv = [
+      'exec', '-i', '-e', 'HOME=/workspace/.home', '-w', '/workspace/repo', container,
+      'claude', '-p',
+      ...(resume ? ['--resume', t.session_id] : ['--session-id', t.session_id]),
+      ...claudeModelArgs(t.model),
+      ...(t.effort ? ['--effort', t.effort] : []),
+      '--input-format', 'stream-json',
+      '--output-format', 'stream-json', '--verbose',
+      '--dangerously-skip-permissions',
+      '--mcp-config', '/opt/greenhouse-agent/mcp.json',
+    ];
+    return new ClaudeSession(spawnPodman(argv));
+  }
+
+  // The Codex credential handed to a task's in-container app-server: the account's
+  // access token (refreshed host-side first when near expiry), the ChatGPT
+  // account id, and a `refresh` the server calls when the token is about to
+  // expire mid-turn, which refreshes host-side too, so the refresh token never
+  // enters the container (design/codex-support.md §4.3).
+  async codexCredentialForTask(task: TaskRow): Promise<CodexCredential> {
+    const account = this.codexAccountForTask(task);
+    if (!account) throw new Error('no Codex account configured; sign in under Configuration → Accounts');
+    const persist = (tokens: CodexTokens) => {
+      Object.assign(account, {
+        accessToken: tokens.accessToken,
+        refreshToken: tokens.refreshToken,
+        accountId: tokens.accountId,
+        planType: tokens.planType,
+        expiresAt: tokens.expiresAt,
+      });
+      writeAccounts(this.config.accountsFile, this.accounts);
+    };
+    // codexAccessToken returns the stored tokens unchanged when they are still
+    // valid, and calls persist() itself when it had to refresh.
+    let tokens = await codexAccessToken(codexTokensOf(account), { onRefreshed: persist });
+    return {
+      accessToken: tokens.accessToken,
+      accountId: tokens.accountId,
+      planType: tokens.planType,
+      refresh: async () => {
+        tokens = await codexAccessToken({ ...tokens, expiresAt: 0 }, { onRefreshed: persist });
+        return { accessToken: tokens.accessToken, accountId: tokens.accountId, planType: tokens.planType };
+      },
+    };
+  }
+
   // Tell the in-container MCP server which turn is running, so it can reject a
   // tool that doesn't belong to it (mcp-contract.md §3). Written next to the
   // signal channel on the same bind mount, because that server is spawned once
-  // with the long-lived `claude` process and driven across every turn — its env
+  // with the long-lived agent process and driven across every turn, its env
   // is fixed at spawn time and can't say which turn is current.
   //
   // Best-effort: the gate is a courtesy that lets the agent correct itself
@@ -5615,8 +5864,15 @@ export class Orchestrator extends EventEmitter {
   // Best effort on the file: not writing it only costs the trailer (the hook
   // leaves the message as the agent wrote it), never the turn.
   recordModelInfo(task: TaskRow, modelId: string) {
-    const name = modelDisplayName(modelId);
-    if (!task || !name) return;
+    if (!task) return;
+    // The display name and the co-author address the trailer credits are the
+    // vendor's: a Claude id parses to "Claude Opus 5" under noreply@anthropic.com,
+    // a Codex id names its catalogue entry under noreply@openai.com. A model with
+    // no name to give (an unrecognizable Claude id) leaves the message alone.
+    const vendor = vendorOf(task);
+    const name = vendor === 'codex' ? codexModelName(FALLBACK_CODEX_MODELS, modelId) : modelDisplayName(modelId);
+    const email = vendor === 'codex' ? 'noreply@openai.com' : 'noreply@anthropic.com';
+    if (!name) return;
     if (task.resolved_model !== modelId) {
       this.updateTask(task.id, { resolved_model: modelId });
       this.emitTask(task.id);
@@ -5624,10 +5880,7 @@ export class Orchestrator extends EventEmitter {
     try {
       const dir = path.join(task.workspace_dir, 'repo', '.agent');
       fs.mkdirSync(dir, { recursive: true });
-      fs.writeFileSync(
-        path.join(dir, 'model.json'),
-        JSON.stringify({ id: modelId, name }) + '\n',
-      );
+      fs.writeFileSync(path.join(dir, 'model.json'), JSON.stringify({ id: modelId, name, email }) + '\n');
     } catch {
       /* not fatal — see above */
     }
@@ -6128,9 +6381,19 @@ export class Orchestrator extends EventEmitter {
       // which is the same thing `run` does with the flag there.
       await run(['update', '--cpus', String(this.agentCpus()), name]).catch(() => {});
     } else {
-      const token = this.tokenForTask(task);
-      if (!token) {
-        throw new Error('no Claude token configured — set one in Settings (Get token / paste)');
+      const vendor = vendorOf(task);
+      // A Claude task's env file carries its setup-token; a Codex task's
+      // container gets no long-lived credential at all, its app-server is
+      // logged in with a short-lived access token the host supplies over the
+      // protocol (codexCredentialForTask), so only the account's presence is
+      // required here.
+      const token = vendor === 'codex' ? '' : this.tokenForTask(task);
+      if (vendor === 'codex') {
+        if (!this.codexAccountForTask(task)) {
+          throw new Error('no Codex account configured; sign in under Configuration → Accounts');
+        }
+      } else if (!token) {
+        throw new Error('no agent signed in; add an account under Configuration → Accounts');
       }
       // Both builds below narrate themselves into the request while the human
       // waits on them: `podman build`'s own output streams to the conversation as
@@ -6139,7 +6402,10 @@ export class Orchestrator extends EventEmitter {
       // `finally`, so the box goes away with the build — including when a broken
       // `.greenhouse/Containerfile` ends the turn here.
       const onLog = (line: string) => this.appendImageBuildLog(task.id, line);
-      let image = this.config.image;
+      // The base image for this task's vendor, built from the Containerfile's
+      // `claude`/`codex` stage; the project's derived image is built FROM it.
+      const baseImage = this.agentImage(vendor);
+      let image = baseImage;
       const hostRepoDir = this.hostRepoDir(task);
       try {
         // Rebuild the sandbox image first if its sources (Containerfile, hooks,
@@ -6147,17 +6413,19 @@ export class Orchestrator extends EventEmitter {
         // never runs against a stale image. Skipped when imageDir doesn't point
         // at a real Containerfile (e.g. a packaged deployment that pre-builds
         // the image and doesn't ship sandbox/ alongside the orchestrator).
-        // The Claude Code pin must always come from settings here (not from a
-        // default): it goes into the build as CLAUDE_CODE_VERSION, so passing a
-        // stale one would reinstall the CLI back onto the older version, undoing
-        // whatever an earlier Update click pinned. This is also the path that
-        // resolves the very first pin (claudeCodeVersion), so a fresh install
-        // records which CLI its first image was built with.
+        // The agent pin must always come from settings here (not from a
+        // default): it goes into the build as the CLI's version build-arg, so
+        // passing a stale one would reinstall the CLI back onto the older
+        // version, undoing whatever an earlier Update click pinned. This is also
+        // the path that resolves the very first pin, so a fresh install records
+        // which CLI its first image was built with.
         if (this.config.imageDir && fs.existsSync(path.join(this.config.imageDir, 'Containerfile'))) {
           this.updateTask(task.id, { phase: 'building_image' });
           this.emitTask(task.id);
-          await ensureImage(this.config.image, this.config.imageDir, {
-            claudeVersion: await this.claudeCodeVersion(),
+          await ensureImage(baseImage, this.config.imageDir, {
+            target: vendor,
+            claudeVersion: vendor === 'claude' ? await this.claudeCodeVersion() : '',
+            codexVersion: vendor === 'codex' ? await this.codexVersion() : '',
             onLog,
           });
         }
@@ -6181,10 +6449,13 @@ export class Orchestrator extends EventEmitter {
           this.updateTask(task.id, { phase: 'building_image' });
           this.emitTask(task.id);
           image = await ensureProjectImage(
-            this.config.image,
+            baseImage,
             projectContainerfile,
             readProjectDepManifests(hostRepoDir, task.base_branch),
-            `${task.project_id} ${hostRepoDir} ${task.base_branch}`, // names the image; same triple → same tag
+            // Names the image; the base is in the key so a project worked by both
+            // vendors keeps a derived image per vendor rather than the two
+            // colliding on one tag.
+            `${baseImage} ${task.project_id} ${hostRepoDir} ${task.base_branch}`,
             { onLog },
           );
         }
@@ -6214,7 +6485,21 @@ export class Orchestrator extends EventEmitter {
       }
       fs.mkdirSync(task.workspace_dir, { recursive: true });
       const envFile = path.join(task.workspace_dir, 'agent.env');
-      fs.writeFileSync(envFile, `CLAUDE_CODE_OAUTH_TOKEN=${token}\n`, { mode: 0o600 });
+      // A Claude setup-token for a Claude task; nothing for a Codex task (its
+      // app-server logs in over the protocol). The file must still exist,
+      // --env-file requires it, so a Codex task gets an empty one.
+      fs.writeFileSync(envFile, token ? `CLAUDE_CODE_OAUTH_TOKEN=${token}\n` : '', { mode: 0o600 });
+      // Codex keeps its state under $CODEX_HOME on the bind mount (so a thread
+      // survives a container recreation the way a Claude session does), and reads
+      // its per-task config.toml, sandbox off, the greenhouse-agent MCP server,
+      // the exact model credited, from there. Written host-side into the mount
+      // before the container starts (codex-config.ts); the entrypoint points
+      // CODEX_HOME at it, and spawnAgentSession's exec does too.
+      if (vendor === 'codex') {
+        const codexHome = codexHomeOnHost(task.workspace_dir);
+        fs.mkdirSync(codexHome, { recursive: true });
+        fs.writeFileSync(path.join(codexHome, 'config.toml'), renderCodexConfig({ taskId: task.id }));
+      }
       // Extra read-only context directories mounted under /context/<name>.
       const ctxMounts = this.contextMounts(task).flatMap((m: { host: string; dest: string }) => ['-v', `${m.host}:${m.dest}:ro`]);
       // Developer-local Claude Code auto-memory (design/configuration.md §5/§7
@@ -6235,7 +6520,16 @@ export class Orchestrator extends EventEmitter {
       // means anything while the agent can't write the config that cuts its own
       // sandbox, and an unmounted host directory the human edits in the app is
       // exactly that.
-      const MEMORY_MOUNT_DEST = '/workspace/.home/.claude/projects/-workspace-repo/memory';
+      // For Claude the store mounts over Claude Code's own auto-memory path, so
+      // its memory feature reads and writes it with no overlay of ours; for
+      // Codex it mounts at a neutral path the prompt names instead
+      // (prompts/subprompts/memories.njk), since Codex has no such path and its
+      // own memories feature is left off (design/codex-support.md §4.11). One
+      // shared per-project store either way. Disabled: Claude gets its kill
+      // switch so nothing writes the ephemeral default; Codex has nothing to
+      // disable.
+      const MEMORY_MOUNT_DEST =
+        vendor === 'codex' ? CODEX_MEMORY_DIR : '/workspace/.home/.claude/projects/-workspace-repo/memory';
       const project = this.getProject(task.project_id);
       const memoryMounts: string[] = [];
       const memoryEnv: string[] = [];
@@ -6243,7 +6537,11 @@ export class Orchestrator extends EventEmitter {
         const memDir = this.projectMemoryDir(task.project_id);
         fs.mkdirSync(memDir, { recursive: true });
         memoryMounts.push('-v', `${memDir}:${MEMORY_MOUNT_DEST}:rw`);
-      } else {
+      } else if (vendor === 'claude') {
+        // Claude Code's own kill switch, so a memories-off project never writes
+        // the ephemeral per-task default. A task whose vendor row is unset is a
+        // Claude task (vendorOf maps null to claude), so it gets this too. Codex
+        // has no auto-memory to disable.
         memoryEnv.push('-e', 'CLAUDE_CODE_DISABLE_AUTO_MEMORY=1');
       }
       // Every task runs Docker-in-Docker: container-root (no keep-id, so

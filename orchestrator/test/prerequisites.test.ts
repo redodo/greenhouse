@@ -25,13 +25,14 @@ test('every tool is reported, with what it is for', async () => {
 
   assert.deepEqual(
     list.map((p) => p.id),
-    ['git', 'podman', 'claude', 'gh', 'rg'],
+    ['git', 'podman', 'claude', 'codex', 'gh', 'rg'],
   );
-  // Required means a request cannot run without it; the optional two each cost
-  // exactly one feature.
+  // Required means a request cannot run without it. The two agent CLIs are each
+  // optional, a request runs under whichever the human signed in to, so what a
+  // task needs is an account (the welcome screen's own row), not a binary here.
   assert.deepEqual(
     list.filter((p) => p.required).map((p) => p.id),
-    ['git', 'podman', 'claude'],
+    ['git', 'podman'],
   );
   for (const p of list) {
     assert.ok(['ok', 'unconfigured', 'missing'].includes(p.state), `${p.id}: ${p.state}`);

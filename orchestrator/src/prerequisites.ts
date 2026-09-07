@@ -5,9 +5,11 @@
 //
 // The list is README.md's prerequisite table minus the toolchain rows: node and
 // bun are what *builds and runs* the app, so by the time this renders they have
-// already proved themselves, while git/podman/claude/gh/rg are all spawned by
-// the orchestrator at some later moment and can each be absent on a machine the
-// app itself starts fine on.
+// already proved themselves, while git/podman/claude/codex/gh/rg are all spawned
+// by the orchestrator at some later moment and can each be absent on a machine
+// the app itself starts fine on. `claude` and `codex` are each optional: a
+// request runs under whichever the human signed in to, so what a task actually
+// needs is an account, which the welcome screen checks separately.
 //
 // Every probe runs a real command rather than looking for a file, because
 // "installed" is not the question for two of them: podman has to have a working
@@ -124,15 +126,32 @@ async function checkPodman(): Promise<Prerequisite> {
 // The host's own Claude Code CLI, which is the one `beginLogin`/`beginTokenSetup`
 // spawn to mint a token. Not the copy the agents run: that one is inside the
 // sandbox image.
+// The two agent CLIs. Neither is required on its own: a request runs under
+// whichever the human signs in to, so the requirement is "at least one account
+// signed in" (the welcome screen's own account row), not a particular binary.
+// Each is here so the human can see whether the binary for the vendor they want
+// is installed for its sign-in flow.
 async function checkClaude(): Promise<Prerequisite> {
   const r = await probe('claude', ['--version']);
   return {
     id: 'claude',
     label: 'Claude Code CLI',
-    required: true,
+    required: false,
     state: r.code === 0 ? 'ok' : 'missing',
     detail: r.code === 0 ? parseVersion(r.out) : firstLine(r.err) || 'not installed',
-    hint: 'Signing in: Greenhouse shells out to `claude` to authenticate.',
+    hint: 'Signing in to Claude: Greenhouse shells out to `claude` to authenticate.',
+  };
+}
+
+async function checkCodex(): Promise<Prerequisite> {
+  const r = await probe('codex', ['--version']);
+  return {
+    id: 'codex',
+    label: 'Codex CLI',
+    required: false,
+    state: r.code === 0 ? 'ok' : 'missing',
+    detail: r.code === 0 ? parseVersion(r.out) : firstLine(r.err) || 'not installed',
+    hint: 'Signing in to Codex: Greenhouse shells out to `codex` to authenticate.',
   };
 }
 
@@ -179,5 +198,5 @@ async function checkRipgrep(): Promise<Prerequisite> {
 // All of them, probed concurrently — the slowest is `gh auth status`, which
 // validates the token against the API, and none of them depends on another.
 export function checkPrerequisites(): Promise<Prerequisite[]> {
-  return Promise.all([checkGit(), checkPodman(), checkClaude(), checkGh(), checkRipgrep()]);
+  return Promise.all([checkGit(), checkPodman(), checkClaude(), checkCodex(), checkGh(), checkRipgrep()]);
 }

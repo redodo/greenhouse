@@ -278,16 +278,35 @@ export async function getInstalledClaudeVersion(image: string) {
 // onLog (optional): handed each line of the build's log as it arrives, for a
 // caller that shows the build to a human while they wait on it (the review
 // peek's side sheet).
+// Build one stage of the multi-stage Containerfile (design/codex-support.md
+// §4.2): `target` is 'base' (agent-less, for the offline sandbox checks),
+// 'claude' or 'codex'. The version pin for the target's agent goes in as its
+// build-arg, which is IN that stage's RUN text, so the layer cache keys on it: a
+// changed pin rebuilds the agent layer, an unchanged one reuses it. `image` is
+// the tag to write, per vendor (Orchestrator#agentImage).
 export async function ensureImage(
   image: string,
   imageDir: string,
-  { installClaude = true, claudeVersion = '', onLog = null }:
-    { installClaude?: boolean; claudeVersion?: string; onLog?: ((line: string) => void) | null } = {},
+  {
+    target = 'claude',
+    claudeVersion = '',
+    codexVersion = '',
+    onLog = null,
+  }: {
+    target?: 'base' | 'claude' | 'codex';
+    claudeVersion?: string;
+    codexVersion?: string;
+    onLog?: ((line: string) => void) | null;
+  } = {},
 ) {
+  const versionArg =
+    target === 'claude' ? ['--build-arg', `CLAUDE_CODE_VERSION=${claudeVersion}`]
+    : target === 'codex' ? ['--build-arg', `CODEX_VERSION=${codexVersion}`]
+    : [];
   const { code, err } = await run([
     'build',
-    '--build-arg', `INSTALL_CLAUDE=${installClaude}`,
-    '--build-arg', `CLAUDE_CODE_VERSION=${claudeVersion}`,
+    '--target', target,
+    ...versionArg,
     '-t', image,
     '-f', path.join(imageDir, 'Containerfile'),
     imageDir,

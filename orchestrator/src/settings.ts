@@ -135,6 +135,10 @@ const DEFAULTS = {
   // when it hasn't. Empty means "not resolved yet": the build falls back to an
   // unpinned `latest` and the next one retries.
   claudeCodeVersion: '',
+  // The Codex CLI version the sandbox image installs, resolved and updated the
+  // same way as claudeCodeVersion above (Orchestrator#cliVersion), threaded into
+  // ensureImage() as the CODEX_VERSION build-arg. Empty means not resolved yet.
+  codexVersion: '',
   // Move the pin to npm's `latest` and rebuild the sandbox image as soon as the
   // periodic version check finds a newer release, instead of waiting for the
   // Update button to be pressed (Orchestrator#refreshClaudeUpdate). On by
@@ -142,6 +146,9 @@ const DEFAULTS = {
   // CLI is the one thing about the image the human would otherwise have to keep
   // checking on. Off keeps the pin where it is until the button is pressed.
   claudeAutoUpdate: true,
+  // The same automatic-update switch for the Codex CLI, on by default like
+  // Claude Code's above.
+  codexAutoUpdate: true,
 };
 
 // The settings object every reader gets: DEFAULTS's own keys, typed by what each

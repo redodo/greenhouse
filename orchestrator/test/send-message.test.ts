@@ -239,7 +239,7 @@ function liveSession(orch: Orchestrator, taskId: string) {
   const proc = fakeProc();
   const session = new ClaudeSession(proc);
   session.followOnGraceMs = 40; // the real 3s wait, shortened for the tests below
-  const ended = session.runTurn('do the thing', { onLine: () => {}, logFile: '' });
+  const ended = session.runTurn('do the thing', { onEvent: () => {}, logFile: '' });
   orch.liveSessions.set(taskId, session);
   return { proc, session, ended };
 }
@@ -278,7 +278,7 @@ test('a turn that had a message injected ends on its own result when nothing fol
   // next tool result), so the turn's own `result` is the end of everything.
   proc.stdout.write(JSON.stringify({ type: 'result', subtype: 'success', total_cost_usd: 0.5 }) + '\n');
   const outcome = await ended;
-  assert.equal(outcome.result.subtype, 'success');
+  assert.equal(outcome.failure, null, 'a clean result is not a failure');
   assert.equal(outcome.unreadInjections, undefined, 'delivered, so nothing to re-queue');
   session.kill();
   orch.stop?.();

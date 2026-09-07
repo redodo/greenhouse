@@ -45,9 +45,11 @@ export const NUDGE_PROMPT = renderPrompt('nudge');
 export const SIDE_QUESTION_NUDGE = renderPrompt('side_question_nudge');
 
 // A human message written into a turn that is already running
-// (ClaudeSession#injectMessage). Not a turn reason and not under `reasons/`:
+// (AgentSession#injectMessage). Not a turn reason and not under `reasons/`:
 // it is a second message inside someone else's turn, so it opens with none of
-// the framing a turn's first prompt needs.
+// the framing a turn's first prompt needs. The wording is vendor-neutral: both
+// CLIs deliver it into the running turn (Claude Code at the next tool result,
+// Codex via turn/steer), so the message only says it arrived mid-work.
 export function buildInjectedMessage(body: string) {
   return env.render('injected_message.njk', { body }).trim();
 }
@@ -87,6 +89,10 @@ export type PromptExtra = {
   // (sendMessage with interrupt) rather than waiting for it to finish.
   body?: string;
   interrupted?: boolean;
+  // Which CLI runs this task, for the two sentences whose wording is the CLI's
+  // (workspace.njk names where it keeps its state; injected_message.njk names
+  // how it delivered a mid-turn message).
+  agent?: 'claude' | 'codex';
 };
 
 export function buildPrompt(
@@ -123,5 +129,7 @@ export function buildPrompt(
     comments: extra.comments,
     body: extra.body,
     interrupted: !!extra.interrupted,
+    agent: extra.agent === 'codex' ? 'codex' : 'claude',
+    agentName: extra.agent === 'codex' ? 'Codex' : 'Claude Code',
   });
 }

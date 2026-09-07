@@ -197,6 +197,9 @@ export async function accessTokenFor(
   { onRefreshed }: { onRefreshed?: (a: Account) => void } = {},
 ): Promise<string> {
   if (!account) return '';
+  // A Codex account has no Claude token; it is never a Claude usage account (see
+  // usageAccounts) and the orchestrator fetches its usage a different way.
+  if (account.type === 'codex') return '';
   if (account.type !== 'login') return account.token || '';
   const EXPIRY_SKEW_MS = 60_000;
   if (account.expiresAt && account.expiresAt - EXPIRY_SKEW_MS > Date.now()) return account.accessToken || '';
@@ -221,10 +224,13 @@ export async function accessTokenFor(
 // which is the correct, honest outcome, and showing that once beats repeating
 // it per account. Empty when there are no accounts at all.
 export function usageAccounts(accounts: Account[]): Account[] {
-  const logins = accounts.filter((a) => a.type === 'login');
+  // Codex accounts have their own usage source (codex-auth.ts), fetched
+  // separately, so this considers only Claude accounts.
+  const claude = accounts.filter((a) => a.type !== 'codex');
+  const logins = claude.filter((a) => a.type === 'login');
   if (logins.length) return logins;
-  const id = defaultAccountId(accounts);
-  const fallback = accounts.find((a: Account) => a.id === id) || accounts[0];
+  const id = defaultAccountId(claude);
+  const fallback = claude.find((a: Account) => a.id === id) || claude[0];
   return fallback ? [fallback] : [];
 }
 

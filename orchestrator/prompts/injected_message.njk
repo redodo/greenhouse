@@ -1,10 +1,10 @@
 {# The human spoke to a busy agent and the message was written into the turn that is
-   already running (Orchestrator#sendMessage → ClaudeSession#injectMessage). Claude Code
-   hands it over at the next tool result, so it arrives in the middle of the agent's own
-   work rather than at the start of a turn: no preamble, no standing instructions, and no
-   restatement of the request. Everything the agent knows is still in its context. #}
+   already running (Orchestrator#sendMessage → AgentSession#injectMessage), so it arrives
+   in the middle of the agent's own work rather than at the start of a turn: no preamble,
+   no standing instructions, and no restatement of the request. Everything the agent knows
+   is still in its context. #}
 The human sent you this message just now, while you are working. Nothing was interrupted:
-it was handed to you alongside the result of the tool call you just made.
+it reached you mid-task, without stopping the work you are doing.
 
 {{ body }}
 

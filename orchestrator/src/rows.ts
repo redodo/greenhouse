@@ -73,7 +73,8 @@ export type TaskRow = {
   model: string | null; // claude --model (null only on a draft; createTask/startDraft fill it in from settings.model)
   resolved_model: string | null; // exact model that alias resolved to ('claude-opus-5'), as Claude Code reported it for this session (recordModelInfo)
   effort: string | null; // claude --effort (null only on a draft, same as model above)
-  account_id: string | null; // chosen Claude subscription (accounts.ts; null = default account)
+  account_id: string | null; // chosen subscription (accounts.ts; null = default account)
+  vendor: 'claude' | 'codex' | null; // which agent CLI runs this task; copied from the account at creation, null = claude
   adopted_branch: string | null; // set on Adopt (for read-only history)
   adopted_sha: string | null;
   adopted_base_sha: string | null;

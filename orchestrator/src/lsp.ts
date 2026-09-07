@@ -682,6 +682,11 @@ export type LspHost = {
   // The live setting, when there is an Orchestrator behind this rather than a
   // bare manager built by a test or a bench.
   lspIdleTimeoutMs?: () => number;
+  // The image and build target the peek's agent-agnostic containers run on: the
+  // default vendor's, since the peek needs a project's language servers rather
+  // than any agent (Orchestrator#reviewImage). Absent behind a bare manager, in
+  // which case the base config.image is used unchanged.
+  reviewImage?: () => { image: string; target: 'base' | 'claude' | 'codex' };
 };
 
 export class LspManager {
@@ -845,13 +850,16 @@ export class LspManager {
       // the task containers are pinned to. Read, never resolved: filling in a
       // missing pin means a network fetch, which belongs on the task/update paths,
       // not on a peek.
+      const review = this.orch.reviewImage?.() ?? { image: this.config.image, target: 'claude' as const };
       if (this.config.imageDir && fs.existsSync(path.join(this.config.imageDir, 'Containerfile'))) {
-        await ensureImage(this.config.image, this.config.imageDir, {
+        await ensureImage(review.image, this.config.imageDir, {
+          target: review.target,
           claudeVersion: readSettings(this.config.settingsFile).claudeCodeVersion || '',
+          codexVersion: readSettings(this.config.settingsFile).codexVersion || '',
           onLog,
         });
       }
-      if (typeof source.image !== 'function') return source.image || this.config.image;
+      if (typeof source.image !== 'function') return source.image || review.image;
       return await source.image({ onLog });
     } catch (e) {
       // A build that fails needs a human (a broken `.greenhouse/Containerfile`),

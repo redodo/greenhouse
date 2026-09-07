@@ -7,7 +7,7 @@ task/{{ taskId }}. Never commit to the base branch "{{ base }}".
 {% include "subprompts/forked-tip.njk" %}
 {% endif %}
 
-Your `$HOME` is `/workspace/.home`, not this repo — Claude Code's own session/config state
+Your `$HOME` is `/workspace/.home`, not this repo, {{ agentName }}'s own session/config state
 and other tools' caches live there on purpose, kept out of the git working tree so they
 never show up as untracked clutter in `git status` or ride along in a `git add -A`. Don't
 assume `$HOME` resolves to the repo.
