@@ -78,8 +78,13 @@ test('a clean turn reports started, model, usage deltas and activity, and persis
         last: { inputTokens: 15000, cachedInputTokens: 12000, cacheWriteInputTokens: 0, outputTokens: 300 },
         modelContextWindow: 258400,
       } } });
-      s({ method: 'item/completed', params: { item: { type: 'agentMessage', id: 'm1', text: 'Done.' } } });
-      s({ method: 'turn/completed', params: { threadId: 'th-1', turn: { id: turnId, status: 'completed', items: [{ type: 'agentMessage', id: 'm1', text: 'Done.' }] } } });
+      // A mid-turn commentary message, then the closing summary. Only the
+      // `final_answer` one is the summary; the `turn/completed` below carries no
+      // items (a real turn reports `itemsView: "notLoaded"`), so the driver has
+      // to have taken the summary from this streamed message, not off the turn.
+      s({ method: 'item/completed', params: { item: { type: 'agentMessage', id: 'm0', text: 'Working on it…', phase: 'commentary' } } });
+      s({ method: 'item/completed', params: { item: { type: 'agentMessage', id: 'm1', text: 'Done.', phase: 'final_answer' } } });
+      s({ method: 'turn/completed', params: { threadId: 'th-1', turn: { id: turnId, status: 'completed', items: [] } } });
     },
   });
   const session = new CodexSession(server.p, { credential, onThreadId: (id) => (persistedThread = id) });
@@ -111,7 +116,10 @@ test('a clean turn reports started, model, usage deltas and activity, and persis
   assert.ok(items.some((it) => it.kind === 'tool' && it.tool === 'Bash' && it.text.includes('git status')));
   assert.ok(items.some((it) => it.kind === 'result' && it.text.includes('clean')));
   assert.ok(items.some((it) => it.kind === 'text' && it.text === 'Done.'));
-  assert.ok(items.some((it) => it.kind === 'done'));
+  // The closing `done` step shows the final answer, not the commentary, and not
+  // the empty text a read of `turn.items` would have produced.
+  const done = items.find((it) => it.kind === 'done');
+  assert.equal(done?.text, 'Done.');
   session.kill();
 });
 

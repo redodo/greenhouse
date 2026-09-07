@@ -73,6 +73,7 @@ export class CodexSession implements AgentSession {
   declare _lastRateLimit: RateLimitHit | null;
   declare _injected: string[];
   declare _steerPending: boolean;
+  declare _finalAnswer: string;
 
   constructor(
     proc: ChildProcess,
@@ -112,6 +113,7 @@ export class CodexSession implements AgentSession {
     this._lastRateLimit = null;
     this._injected = [];
     this._steerPending = false;
+    this._finalAnswer = '';
 
     proc.stdout!.on('data', (d: Buffer) => this._ingest(d));
     proc.stderr!.on('data', (d: Buffer) => this._appendStderr(d));
@@ -247,6 +249,13 @@ export class CodexSession implements AgentSession {
         const items = codexActivity(method, params.item);
         if (items.length) this._emit({ kind: 'activity', items });
         if (method === 'item/completed' && params.item?.type === 'imageView') this._reportPicture(params.item.path);
+        // The agent's closing summary, for the turn's `done` step (_onTurnCompleted).
+        // A Codex agent message carries a `phase`: mid-turn ones are `commentary`,
+        // the one that ends the turn is `final_answer`. Only the latter is the
+        // summary, so remember its text and ignore the commentary.
+        if (method === 'item/completed' && params.item?.type === 'agentMessage' && params.item.phase === 'final_answer' && typeof params.item.text === 'string') {
+          this._finalAnswer = params.item.text;
+        }
         return;
       }
       default:
@@ -332,8 +341,12 @@ export class CodexSession implements AgentSession {
 
   _onTurnCompleted(turn: any) {
     if (!turn || turn.id !== this._turnId) return;
-    // A final agent message closes the feed the way Claude's `result` does.
-    const finalText = lastFinalText(turn.items);
+    // The agent's closing summary closes the feed the way Claude's `result` does.
+    // It comes from the `final_answer` agent message seen during the turn, not
+    // from `turn.items`: the app-server sends `turn/completed` with `items: []`
+    // (`itemsView: "notLoaded"`), so reading the message off the turn finds
+    // nothing. Empty when the turn had no final answer (an interrupt, a failure).
+    const finalText = truncate(this._finalAnswer, 240);
     this._emit({ kind: 'activity', items: [{ kind: 'done', text: finalText, error: turn.status === 'failed' }] });
     if (turn.status === 'failed') {
       const info = turn.error?.codexErrorInfo;
@@ -449,6 +462,7 @@ export class CodexSession implements AgentSession {
     this._interrupted = false;
     this._injected = [];
     this._lastRateLimit = null;
+    this._finalAnswer = '';
     if (this._ws) {
       this._ws.end();
       this._ws = null;
@@ -559,15 +573,6 @@ function isRateLimit(info: unknown): boolean {
 function codexErrorText(info: unknown): string {
   if (typeof info === 'string') return info;
   if (info && typeof info === 'object') return Object.keys(info)[0] || 'error';
-  return '';
-}
-
-function lastFinalText(items: unknown): string {
-  if (!Array.isArray(items)) return '';
-  for (let i = items.length - 1; i >= 0; i--) {
-    const it = items[i] as { type?: string; text?: string };
-    if (it?.type === 'agentMessage' && typeof it.text === 'string') return it.text;
-  }
   return '';
 }
 
