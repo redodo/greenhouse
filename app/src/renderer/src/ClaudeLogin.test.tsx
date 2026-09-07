@@ -64,6 +64,20 @@ describe('ClaudeLogin — sign in for real usage data', () => {
   });
 });
 
+describe('ClaudeLogin — sign in to Codex', () => {
+  it('shows the fallback login link and the outcome from codex-login:setup events', async () => {
+    const { fire } = installApi([]);
+    render(<ClaudeLogin />);
+
+    fire('codex-login:setup', { phase: 'url', url: 'https://auth.openai.com/oauth/authorize?fake=1' });
+    const links = await screen.findAllByRole('link', { name: 'open login link' });
+    expect(links[links.length - 1]).toHaveAttribute('href', 'https://auth.openai.com/oauth/authorize?fake=1');
+
+    fire('codex-login:setup', { phase: 'failed', error: 'login exited with code 1: Address already in use' });
+    expect(await screen.findByText(/Address already in use/)).toBeInTheDocument();
+  });
+});
+
 describe('ClaudeLogin — renaming and the default account', () => {
   const twoTokens: Account[] = [
     { id: 'a1', label: 'Personal', type: 'setup-token', isDefault: true, present: true, validPrefix: true, prefix: 'sk-ant-oat01-a', savedAt: Date.now() },

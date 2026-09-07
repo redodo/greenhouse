@@ -562,14 +562,18 @@ kind, `codex-login`: the ChatGPT subscription login, which the review chose as
 the economical option and the only one to build. It holds what the CLI's own
 `auth.json` holds after `codex login` (an access token, a refresh token, the
 ChatGPT account id, the plan type, the last refresh time) and is minted on the
-host the way `beginLogin` mints a Claude login: `codex login --device-auth` with
+host the way `beginLogin` mints a Claude login: `codex login` with
 `CODEX_HOME` pointed at a scratch directory, so the host user's own `~/.codex`
 is never read or written, then the scratch `auth.json` is read into the account
-and the directory deleted. There is no TUI to scrape: device auth prints a
-verification URL and a one-time code, which the Configuration section shows the
-way it shows the setup-token URL today (the app-server's `account/login/start
-{type: "chatgptDeviceCode"}` answers with the same two strings, if a protocol
-client is preferred over parsing output).
+and the directory deleted. Like the Claude CLI's flows it opens the browser
+itself, on an OAuth authorize page whose redirect it receives on a local server
+at `localhost:1455`, and prints that page's URL to stderr for a browser that did
+not open; there is no TUI to scrape, and the Configuration section shows the URL
+as a fallback link the way it shows the setup-token one today. The CLI's
+`--device-auth` flow, which prints a verification URL and a one-time code to
+type on it and opens no browser, was the first build and was replaced at review
+by the browser flow: a human at a desktop app expects the browser to open, and
+has no code to type this way.
 
 How the credential reaches the container is where Codex differs from Claude,
 and the sandbox decides it. A Claude task runs under a setup-token, an

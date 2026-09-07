@@ -31,7 +31,6 @@ export default function ClaudeLogin(): React.ReactElement {
 
   const [codexPhase, setCodexPhase] = useState<string>('idle');
   const [codexUrl, setCodexUrl] = useState<string>('');
-  const [codexCode, setCodexCode] = useState<string>('');
   const [codexNote, setCodexNote] = useState<string>('');
   const [codexLabel, setCodexLabel] = useState<string>('');
 
@@ -58,10 +57,7 @@ export default function ClaudeLogin(): React.ReactElement {
         }
       } else if (name === 'codex-login:setup') {
         setCodexPhase(data.phase);
-        if (data.phase === 'url') {
-          setCodexUrl(data.url);
-          setCodexCode(data.code);
-        }
+        if (data.phase === 'url') setCodexUrl(data.url);
         if (data.phase === 'failed') setCodexNote(data.error || 'sign-in failed');
         if (data.phase === 'done') {
           setCodexNote('Signed in to Codex.');
@@ -92,7 +88,6 @@ export default function ClaudeLogin(): React.ReactElement {
   const signInCodex = async () => {
     setCodexNote('');
     setCodexUrl('');
-    setCodexCode('');
     setCodexPhase('started');
     const r = await window.api.beginCodexLogin(codexLabel.trim() || undefined);
     if (!r.started) setCodexNote(r.reason || 'could not start');
@@ -207,7 +202,7 @@ export default function ClaudeLogin(): React.ReactElement {
       <p className="hint">
         Uses an OpenAI Codex (ChatGPT) subscription. A request run under a Codex account is
         worked by the Codex CLI instead of Claude Code. <b>Sign in</b> runs{' '}
-        <code>codex login</code> and shows a link and a one-time code to enter in your browser.
+        <code>codex login</code>, which opens its sign-in page in your browser.
       </p>
 
       <input
@@ -223,11 +218,10 @@ export default function ClaudeLogin(): React.ReactElement {
 
       {codexUrl && (
         <p className="hint">
-          Open{' '}
+          If the browser didn’t open:{' '}
           <a href={codexUrl} target="_blank" rel="noreferrer">
-            {codexUrl}
-          </a>{' '}
-          and enter the code <code>{codexCode}</code>.
+            open login link
+          </a>
         </p>
       )}
 
