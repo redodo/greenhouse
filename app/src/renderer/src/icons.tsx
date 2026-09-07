@@ -198,10 +198,9 @@ export function PlusIcon({ size = 20 }: { size?: number } = {}): React.ReactElem
   );
 }
 
-// Shortkeys nav-rail icon: a keyboard — a key row of dots over a spacebar.
-// Drawn at 15px rather than the rail's usual 18–19, since it sits in the
-// half-height .rail-half item at the foot of the middle section (see
-// Shortkeys.tsx) and a full-size glyph would overflow it.
+// Shortkeys icon: a keyboard, a key row of dots over a spacebar. Drawn at 15px,
+// the size the title bar's buttons share (MenuIcon above, .titlebar-btn in
+// styles.css), since that strip is where it sits (Shortkeys.tsx).
 export function ShortkeysIcon(): React.ReactElement {
   return (
     <svg

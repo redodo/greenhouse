@@ -1371,10 +1371,22 @@ samp {
    stay reachable while a sheet is open. */
 .titlebar {
   height: var(--titlebar-h);
-  /* The width of the action band below: one 20px button inside the same 6px
-     gutters the nav band keeps. Declared here because the title, which is a
-     sibling of the band, is what has to reserve it. */
-  --titlebar-action-w: 32px;
+  /* The width of a one-button band below (the route's action on the left, the
+     Shortkeys button on the right): one 20px button inside the same 6px gutters
+     the nav band keeps. Declared here because the title, which is a sibling of
+     those bands, is what has to reserve their width. */
+  --titlebar-band-w: 32px;
+  /* Where the window controls the platform draws over this strip leave the strip
+     free, measured from each edge. Windows and Linux report the box they drew
+     into (the cluster is normally on the right, but a Linux theme can put it on
+     the left, which moves titlebar-area-x instead of shortening the width);
+     the fallbacks are macOS, where nothing is measurable and the traffic lights
+     need about 78px on the left and nothing on the right. Both are consumed by
+     children, where a percentage resolves against this strip's own width. */
+  --titlebar-ctl-left: env(titlebar-area-x, 78px);
+  --titlebar-ctl-right: calc(
+    100% - env(titlebar-area-x, 78px) - env(titlebar-area-width, calc(100% - 78px))
+  );
   display: flex;
   align-items: center;
   background: var(--nav-rail);
@@ -1387,17 +1399,12 @@ samp {
    controls, so the title sits on the window's own midline whichever side the
    controls are on. Keeping it clear of them is then a width limit: reserve the
    larger of the two gaps on both sides, so a title long enough to hit the limit
-   is truncated before it reaches the buttons. --titlebar-left and
-   --titlebar-right measure those gaps on Windows and Linux (the cluster is
-   normally on the right, but a Linux theme can put it on the left, which moves
-   titlebar-area-x instead of shortening the width); their fallbacks are macOS,
-   where nothing is measurable and the traffic lights need about 78px on the
-   left and nothing on the right. */
+   is truncated before it reaches the buttons. Each gap starts as the window
+   controls' own (--titlebar-ctl-left/right above) and grows by whatever band of
+   ours sits on that side. */
 .titlebar-title {
-  --titlebar-left: env(titlebar-area-x, 78px);
-  --titlebar-right: calc(
-    100% - env(titlebar-area-x, 78px) - env(titlebar-area-width, calc(100% - 78px))
-  );
+  --titlebar-left: var(--titlebar-ctl-left);
+  --titlebar-right: var(--titlebar-ctl-right);
   position: absolute;
   left: 50%;
   top: 50%;
@@ -1428,7 +1435,7 @@ samp {
   gap: 4px;
   width: var(--rail-w);
   padding-inline: 6px;
-  margin-left: env(titlebar-area-x, 78px);
+  margin-left: var(--titlebar-ctl-left);
   app-region: no-drag;
 }
 /* The title stays centred on the window's midline with the buttons there: what
@@ -1438,7 +1445,11 @@ samp {
    variable, so the ellipsis lands right for a left-hand cluster (Linux themes
    that move it) and for the macOS traffic lights alike. */
 .titlebar.has-nav .titlebar-title {
-  --titlebar-left: calc(env(titlebar-area-x, 78px) + var(--rail-w));
+  --titlebar-left: calc(var(--titlebar-ctl-left) + var(--rail-w));
+  /* A main window also has the Shortkeys button in the opposite corner (the
+     band below), so this is the one arrangement that reserves a band on both
+     sides. */
+  --titlebar-right: calc(var(--titlebar-ctl-right) + var(--titlebar-band-w));
 }
 /* The one button the route in this window has asked the strip for
    (titlebar-action.ts): the Live Revision window's "Open in browser", which has
@@ -1451,15 +1462,34 @@ samp {
   display: flex;
   align-items: center;
   justify-content: center;
-  width: var(--titlebar-action-w);
+  width: var(--titlebar-band-w);
   padding-inline: 6px;
-  margin-left: env(titlebar-area-x, 78px);
+  margin-left: var(--titlebar-ctl-left);
   app-region: no-drag;
 }
 .titlebar.has-action .titlebar-title {
-  --titlebar-left: calc(env(titlebar-area-x, 78px) + var(--titlebar-action-w));
+  --titlebar-left: calc(var(--titlebar-ctl-left) + var(--titlebar-band-w));
 }
-/* Every icon button in the strip: the nav pair and the route's action alike. */
+/* Shortkeys, in the strip's opposite corner — the far right, or just inside the
+   window controls on the platforms that draw them there (Shortkeys.tsx). Pushed
+   there by the auto margin rather than by an absolute position, so it is the
+   last flex item and the nav band keeps the left corner. The main window is the
+   one that has it, and .has-nav marks exactly those windows, which is why the
+   title's keep-out for it lives in that rule above. */
+.titlebar-shortkeys {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--titlebar-band-w);
+  padding-inline: 6px;
+  margin-left: auto;
+  margin-right: var(--titlebar-ctl-right);
+  app-region: no-drag;
+}
+/* Every icon button in the strip: the nav pair, the route's action and
+   Shortkeys alike. `active` is the Shortkeys card being up, which is the one
+   state a strip button holds while the pointer is elsewhere. */
 .titlebar-btn {
   flex: 0 0 auto;
   display: flex;
@@ -1472,6 +1502,10 @@ samp {
   border-radius: 6px;
   background: none;
   color: var(--muted);
+}
+.titlebar-btn.active {
+  background: var(--rail-hover);
+  color: var(--text);
 }
 .titlebar-btn:hover:not(:disabled) {
   background: var(--rail-hover);
@@ -2349,8 +2383,8 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   }
 }
 /* The status bar (App.tsx): one card at the foot of the window crossing the nav
-   rail and the sidebar both, holding the four items that used to be the rail's
-   bottom cluster: Shortkeys, the Claude Code version widget, usage and Config.
+   rail and the sidebar both, holding the items that used to be the rail's
+   bottom cluster: the Claude Code version widget, usage and Config.
    Discord's bottom-left panel is the shape it follows.
    It is positioned against .layout rather than laid out inside it, because the
    two columns it crosses are not siblings: the sidebar is a child of .workspace.
@@ -2377,7 +2411,7 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   border: 1px solid var(--border);
   box-shadow: 0 2px 10px rgba(0, 0, 0, 0.25);
 }
-/* The bar's own four items, in their own flex row so the container overview
+/* The bar's own items, in their own flex row so the container overview
    beside them keeps the right end of the bar to itself. They sit against the
    left edge, one --status-bar-pad apart, rather than being spread over the
    width the overview leaves: the bar is as wide as the sidebar, so spreading
@@ -2447,24 +2481,6 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
 .status-bar .rail-item.active {
   background: var(--surface-hover);
 }
-/* Half-height rail item, for Shortkeys. A regular .rail-item is ~50px tall
-   (8+8 padding, a 20px icon, a 3px gap, its ~11px label); this drops the label
-   entirely and halves the rest, to 4 + 17 + 4 = 25px. In the bar it takes its
-   neighbours' padding instead, so the four items sit on one rhythm; it stays
-   the shortest of them because its icon is the shorter one and it has no
-   label. */
-.rail-item.rail-half {
-  padding: 4px 2px;
-  gap: 0;
-  border-radius: 8px;
-}
-.status-bar .rail-item.rail-half {
-  padding: 8px;
-}
-.rail-item.rail-half .rail-icon {
-  height: 17px;
-}
-
 /* Usage limits widget (sidebar): two or three thin bars in the nav rail (5h
    session / weekly / the weekly limit scoped to one model, on a plan that has
    one) — see UsageBars.tsx. Sits as a .rail-item so it shares

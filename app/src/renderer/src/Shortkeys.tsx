@@ -5,9 +5,9 @@ import { useClosing } from './exit-anim';
 import { useHoverTip } from './hover-tip';
 import Backdrop from './backdrop';
 
-// The nav rail's keyboard-map item and the modal behind it. Two ways in, kept as
-// two independent bits of state so neither can close the other:
-//   - click the rail item → the modal stays up until Escape/✕/backdrop (`pinned`)
+// The title bar's keyboard-map button and the modal behind it. Two ways in, kept
+// as two independent bits of state so neither can close the other:
+//   - click the button → the modal stays up until Escape/✕/backdrop (`pinned`)
 //   - hold Ctrl+/ → it shows while the key is down and hides on release (`held`),
 //     the same peek gesture UsageBars gives `u`
 // A pinned modal animates in and out (in via CSS on mount, out via useClosing);
@@ -47,7 +47,7 @@ function ShortkeysModal({
 }): React.ReactElement {
   const [closing, requestClose] = useClosing(onClose);
   // Whether to skip the entrance is decided once, at mount: pinning a peek
-  // mid-hold (clicking the rail item through the pointer-transparent scrim)
+  // mid-hold (clicking the button through the pointer-transparent scrim)
   // flips `peek` to false, and re-adding the class then would replay the
   // scale-in over a card the human is already reading.
   const [instant] = useState(peek);
@@ -82,7 +82,7 @@ function ShortkeysModal({
         </div>
         <p className="hint">
           Every keyboard shortcut, grouped by where it applies. Hold <kbd>{chordLabel('Mod+/')}</kbd>{' '}
-          anywhere for a peek at this list; click the rail icon to keep it open.
+          anywhere for a peek at this list; click the title bar's icon to keep it open.
         </p>
 
         <div className="sk-cols">
@@ -137,10 +137,9 @@ export default function Shortkeys(): React.ReactElement {
     };
   }, []);
 
-  // Above the item rather than beside it: this sits in the status bar, whose
-  // neighbours a right-hand tip would cover. A 'below' tip goes above its
-  // control whenever there is no room under it, and at the foot of the window
-  // there never is (see hover-tip.tsx).
+  // Under the button and centred on it, like the strip's other hover tips. A
+  // card wider than the room left beside the window's right edge is pulled back
+  // inside it by hover-tip.tsx itself.
   const tip = useHoverTip('Shortkeys — keyboard shortcuts (hold Ctrl+/ to peek)', {
     placement: 'below',
     align: 'center',
@@ -149,7 +148,7 @@ export default function Shortkeys(): React.ReactElement {
   return (
     <>
       <button
-        className={`rail-item rail-half${pinned || held ? ' active' : ''}`}
+        className={`titlebar-btn${pinned || held ? ' active' : ''}`}
         aria-label="Shortkeys"
         {...tip.triggerProps}
         onClick={() => {
@@ -157,15 +156,13 @@ export default function Shortkeys(): React.ReactElement {
           setPinned(true);
         }}
       >
-        <span className="rail-icon">
-          <ShortkeysIcon />
-        </span>
+        <ShortkeysIcon />
         {tip.tip}
       </button>
 
       {(pinned || held) && (
         <ShortkeysModal
-          // A peek only while it isn't also pinned — clicking the rail item
+          // A peek only while it isn't also pinned — clicking the button
           // wins, so a stray Ctrl+/ can't strip the open modal of its ✕.
           peek={!pinned}
           onClose={() => setPinned(false)}

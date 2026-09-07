@@ -251,18 +251,20 @@ on a hung shutdown; this path takes ~2 seconds.
 
 `screenshot-shortkeys.sh` boots the real app the same way, rather than mounting
 the component standalone the way the harnesses further down do: what it captures
-is *where in `App.tsx`'s status bar* the Shortkeys item sits, and only the
-shipped bar can settle that.
+is *where in the window's own title bar strip* the Shortkeys button sits, and
+only the shipped strip can settle that, since the gap Electron's window controls
+hold at the right end is what decides how far in the button lands.
 
 ```sh
-bash scripts/screenshot-shortkeys.sh out.png   # + out-bar.png (the status bar at 3x), out-mac.png and out.gif (hold Ctrl+/ → release)
+bash scripts/screenshot-shortkeys.sh out.png   # + out-strip.png (the strip's right end at 3x), out-mac.png and out.gif (hold Ctrl+/ → release)
 ```
 
 `out-mac.png` is the same modal with `navigator.platform` overridden to a Mac's
 (via CDP, then a reload — `shortkeys.ts` reads the platform once at load), so the
 `⌘` spelling of every `Mod` chord is reviewable without a Mac.
 
-It asserts as it goes — the modal has to appear on the Ctrl+/ keydown, vanish on
+It asserts as it goes — the button has to arrive (the strip loads it as a chunk
+of its own), the modal has to appear on the Ctrl+/ keydown, vanish on
 the keyup, survive a click, and close on Escape, and on a faked Mac no chord may
 still read Ctrl — and prints the card's
 scrollHeight/clientHeight, so a shortcut added to `shortkeys.ts` that no longer

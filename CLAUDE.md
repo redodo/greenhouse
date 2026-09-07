@@ -269,7 +269,9 @@ Renderer (React, app/src/renderer)  ──ipcRenderer.invoke──►  Main (Ele
   (`nav-history.ts`, Alt+←/→): App records where it is by watching the states a
   location is made of rather than at each call that changes one, so a new
   navigable dimension is one field in its `NavLocation` and nothing at the call
-  sites.
+  sites. The opposite corner of that same strip holds the **Shortkeys** button
+  (`Shortkeys.tsx`, `Ctrl+/` to peek at the same card), which the strip loads as
+  a lazy chunk so a popout pays nothing for a button only a main window shows.
 - The orchestrator runs as its own process: in a dev checkout under **system
   Node** (spawned with `--experimental-sqlite`), historically because Electron's
   bundled Node lacked `node:sqlite` — the origin of the app/orchestrator split

@@ -11,7 +11,6 @@ import React, {
 import type { Config, Project, Task, TaskUpdate, TaskUsage, TokenStatus } from './env';
 import UsageBars from './UsageBars';
 import ClaudeCodeUpdate from './ClaudeCodeUpdate';
-import Shortkeys from './Shortkeys';
 import ContainerStatus from './ContainerStatus';
 import ServerCrashBanner from './ServerCrashBanner';
 import Chalkboard from './Chalkboard';
@@ -2245,7 +2244,6 @@ export default function App({ projectId }: { projectId?: string }): React.ReactE
             </button>
             <UsageBars onOpenLogin={() => setShowConfig(true)} />
             <ClaudeCodeUpdate />
-            <Shortkeys />
           </div>
           {/* Kept out of the group above so it sits at the right end of the bar
               rather than beside that group at the left end. */}

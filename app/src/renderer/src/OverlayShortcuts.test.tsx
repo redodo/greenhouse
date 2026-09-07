@@ -3,12 +3,14 @@
 // overlay holds the keyboard (overlayHoldsKeyboard in overlay-escape.ts): a
 // press aimed at a modal must not also reorganize the page behind its scrim.
 // The pinned Shortkeys card stands in for every such overlay here, being the
-// one App renders on its own.
+// one the main window offers on its own. Its button lives in the window's title
+// bar strip, so these render TitleBar beside App the way main.tsx does.
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import App from './App';
+import TitleBar from './TitleBar';
 import type { Project } from './env';
 import { makeConfig, makeProject, makeSettings } from './test-fixtures';
 
@@ -41,6 +43,11 @@ function installApi() {
     listCodebaseFiles: vi.fn().mockResolvedValue([]),
     createDraft: vi.fn().mockResolvedValue('t-new'),
     onEvent: vi.fn().mockReturnValue(() => {}),
+    // TitleBar's two window-level subscriptions: the second's answer is an
+    // effect cleanup, so it has to be a function rather than the Proxy's
+    // promise.
+    setTitleBarColors: vi.fn(),
+    onFullScreen: vi.fn().mockReturnValue(() => {}),
   };
   (window as unknown as { api: typeof api }).api = new Proxy(api, {
     get(target, prop: string) {
@@ -67,8 +74,15 @@ describe('global shortcuts while an overlay is up', () => {
 
   async function renderApp(): Promise<ReturnType<typeof userEvent.setup>> {
     const user = userEvent.setup();
-    render(<App />);
+    render(
+      <>
+        <TitleBar nav />
+        <App />
+      </>,
+    );
     await waitFor(() => expect(activeProject()).toBe('Project One'));
+    // The strip loads the Shortkeys button as a chunk of its own.
+    await screen.findByRole('button', { name: 'Shortkeys' });
     return user;
   }
 
