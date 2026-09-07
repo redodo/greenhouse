@@ -31,7 +31,7 @@ trap cleanup EXIT
 xin() { podman exec "$CTR" bash -lc "cd /workspace/repo && $*"; }  # exec-in-repo
 
 echo "== 0. build image =="
-podman build -q -t "$IMG" -f "$(dirname "$0")/../Containerfile" "$(dirname "$0")/.." >/dev/null
+podman build -q --target base -t "$IMG" -f "$(dirname "$0")/../Containerfile" "$(dirname "$0")/.." >/dev/null
 echo "  built $IMG"
 
 echo "== 1. create throwaway host repo =="

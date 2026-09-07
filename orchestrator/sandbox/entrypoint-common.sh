@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
-# Entrypoint for a task container.
-#   First spawn : clone the base branch from the READ-ONLY host .git, create the
-#                 task branch, install hooks, set the agent commit identity.
-#   Resume      : clone already exists on the bind mount; just stay alive.
-# The orchestrator drives each turn via `podman exec` (Claude Code / stub MCP),
-# so the container itself only needs to persist and stay running.
+# Shared task-container setup, sourced by the per-agent entrypoints
+# (entrypoint-claude.sh / entrypoint-codex.sh / entrypoint-base.sh). It clones
+# the base branch from the READ-ONLY host .git on first spawn, creates the task
+# branch, installs hooks, sets the commit identity, and starts dockerd; a resume
+# finds the clone already on the bind mount and just continues. What is
+# agent-specific (which skills directory to seed) and the final `exec sleep
+# infinity` are the caller's, so this file only does the parts both agents share.
 set -euo pipefail
 
 : "${TASK_ID:?TASK_ID required}"
@@ -38,17 +39,6 @@ chmod 0444 /etc/greenhouse/commit-identity
 
 export HOME=/workspace/.home                # session + config persist on bind mount
 mkdir -p "$HOME"
-
-# Seed the image's baked-in global agent skills into the persistent HOME so
-# Claude Code discovers them as personal skills (~/.claude/skills) for every
-# project, not just repos that ship their own .claude/skills. Copied on every
-# start (idempotent) so a rebuilt image that adds/updates a skill reaches new
-# containers; overwrites the baked copies without touching anything else there.
-if [ -d /opt/agent-skills ]; then
-  mkdir -p "$HOME/.claude/skills"
-  cp -a /opt/agent-skills/. "$HOME/.claude/skills/"
-fi
-
 REPO=/workspace/repo
 
 if [ ! -d "$REPO/.git" ]; then
@@ -217,5 +207,3 @@ if [ "${DOCKER:-0}" = "1" ]; then
   echo "[entrypoint] starting dockerd (vfs)…"
   dockerd --storage-driver vfs >/var/log/dockerd.log 2>&1 &
 fi
-
-exec sleep infinity

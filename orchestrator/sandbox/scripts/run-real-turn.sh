@@ -38,7 +38,7 @@ chmod 600 "$ENVFILE"
 printf 'CLAUDE_CODE_OAUTH_TOKEN=%s\n' "$(cat "$TOKEN_FILE")" > "$ENVFILE"
 
 echo "== build real image (installs Claude Code; first build is slow) =="
-podman build -q --build-arg INSTALL_CLAUDE=true -t "$IMG" -f "$PROTO_DIR/Containerfile" "$PROTO_DIR" >/dev/null
+podman build -q --target claude -t "$IMG" -f "$PROTO_DIR/Containerfile" "$PROTO_DIR" >/dev/null
 echo "  built $IMG"
 
 echo "== throwaway host repo =="

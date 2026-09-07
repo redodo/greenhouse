@@ -19,7 +19,11 @@ const zlib = require('zlib'); // a live demo's archive is a tar, usually gzipped
 const SIGNAL_FILE =
   process.env.SIGNAL_FILE || '/workspace/repo/.agent/signals.jsonl';
 const TASK_ID = process.env.TASK_ID || 'unknown-task';
-const SESSION_ID = process.env.CLAUDE_SESSION_ID || TASK_ID;
+// A neutral variable read first so both CLIs stamp the same signal envelope;
+// GREENHOUSE_SESSION_ID is what the orchestrator sets (Codex hands an MCP server
+// only its configured env, codex-config.ts), with Claude Code's own
+// CLAUDE_SESSION_ID as the fallback and TASK_ID as the last resort.
+const SESSION_ID = process.env.GREENHOUSE_SESSION_ID || process.env.CLAUDE_SESSION_ID || TASK_ID;
 const PROTOCOL_VERSION = '2024-11-05';
 
 // --- which turn is running (mcp-contract.md §3) -----------------------------

@@ -1,5 +1,5 @@
 // The task container's first-spawn clone (design/container-sandbox.md §3):
-// which fork point `entrypoint.sh` can actually check out.
+// which fork point the shared entrypoint (entrypoint-common.sh) can check out.
 //
 // The interesting case is a base branch (or tip) the human picked off the host
 // repo's own upstream — `origin/preview` — which exists in the clone ONLY via
@@ -12,7 +12,7 @@
 //
 // Run with:  node --experimental-sqlite --experimental-test-module-mocks --test
 //
-// Driven as a real `bash entrypoint.sh` against real git repos in a temp dir —
+// Driven as a real `bash entrypoint-common.sh` against real git repos in a temp dir,
 // no podman. The script's absolute container paths are rewritten to that temp
 // dir, and its final `exec sleep infinity` dropped, so it runs to completion
 // here; nothing else about it is stubbed.
@@ -23,7 +23,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-const ENTRYPOINT = new URL('../sandbox/entrypoint.sh', import.meta.url).pathname;
+const ENTRYPOINT = new URL('../sandbox/entrypoint-common.sh', import.meta.url).pathname;
 let root: string;
 
 const git = (cwd: string, args: any[]) => {
