@@ -285,7 +285,11 @@ export function ActItem({
 
 // The contents of one elevated-thought card: the same thought (prose) rendering
 // as ActItem's 'text' branch — strong icon, Markdown body, timestamp — but bare
-// (no .act row chrome), so the .thought-card wrapper owns the card look.
+// (no .act row chrome), so the .thought-card wrapper owns the card look. The
+// whole thought is rendered, but the card shows at most its first two lines
+// (.thought-card .act-md .md in styles.css caps it); a thought is as long as the
+// agent's prose happens to be, and the feed the box opens into is where all of
+// it can be read.
 function ThoughtCard({ it }: { it: ActivityItem }): React.ReactElement {
   return (
     <>

@@ -6017,6 +6017,47 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   transform-origin: center;
   backface-visibility: hidden;
 }
+/* Two lines of the thought, and no more. A thought is as long as the agent's
+   prose happens to be, from one sentence to a heading over a forty-row table,
+   and this strip only previews it: the whole text is in the feed the box opens
+   into (ActivitySheet renders every step in full), so a strip that grows with
+   the thought just makes the peek box taller than the conversation around it.
+   Two lines rather than one because a thought's first line is often a short
+   summary sentence, and the second is where it says what it is about to do.
+
+   The cap is stated twice because neither property covers every thought on its
+   own. `-webkit-line-clamp` counts line boxes, which is what ends the second
+   line with an ellipsis instead of mid-word, but a fenced block, a table or an
+   image produces no line box for it to count and would take the strip past two
+   lines by itself; `max-height` cuts those at the same two lines, without the
+   ellipsis. Both properties are the prefixed ones because the standard
+   `line-clamp` is not implemented in the Chromium this Electron bundles (148,
+   where CSS.supports('line-clamp', '2') answers false), and its clamp only
+   applies inside a `-webkit-box`.
+
+   Set on `.md` rather than `.act-md` so `lh` resolves against the line box the
+   text actually uses (`.md`'s 1.6 over the strip's 12px, not the 1.5 inherited
+   from outside it), which is what makes the two caps agree on where the second
+   line ends. The blocks inside it go flush for the same reason: a heading after
+   a paragraph would otherwise spend 4px of the second line on its margin. */
+.thought-card .act-md .md {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  max-height: 2lh;
+}
+.thought-card .act-md .md > * {
+  margin: 0;
+}
+/* A fenced block's own lines are taller than the prose around it (12px
+   monospace at 1.5, plus 6px of padding at each end), so two of them do not fit
+   the cap above and the second is cut through its descenders. Removing that
+   vertical padding inside this strip lets both lines render whole; the fence
+   keeps its horizontal padding and its background, so it still reads as code. */
+.thought-card .act-md .md pre {
+  padding-block: 0;
+}
 /* Flip-replace: the outgoing card tilts away over the first half and holds
    edge-on (forwards); the incoming card waits edge-on (fill: both) then tilts
    in over the second half — sequential, so the two never overlap face-on. */
