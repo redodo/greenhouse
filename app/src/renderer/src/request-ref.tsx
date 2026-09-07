@@ -119,12 +119,14 @@ function RequestRefCard({
   rect,
   onEnter,
   onLeave,
+  onOpen,
 }: {
   // `request`, not `ref`: React reserves that prop name and would swallow it.
   request: RequestRef;
   rect: DOMRect;
   onEnter: () => void;
   onLeave: () => void;
+  onOpen: () => void;
 }): React.ReactElement {
   const WIDTH = 340;
   const below = rect.bottom + 8;
@@ -141,6 +143,10 @@ function RequestRefCard({
       }}
       onMouseEnter={onEnter}
       onMouseLeave={onLeave}
+      // The card is portaled to <body>, so a click on it never reaches the
+      // message container's handler that opens a clicked reference. It draws
+      // the pointer cursor (.request-peek), so it answers the click itself.
+      onClick={onOpen}
     >
       <div className="request-peek-head">
         <span
@@ -198,7 +204,13 @@ export function useRequestPeek(refs: Record<string, RequestRef>): {
       onMouseLeave: release,
     },
     card: peek ? (
-      <RequestRefCard request={peek.ref} rect={peek.rect} onEnter={hold} onLeave={release} />
+      <RequestRefCard
+        request={peek.ref}
+        rect={peek.rect}
+        onEnter={hold}
+        onLeave={release}
+        onOpen={() => window.api.openTaskWindow(peek.ref.id)}
+      />
     ) : null,
   };
 }

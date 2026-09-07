@@ -106,6 +106,23 @@ describe('request references', () => {
     expect(openTaskWindow).toHaveBeenCalledWith('b2c2cea2');
   });
 
+  it('opens the request from a click on the card itself', async () => {
+    const { openTaskWindow } = installApi();
+    const { container } = render(<Markdown source="backtested against 218f64a" />);
+    const link = await waitFor(() => {
+      const el = container.querySelector('.md-request-ref') as HTMLElement;
+      expect(el).not.toBe(null);
+      return el;
+    });
+
+    await userEvent.hover(link);
+    const peek = await screen.findByRole('tooltip');
+    // The card is portaled to <body>, outside the message whose click handler
+    // opens a reference, so a click on it has to open the request on its own.
+    await userEvent.click(peek);
+    expect(openTaskWindow).toHaveBeenCalledWith('b2c2cea2');
+  });
+
   it('moves the peek to the link under the pointer when a message cites a request twice', async () => {
     installApi();
     const { container } = render(<Markdown source="see 218f64a, and 218f64a again" />);
