@@ -77,7 +77,7 @@ const LIST_H = 600;
 
 // What the human moves, and what the branch currently sets. Both are :root
 // custom properties in styles.css, so a chosen pair is two one-line edits.
-const BRANCH = { size: 42, gap: 2 };
+const BRANCH = { size: 44, gap: 1 };
 // `?size=`/`?gap=` start the widget on a given pair, which is how a capture
 // script takes a still of one setting (the sliders are the only way in
 // otherwise).
@@ -99,6 +99,8 @@ const GAP_MAX = 8;
 
 // styles.css's own derivations, in the same arithmetic:
 // --rail-item-margin, --rail-item-pad, and the stripe's clearance from the fill.
+// The fill clears the disc by the padding plus the item's own 1px border, since
+// a background is painted under that border.
 const marginOf = (size: number) => (COLUMN - size) / 2;
 const padOf = (size: number) => (size - DISC - 2) / 2; // less the item's own 1px border
 const stripeClearOf = (size: number) => marginOf(size); // 6 + margin of gutter, less 3 + 3
@@ -129,15 +131,16 @@ function hueOf(name: string): number {
 type State = 'plain' | 'hover' | 'selected' | 'menu';
 type Row = { name: string; state: State; badge?: boolean; unread?: boolean };
 
-// Five projects: one at rest, one hovered, the selected one with its stripe,
-// the hovered project immediately below it (the pair whose two fills meet
-// across the gap, which is what the gap is judged on), and one whose context
-// menu is open, wearing the running-request badge. Names are invented, per the
-// repo's fixture convention.
+// Five projects: one at rest, one hovered, the selected one with its stripe and
+// the unread dot beside it (a project holding an unread request draws the dot
+// whether or not it is the selected one), the hovered project immediately below
+// it (the pair whose two fills meet across the gap, which is what the gap is
+// judged on), and one whose context menu is open, wearing the running-request
+// badge. Names are invented, per the repo's fixture convention.
 const ROWS: Row[] = [
   { name: 'Greenhouse', state: 'plain', unread: true },
   { name: 'Almanac', state: 'hover' },
-  { name: 'Beacon', state: 'selected' },
+  { name: 'Beacon', state: 'selected', unread: true },
   { name: 'Orchard', state: 'hover' },
   { name: 'Cartography Data', state: 'menu', badge: true },
 ];
@@ -225,7 +228,7 @@ function readout(): string[] {
   const pitch = pitchOf(state);
   const lines = [`--rail-item-size: ${state.size}px; --rail-item-gap: ${state.gap}px;`];
   lines.push(
-    `${padOf(state.size)}px of item around the 30px disc, ` +
+    `${padOf(state.size) + 1}px of fill around the 30px disc, ` +
       `${pitch}px of pitch, ${Math.floor((LIST_H + state.gap) / pitch)} projects in ${LIST_H}px of list.`,
   );
   if (clear > 0) lines.push(`The selection stripe keeps ${clear}px clear of the fill.`);
@@ -259,7 +262,7 @@ const threeX = el('div', 'stagecol');
 // the box a widget gets.
 threeX.append(
   strip(3, ROWS.slice(2, 4), 8),
-  el('div', 'cap', '3x: the selected project and a hovered neighbour'),
+  el('div', 'cap', '3x: selected, plus a hovered neighbour'),
 );
 stage.append(oneX, threeX);
 
@@ -270,7 +273,7 @@ notes.append(
   el(
     'p',
     'note',
-    "In the real-size strip, top to bottom: a project at rest wearing its unread dot, a hovered one, the selected one with its accent stripe, a hovered project directly under it, and one whose right-click menu is open, wearing the count of requests being worked on. Every fill except the last is fainter than the disc on purpose, so what grows here is a tint rather than a block.",
+    'Top to bottom in the real-size strip: a project at rest with its unread dot, a hovered one, the selected one with both its accent stripe and its own dot, a hovered project right under it, and one whose right-click menu is open, wearing the count of requests being worked on.',
   ),
 );
 const reset = el('button', 'reset', `Back to the branch (${BRANCH.size}px, ${BRANCH.gap}px)`);
@@ -341,7 +344,7 @@ style.textContent = `
   .body { display: flex; gap: 18px; align-items: flex-start; }
   .stage { display: flex; gap: 14px; align-items: flex-start; }
   .stagecol { display: flex; flex-direction: column; align-items: center; gap: 4px; }
-  .cap { font-size: 9.5px; color: ${skin.muted}; max-width: 150px; text-align: center; }
+  .cap { font-size: 9.5px; color: ${skin.muted}; max-width: 200px; text-align: center; }
 
   /* The strip itself: .nav-rail's width and padding, .rail-projects' gap, and
      the overflow that clips anything drawn past the rail's edge, which is what
