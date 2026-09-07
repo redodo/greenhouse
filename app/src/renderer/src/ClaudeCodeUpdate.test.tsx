@@ -93,6 +93,18 @@ describe('ClaudeCodeUpdate', () => {
     expect(railState()).toBe('state-unknown');
   });
 
+  // Marks itself the way the neighbouring Usage item does, so the fill under it
+  // outlives the pointer crossing into the popover (see hover-bridge.ts).
+  it('highlights the bar item while its popover is open', async () => {
+    installApi({ installed: '2.1.212', latest: '2.1.212', updateAvailable: false, error: null, fetchedAt: 1 });
+    render(<ClaudeCodeUpdate />);
+    expect(widget().className).not.toContain('active');
+
+    await hoverWidget();
+
+    expect(widget().className).toContain('active');
+  });
+
   it('surfaces a check failure instead of silently showing stale data', async () => {
     installApi({ installed: null, latest: null, updateAvailable: false, error: 'npm registry fetch failed: HTTP 500', fetchedAt: null });
     render(<ClaudeCodeUpdate />);

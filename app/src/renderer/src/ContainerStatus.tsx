@@ -190,7 +190,7 @@ export default function ContainerStatus({
 
   return (
     <div
-      className="rail-item rail-containers"
+      className={`rail-item rail-containers${hover ? ' active' : ''}`}
       ref={ref}
       onMouseEnter={showPopover}
       onMouseLeave={hidePopover}

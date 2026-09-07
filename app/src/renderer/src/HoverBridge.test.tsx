@@ -62,6 +62,16 @@ describe('status bar popover hover bridge', () => {
     expect(popover()).toBeInTheDocument();
   });
 
+  // The item's fill says "this popover belongs to me", so it has to survive the
+  // pointer arriving in the popover: by then the item is no longer under the
+  // pointer, and the `active` class is what keeps the fill lit.
+  it('keeps the item highlighted once the pointer is inside the popover', async () => {
+    await openThenLeave();
+
+    fireEvent.mouseEnter(popover()!);
+    expect(widget().className).toContain('active');
+  });
+
   it('closes at once when the pointer moves somewhere the popover is not', async () => {
     await openThenLeave();
 

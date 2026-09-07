@@ -154,6 +154,18 @@ describe('ContainerStatus', () => {
     expect(count()).toBeUndefined();
   });
 
+  // As with the bar's other popover items: the highlight has to survive the
+  // pointer leaving the item for the popover (see hover-bridge.ts).
+  it('highlights the bar item while its popover is open', async () => {
+    installApi([container()]);
+    render(<ContainerStatus projects={PROJECTS} />);
+    expect(widget().className).not.toContain('active');
+
+    await userEvent.hover(widget());
+
+    expect(widget().className).toContain('active');
+  });
+
   it('says so when nothing is running', async () => {
     installApi([]);
     render(<ContainerStatus projects={PROJECTS} />);

@@ -75,7 +75,7 @@ export default function ClaudeCodeUpdate(): React.ReactElement {
 
   return (
     <div
-      className={`rail-item rail-claude-update state-${railState}`}
+      className={`rail-item rail-claude-update state-${railState}${hover ? ' active' : ''}`}
       ref={ref}
       onMouseEnter={showPopover}
       onMouseLeave={hidePopover}

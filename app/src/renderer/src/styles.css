@@ -2414,7 +2414,8 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   text-align: center;
   font-variant-numeric: tabular-nums;
 }
-.status-bar .rail-item:hover:not(:disabled) .container-count {
+.status-bar .rail-item:hover:not(:disabled) .container-count,
+.status-bar .rail-item.active .container-count {
   box-shadow: 0 0 0 2px var(--surface-hover);
   background: var(--panel2);
 }
@@ -2436,8 +2437,14 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
 }
 /* .rail-item's resting hover fill is --panel2, which is the bar's own
    background, so it would be invisible here. Its items step up one surface
-   instead. */
-.status-bar .rail-item:hover:not(:disabled) {
+   instead. `.active` earns the same fill: in this bar it means an item whose
+   hover popover is open, which is the same statement as the hover it continues
+   once the pointer crosses into the popover and stops being over the item.
+   The rail's own --rail-active is mixed from the rail's background and comes
+   out darker than this bar, so an item reaching for it dimmed at the moment
+   its popover opened. */
+.status-bar .rail-item:hover:not(:disabled),
+.status-bar .rail-item.active {
   background: var(--surface-hover);
 }
 /* Half-height rail item, for Shortkeys. A regular .rail-item is ~50px tall
