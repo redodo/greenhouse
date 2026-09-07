@@ -106,6 +106,29 @@ describe('request references', () => {
     expect(openTaskWindow).toHaveBeenCalledWith('b2c2cea2');
   });
 
+  it('moves the peek to the link under the pointer when a message cites a request twice', async () => {
+    installApi();
+    const { container } = render(<Markdown source="see 218f64a, and 218f64a again" />);
+    const links = await waitFor(() => {
+      const els = container.querySelectorAll<HTMLElement>('.md-request-ref');
+      expect(els.length).toBe(2);
+      return [...els];
+    });
+    // jsdom lays nothing out, so each link is given its own place in the
+    // message: the card is anchored to the hovered link's left edge.
+    const rect = (left: number): DOMRect =>
+      ({ left, right: left + 60, top: 100, bottom: 118, width: 60, height: 18, x: left, y: 100, toJSON: () => ({}) }) as DOMRect;
+    links[0].getBoundingClientRect = () => rect(100);
+    links[1].getBoundingClientRect = () => rect(400);
+
+    await userEvent.hover(links[0]);
+    const first = (await screen.findByRole('tooltip')).style.left;
+    await userEvent.hover(links[1]);
+    const second = (await screen.findByRole('tooltip')).style.left;
+    expect(first).toBe('92px');
+    expect(second).toBe('392px');
+  });
+
   it('hides the peek once the pointer leaves the link, not the whole message', async () => {
     installApi();
     const { container } = render(<Markdown source="backtested against 218f64a and shipped" />);

@@ -171,7 +171,10 @@ export function useRequestPeek(refs: Record<string, RequestRef>): {
   handlers: { onMouseOver: (e: React.MouseEvent) => void; onMouseLeave: () => void };
   card: React.ReactElement | null;
 } {
-  const [peek, setPeek] = useState<{ ref: RequestRef; rect: DOMRect } | null>(null);
+  // `el` is the link the card is anchored to. Two links to the same request in
+  // one message are two anchors, so it is the element, not the request id, that
+  // decides whether a mouseover is still the same peek or a move to a new one.
+  const [peek, setPeek] = useState<{ ref: RequestRef; rect: DOMRect; el: HTMLElement } | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout>>();
   const hold = () => clearTimeout(timer.current);
   const release = () => {
@@ -190,7 +193,7 @@ export function useRequestPeek(refs: Record<string, RequestRef>): {
         // keep the card up over the rest of the message.
         if (!el || !ref) return release();
         hold();
-        setPeek((cur) => (cur?.ref.id === ref.id ? cur : { ref, rect: el.getBoundingClientRect() }));
+        setPeek((cur) => (cur?.el === el ? cur : { ref, rect: el.getBoundingClientRect(), el }));
       },
       onMouseLeave: release,
     },
