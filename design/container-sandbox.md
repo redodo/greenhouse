@@ -728,17 +728,26 @@ config, and doesn't inherit that setting from its superproject by default.
 
 ## 7. Credential injection (G7)
 
-The Claude subscription auth is provided at runtime, never in the image:
+Claude authentication uses the same full browser login as usage polling. The
+host stores its access token, refresh token, expiry and scopes in `accounts.json`.
+Credentials are never included in the image.
 
-- Generate a long-lived token once on the host (`claude setup-token`) and inject
-  it as **`CLAUDE_CODE_OAUTH_TOKEN`** via the per-task `--env-file` (ideally a
-  tmpfs-backed secret file, `chmod 600`, deleted after the container exits).
-- The token lives only in the running container's env, on the egress-restricted
-  network, and is never written to the persisted `/workspace` volume.
-- Rotate by regenerating the token; no image rebuild needed.
+- A Claude process receives a fresh access token as
+  [`CLAUDE_CODE_OAUTH_TOKEN`](https://code.claude.com/docs/en/env-vars)
+  through `podman exec -e`. The container's `agent.env` file is empty.
+- Before each turn and one minute before token expiry, the host refreshes the
+  credential if needed. Concurrent usage and session refreshes for an account
+  share one exchange, so they cannot rotate the same refresh token twice.
+- The existing Claude Code stdin message `update_environment_variables`
+  replaces the running process's access token and clears its credential cache.
+  The process stays running across turns. Refresh tokens stay on the host.
+- Setup tokens are unsupported. Existing requests have no migration; the
+  existing retry and image/container rebuild controls provide recovery.
 
-The same env-file carries `TASK_ID`, `BASE_BRANCH`, the optional `TIP` fork
-point, and the identity vars (§6).
+Other task environment variables, including `TASK_ID`, `BASE_BRANCH`, `TIP`
+and the identity variables (§6), are passed individually to `podman run`.
+
+![One Claude login used for requests and usage](./claude-login-flow.svg)
 
 ---
 

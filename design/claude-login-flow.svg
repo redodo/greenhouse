@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="940" height="390" viewBox="0 0 940 390" role="img" aria-labelledby="title desc">
+  <title id="title">One Claude login for requests and usage</title>
+  <desc id="desc">The host stores and refreshes the full login. Its access token authenticates usage polling and Claude Code in a request container. Updated access tokens are sent through stdin without restarting Claude. Refresh tokens remain on the host.</desc>
+  <defs>
+    <marker id="arrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0 0L8 4L0 8" fill="#9db4da"/></marker>
+    <style>text{font-family:system-ui,sans-serif;fill:#edf1f8}.head{font-size:18px;font-weight:600}.body{font-size:15px}.muted{fill:#bac6d9}.line{fill:none;stroke:#9db4da;stroke-width:2;marker-end:url(#arrow)}</style>
+  </defs>
+  <rect width="940" height="390" rx="16" fill="#151923"/>
+  <text x="28" y="37" class="head">Which credential authenticates Claude requests and usage?</text>
+  <rect x="28" y="65" width="350" height="292" rx="12" fill="#1b2230" stroke="#62779a"/>
+  <text x="48" y="95" class="head">Host</text>
+  <rect x="48" y="117" width="310" height="86" rx="8" fill="#29334a" stroke="#8ca4ce"/>
+  <text x="68" y="147" class="head">Full Claude login</text>
+  <text x="68" y="178" class="body">Access token + refresh token</text>
+  <path d="M203 204V243" class="line"/>
+  <rect x="48" y="246" width="310" height="85" rx="8" fill="#29334a" stroke="#8ca4ce"/>
+  <text x="68" y="276" class="head">OAuth refresh</text>
+  <text x="68" y="306" class="body">One exchange per account at a time</text>
+  <path d="M378 151H589" class="line"/>
+  <text x="408" y="139" class="body muted">Access token</text>
+  <rect x="593" y="108" width="318" height="86" rx="8" fill="#243435" stroke="#83b9b2"/>
+  <text x="615" y="140" class="head">Claude usage API</text>
+  <text x="615" y="170" class="body">Read subscription limits</text>
+  <path d="M378 291H589" class="line"/>
+  <text x="401" y="260" class="body muted">Access token at start</text>
+  <text x="401" y="282" class="body muted">and updates via stdin</text>
+  <rect x="593" y="226" width="318" height="131" rx="10" fill="#202c3d" stroke="#88afd9" stroke-dasharray="6 4"/>
+  <text x="615" y="254" class="body muted">Request container</text>
+  <text x="615" y="285" class="head">Claude Code</text>
+  <text x="615" y="318" class="body">Same process after token refresh</text>
+  <text x="28" y="379" class="body muted">Refresh tokens remain on the host.</text>
+</svg>

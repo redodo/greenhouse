@@ -79,7 +79,10 @@ REQUESTS.forEach(([title, lifecycle], i) => {
 // A well-formed throwaway token, so the capture isn't dominated by the "no
 // valid Claude token" banner. It is a local fixture in a temp HOME and reaches
 // nothing: no turn is ever run here.
-fs.writeFileSync(path.join(dir, 'oauth-token'), `sk-ant-oat01-${'x'.repeat(64)}`, { mode: 0o600 });
+fs.writeFileSync(path.join(dir, 'accounts.json'), JSON.stringify([{
+  id: 'personal', label: 'Personal', type: 'login', accessToken: 'dummy',
+  refreshToken: 'dummy', expiresAt: 4102444800000, scopes: ['user:inference', 'user:profile'],
+}]), { mode: 0o600 });
 fs.writeFileSync(
   path.join(dir, 'settings.json'),
   JSON.stringify({

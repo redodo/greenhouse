@@ -1,8 +1,5 @@
-// Claude subscription usage limits (5h session / weekly / per-model weekly):
-// the endpoint, the OAuth refresh a 'login' account needs to keep talking to
-// it, and the account-picking logic the orchestrator polls on a timer. One
-// file because it's one story — the refresh machinery exists purely so this
-// fetch has a live `user:profile` token to send.
+// Claude subscription usage and host-side OAuth refresh, shared by usage
+// polling and request sessions. Refresh tokens never enter task containers.
 //
 // The usage endpoint is the same one Claude Code's own CLI and claude.ai's
 // "Usage limits" settings page read from — there is no public, documented API
@@ -16,16 +13,9 @@
 // contract Anthropic has committed to.
 const USAGE_URL = 'https://api.anthropic.com/api/oauth/usage';
 
-// A 403 means a plain `claude setup-token` — this app's original, still-
-// default credential kind (accounts.ts) — which mints an inference-only token
-// permanently lacking the `user:profile` scope this endpoint requires
-// (confirmed by inspecting the Claude Code CLI binary). A 'login' account
-// (Orchestrator#beginLogin, a full `claude auth login`) has that scope and
-// won't hit this; usageForAccounts() prefers one when present. Surface the
-// setup-token case plainly instead of a raw HTTP dump; UsageBars.tsx matches
-// this exact string to render it without the generic wrapper.
-import { defaultAccountId } from './accounts.ts';
-import type { Account } from './accounts.ts';
+// A login missing user:profile cannot read usage. Keep the existing error text
+// understood by the renderer and by stored usage errors.
+import type { Account, ClaudeLoginAccount } from './accounts.ts';
 
 export const SCOPE_ERROR =
   'Usage limits require a full account login (not available with a setup-token)';
@@ -110,11 +100,7 @@ export async function fetchUsage(token: string, fetchImpl: typeof fetch = fetch)
 
 // ---- refresh machinery for 'login' accounts ------------------------------
 //
-// A "login" account (accounts.ts) is the second, higher-privilege credential
-// kind, obtained via `claude auth login` (full interactive browser OAuth) as
-// opposed to `claude setup-token`'s inference-only token. It carries
-// `user:profile`, the scope the endpoint above requires (see SCOPE_ERROR) —
-// the whole reason this machinery exists.
+// Full browser logins provide both user:inference and user:profile.
 //
 // There is no public documentation for any of this — same situation as the
 // endpoint itself — so every constant and the request/response shape below
@@ -184,14 +170,8 @@ export async function refreshLogin(
   };
 }
 
-// A ready-to-use access token for `account`: a setup-token account's own
-// stored token, unchanged (it's already long-lived); a 'login' account's
-// accessToken, refreshed first via refreshLogin() above if it's at/near
-// expiry. A refresh updates `account` in place and calls `onRefreshed` so the
-// caller can persist it (quietly — no accounts:updated spam on every usage
-// poll), and the next call reuses it rather than refreshing again. Throws
-// LoginExpiredError if the refresh_token itself is dead — usageForAccount
-// surfaces that message as-is, distinct from a transient network failure.
+// Return a full login's access token, refreshing before expiry and persisting
+// the rotated credentials through onRefreshed. Unsupported accounts return ''.
 export async function accessTokenFor(
   account: Account | null | undefined,
   { onRefreshed }: { onRefreshed?: (a: Account) => void } = {},
@@ -200,38 +180,28 @@ export async function accessTokenFor(
   // A Codex account has no Claude token; it is never a Claude usage account (see
   // usageAccounts) and the orchestrator fetches its usage a different way.
   if (account.type === 'codex') return '';
-  if (account.type !== 'login') return account.token || '';
+  if (account.type !== 'login') return '';
   const EXPIRY_SKEW_MS = 60_000;
   if (account.expiresAt && account.expiresAt - EXPIRY_SKEW_MS > Date.now()) return account.accessToken || '';
-  Object.assign(
-    account,
-    await refreshLogin({
-      refreshToken: account.refreshToken,
-      clientId: account.clientId,
-      scopes: account.scopes,
-    }),
-  );
-  if (onRefreshed) onRefreshed(account);
-  return account.accessToken;
+  // Usage polling and multiple sessions can all need the same refresh. OAuth
+  // refresh tokens rotate, so only one exchange may run for an account.
+  let pending = refreshing.get(account);
+  if (!pending) {
+    pending = refreshLogin(account).then((next) => {
+      Object.assign(account, next);
+      onRefreshed?.(account);
+      return account.accessToken;
+    }).finally(() => { refreshing.delete(account); });
+    refreshing.set(account, pending);
+  }
+  return pending;
 }
 
-// Which of the configured accounts to ask about the limits: *every* 'login'
-// account, since each is its own subscription with its own limits and the UI
-// shows them side by side — and they're the only kind that can actually return
-// real numbers (see SCOPE_ERROR). If there are none, the default account (the
-// same one getTokenStatus()/tokenForTask() answer with, just lower-priority
-// here than a login account): a setup-token-only setup still hits SCOPE_ERROR,
-// which is the correct, honest outcome, and showing that once beats repeating
-// it per account. Empty when there are no accounts at all.
-export function usageAccounts(accounts: Account[]): Account[] {
-  // Codex accounts have their own usage source (codex-auth.ts), fetched
-  // separately, so this considers only Claude accounts.
-  const claude = accounts.filter((a) => a.type !== 'codex');
-  const logins = claude.filter((a) => a.type === 'login');
-  if (logins.length) return logins;
-  const id = defaultAccountId(claude);
-  const fallback = claude.find((a: Account) => a.id === id) || claude[0];
-  return fallback ? [fallback] : [];
+const refreshing = new WeakMap<ClaudeLoginAccount, Promise<string>>();
+
+// Each supported Claude login has its own usage limits.
+export function usageAccounts(accounts: Account[]): ClaudeLoginAccount[] {
+  return accounts.filter((a): a is ClaudeLoginAccount => a.type === 'login');
 }
 
 // Fetch one account's limits. `previous` is the caller's last-known usage (or

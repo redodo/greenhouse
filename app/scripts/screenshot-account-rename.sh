@@ -1,13 +1,12 @@
 #!/usr/bin/env bash
 # Headless recording of renaming an account and moving the default between two
-# of them, in Configuration → Claude login. Same Xvfb + Electron + CDP path as
+# of them, in Configuration → Accounts. Same Xvfb + Electron + CDP path as
 # scripts/screenshot-config-exit.sh — the REAL app, not a harness — recorded as
 # a screencast and cropped to the accounts card, since the rename is an inline
 # input and the default is a badge that hops rows.
 #
-# HOME is a throwaway dir, so the scratch project and the DUMMY sk-ant-oat01-
-# tokens this adds (through the real addAccount path, to have rows to drive)
-# land in a disposable ~/.greenhouse and never touch your real one.
+# Two fabricated full logins are seeded into a disposable account store.
+# The script never reads the real account store or completes a browser login.
 #
 # Usage: scripts/screenshot-account-rename.sh [out.gif]
 set -euo pipefail
@@ -19,12 +18,12 @@ OUT="${1:-$REPO_ROOT/.agent/attachments/account-rename.gif}"
 SCREEN="${SCREEN:-1280x800}"
 mkdir -p "$(dirname "$OUT")"
 TMPHOME="$(mktemp -d)"
-# One 'login' account seeded straight into the store (there's no host-side
-# `claude auth login` to drive here) — it's renamable like any other, but never
-# offered the default, since a task can't run under it.
 mkdir -p "$TMPHOME/.greenhouse"
 cat > "$TMPHOME/.greenhouse/accounts.json" <<JSON
-[{ "id": "seeded1", "label": "Usage only", "type": "login", "scopes": ["user:profile"],
+[{ "id": "personal", "label": "Personal", "type": "login", "scopes": ["user:inference", "user:profile"],
+   "accessToken": "dummy", "refreshToken": "dummy", "expiresAt": 4102444800000,
+   "savedAt": $(date +%s)000 },
+ { "id": "work", "label": "Wrok", "type": "login", "scopes": ["user:inference", "user:profile"],
    "accessToken": "dummy", "refreshToken": "dummy", "expiresAt": 4102444800000,
    "savedAt": $(date +%s)000 }]
 JSON
@@ -77,11 +76,6 @@ await run(async (page) => {
   );
   await waitFor('.rail-config');
 
-  // Three dummy accounts: two setup-tokens (the kind a request runs under) and
-  // one full login (the kind that can only fetch usage — renamable, never the
-  // default).
-  await evaluate(`window.api.addAccount('Personal', 'sk-ant-oat01-' + 'x'.repeat(64))`);
-  await evaluate(`window.api.addAccount('Wrok', 'sk-ant-oat01-' + 'y'.repeat(64))`);
   await evaluate(`document.querySelector('.rail-config').click(), null`);
   await waitFor('.account-row');
   await sleep(600);

@@ -23,7 +23,6 @@ function installApi(accounts: Account[] = []) {
     saveSettings: vi.fn().mockResolvedValue(config()),
     listDirs: vi.fn().mockResolvedValue([]),
     listAccounts: vi.fn().mockResolvedValue(accounts),
-    beginTokenSetup: vi.fn().mockResolvedValue({ started: true }),
     beginLogin: vi.fn().mockResolvedValue({ started: true }),
     removeAccount: vi.fn().mockResolvedValue(accounts),
     claudeUpdateStatus: vi.fn().mockResolvedValue({
@@ -46,11 +45,10 @@ describe('Configuration sections', () => {
       {
         id: 'a1',
         label: 'Personal',
-        type: 'setup-token',
+        type: 'login',
         isDefault: true,
         present: true,
-        validPrefix: true,
-        prefix: 'sk-ant-oat01-a',
+        scopes: ['user:inference', 'user:profile'],
         savedAt: Date.now(),
       },
     ]);
@@ -60,8 +58,8 @@ describe('Configuration sections', () => {
     const tabs = screen.getAllByRole('tab');
     expect(tabs[0]).toHaveTextContent('Accounts');
     expect(tabs[0]).toHaveAttribute('aria-selected', 'true');
-    expect(await screen.findByText(/sk-ant-oat01-a/)).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Get token' })).toBeInTheDocument();
+    expect(await screen.findByText('Personal')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Sign in' })).toBeInTheDocument();
   });
 
   it('keeps Save off the apply-immediately sections and on the ones that need it', async () => {

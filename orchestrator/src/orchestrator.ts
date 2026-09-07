@@ -55,11 +55,7 @@ import type { CodexTokens } from './codex-auth.ts';
 import { LspManager } from './lsp.ts';
 import { buildInjectedMessage, buildPrompt, buildSideQuestionPrompt, NUDGE_PROMPT, SIDE_QUESTION_NUDGE } from './prompts.ts';
 import type { PromptExtra } from './prompts.ts';
-import {
-  validateToken,
-  extractToken,
-  extractUrl,
-} from './token.ts';
+import { extractUrl } from './token.ts';
 import {
   readAccounts,
   writeAccounts,
@@ -69,8 +65,8 @@ import {
   defaultAccountId,
   accountVendor,
 } from './accounts.ts';
-import type { Account, CodexLoginAccount, ClaudeLoginAccount, ClaudeSetupTokenAccount } from './accounts.ts';
-import { usageAccounts, usageForAccount } from './claude-usage.ts';
+import type { Account, CodexLoginAccount, ClaudeLoginAccount } from './accounts.ts';
+import { accessTokenFor, usageAccounts, usageForAccount } from './claude-usage.ts';
 import type { Usage } from './claude-usage.ts';
 import { fetchLatestClaudeVersion } from './claude-version.ts';
 import { readSettings, writeSettings } from './settings.ts';
@@ -249,9 +245,7 @@ const FILED_REQUEST_TEXT_SQL = `
 const REQUEST_REF_MAX = 32;
 const REQUEST_REF_EXCERPT_CHARS = 280;
 
-// How much of `claude setup-token` / `claude auth login`'s TUI output we keep
-// while scraping the login URL and the token out of it (beginTokenSetup/
-// beginLogin) — a redrawing TUI streams for as long as the human takes.
+// Limit the CLI login output retained while waiting for browser authorization.
 const SETUP_OUTPUT_MAX = 256 * 1024;
 
 const tailString = (s: string, max: number) => (s.length > max ? s.slice(s.length - max) : s);
@@ -266,8 +260,8 @@ const launchFailure = (cli: string, e: unknown) =>
 // anything older. Trimmed lazily at 2×max so a long stream pays one slice per
 // `max` chars streamed instead of one per chunk. Used wherever the orchestrator
 // reads a stream whose length it does not control — a check's output, the
-// `claude setup-token`/`claude auth login` TUIs — since holding one of those
-// whole is how the process reaches its heap cap (see podman.ts's run()).
+// `claude auth login` TUI. Retaining the entire stream can exceed the heap
+// limit (see podman.ts's run()).
 const appendTail = (buf: string, chunk: string, max: number) => {
   const next = buf + chunk;
   return next.length > 2 * max ? next.slice(next.length - max) : next;
@@ -924,7 +918,6 @@ export class Orchestrator extends EventEmitter {
   declare claudeUpdateTimer: NodeJS.Timeout;
   declare _checksBusy: Set<string>;
   declare _terminals: Map<string, any>;
-  declare tokenSetupProc: any;
   declare loginProc: any;
   declare codexLoginProc: any;
   declare baseCommitIndexes: Map<string, any>;
@@ -2353,11 +2346,8 @@ export class Orchestrator extends EventEmitter {
   // Defaults/options for the request-creation form: the valid model/effort
   // choices, and the user's app-level defaults (Configuration modal) that
   // prefill new requests.
-  // `accounts` here is specifically the request-creation account picker's
-  // options, so it's filtered to setup-token accounts only — a 'login'
-  // account can't run a task (tokenForTask) and would just be a confusing,
-  // silently-overridden choice if offered here. TokenSettings' account
-  // management view uses listAccounts() directly to see both kinds.
+  // Offer only supported logins in the request picker. Account management also
+  // shows legacy setup tokens so the human can remove them.
   getConfig() {
     const claudeEfforts = ['low', 'medium', 'high', 'xhigh', 'max'];
     // The model and effort choices per vendor, so the request form shows the
@@ -2397,7 +2387,7 @@ export class Orchestrator extends EventEmitter {
       // API at all (GREENHOUSE_API_SOCKET='').
       apiSocket: this.config.apiSocket,
       settings: readSettings(this.config.settingsFile),
-      accounts: this.listAccounts().filter((a) => a.type !== 'login'),
+      accounts: this.listAccounts().filter((a) => a.type === 'login' || a.type === 'codex'),
     };
   }
 
@@ -4668,26 +4658,9 @@ export class Orchestrator extends EventEmitter {
 
   // ---- account management (subscription auth) ------------------------------
   //
-  // Multiple Claude subscriptions ("accounts"), each a labelled setup-token,
-  // live in config.accountsFile (see accounts.ts). A task picks one at creation
-  // (task.account_id); ensureContainer bakes that account's token into the
-  // container env. The single-token file that predates this is migrated in once.
-
+  // Each subscription has one login for request execution and usage polling.
   loadAccounts() {
     this.accounts = readAccounts(this.config.accountsFile);
-    // One-time migration: fold the pre-multi-account single token file into a
-    // first labelled account so existing setups keep working untouched.
-    if (!this.accounts.length) {
-      try {
-        const legacy = fs.readFileSync(this.config.tokenFile, 'utf8').trim();
-        if (legacy) {
-          this.accounts = [{ id: newAccountId(), label: 'Default', token: legacy, savedAt: now() }];
-          writeAccounts(this.config.accountsFile, this.accounts);
-        }
-      } catch {
-        /* no legacy token file — start with no accounts */
-      }
-    }
     return this.accounts;
   }
 
@@ -4980,16 +4953,19 @@ export class Orchestrator extends EventEmitter {
     return this.accounts.map((a) => publicAccount(a, defaultId));
   }
 
-  // The Claude setup-token a Claude task runs under: its selected account if it
-  // is one (and still present), else the default setup-token account. Empty when
-  // none. Only ever reached for a Claude task, a Codex task authenticates
-  // through codexCredentialForTask instead.
+  // A Claude task uses its selected full login, else the default Claude login.
+  // Setup tokens are unsupported; retrying an old request uses a full login.
+  claudeAccountForTask(task: Pick<TaskRow, 'account_id'> | null | undefined): ClaudeLoginAccount | undefined {
+    const selected = this.accounts.find((a) => a.id === task?.account_id);
+    if (selected?.type === 'login') return selected;
+    const logins = this.accounts.filter((a): a is ClaudeLoginAccount => a.type === 'login');
+    return logins.find((a) => a.default) || logins[0];
+  }
+
+  // Container preflight checks presence. spawnAgentSession refreshes the token
+  // before use, after the image build and container startup.
   tokenForTask(task: Pick<TaskRow, 'account_id'> | null | undefined) {
-    if (task && task.account_id) {
-      const a = this.accounts.find((x) => x.id === task.account_id);
-      if (a && a.type !== 'login' && a.type !== 'codex') return a.token; // a setup-token account
-    }
-    return this.defaultSetupTokenAccount()?.token || '';
+    return this.claudeAccountForTask(task)?.accessToken || '';
   }
 
   // The Codex account a task runs under: its selected account if it is a Codex
@@ -5011,41 +4987,11 @@ export class Orchestrator extends EventEmitter {
     return this.accounts.find((a) => a.id === id && isRunnable(a));
   }
 
-  // The default *setup-token* account specifically, for a Claude task's env file
-  // and the token-shape banner. A Codex-default install has none, which is fine
-  // there: nothing Claude runs.
-  defaultSetupTokenAccount(): ClaudeSetupTokenAccount | undefined {
-    const runnable = this.accounts.filter(isRunnable).filter((a): a is ClaudeSetupTokenAccount => a.type !== 'codex');
-    return runnable.find((a) => a.default) || runnable[0];
-  }
-
-  // Whether any account can run a task at all, a setup-token or a Codex login,
-  // which is what App's "no agent signed in → tasks can't run" banner asks. When
-  // the default is a setup-token, its shape is reported too (the account
-  // visibility widgets read it); a Codex-only install answers "signed in" with
-  // no token shape.
+  // The existing signed-in banner applies to either vendor's full login.
   getTokenStatus() {
     const a = this.defaultAccount();
     if (!a) return { present: false };
-    const p = publicAccount(a);
-    if (p.type === 'setup-token') {
-      return { present: true, validPrefix: p.validPrefix, prefix: p.prefix, length: p.length, savedAt: p.savedAt };
-    }
-    return { present: true, validPrefix: true, savedAt: p.savedAt };
-  }
-
-  addAccount({ label, token }: { label: string; token: string }) {
-    const v = validateToken(token);
-    if (!v.ok) throw new Error(v.error);
-    const acct = {
-      id: newAccountId(),
-      label: String(label || '').trim() || 'Untitled',
-      token: v.token,
-      savedAt: now(),
-    };
-    this.accounts.push(acct);
-    this.persistAccounts();
-    return this.listAccounts();
+    return { present: true, validPrefix: true, savedAt: a.savedAt };
   }
 
   removeAccount({ id }: { id: string }) {
@@ -5064,13 +5010,11 @@ export class Orchestrator extends EventEmitter {
     return this.listAccounts();
   }
 
-  // Pick which account tasks run under when they name none. Only a runnable
-  // (setup-token) account can be it — a 'login' account can't run a task at
-  // all, so offering it as the fallback would be a silently-overridden choice.
+  // Pick the full login used by requests that do not select an account.
   setDefaultAccount({ id }: { id: string }) {
     const target = this.accounts.find((x) => x.id === id);
     if (!target) throw new Error(`no such account: ${id}`);
-    if (!isRunnable(target)) throw new Error('a full-login account cannot run tasks');
+    if (!isRunnable(target)) throw new Error('setup tokens are unsupported; sign in to Claude instead');
     for (const a of this.accounts) {
       if (a === target) a.default = true;
       else delete a.default;
@@ -5079,95 +5023,9 @@ export class Orchestrator extends EventEmitter {
     return this.listAccounts();
   }
 
-  // Save a token the user pasted (paste fallback of the hybrid flow), as a new
-  // labelled account.
-  saveToken({ token, label }: { token: string; label: string }) {
-    this.addAccount({ label, token });
-    return this.getTokenStatus();
-  }
-
-  // One-click flow: spawn `claude setup-token` on the host. It auto-opens the
-  // browser and, on completion, prints the token (as ANSI TUI output we scrape).
-  // Emits 'token:setup' events; on success saves the scraped token as a new
-  // account under `label`. If no token is scraped, emits phase 'failed' so the
-  // UI can show the paste fallback.
-  beginTokenSetup({ label = '' }: { label?: string } = {}) {
-    if (this.tokenSetupProc) return { started: false, reason: 'already running' };
-    const emit = (phase: string, extra: any = {}) => this.emit('token:setup', { phase, ...extra });
-    let buf = '';
-    let urlSent = false;
-
-    const proc = spawn('claude', ['setup-token'], { stdio: ['ignore', 'pipe', 'pipe'] });
-    this.tokenSetupProc = proc;
-    emit('started');
-
-    const onChunk = (d: string) => {
-      // An ANSI TUI redraws itself for as long as the human takes to finish in
-      // the browser, so this stream has no natural end: keep only the tail the
-      // scrapers actually read (the URL is matched as it arrives, the token is
-      // printed last), or a slow login grows the buffer — and re-scans all of it
-      // per chunk — until it doesn't fit.
-      buf = appendTail(buf, d, SETUP_OUTPUT_MAX);
-      if (!urlSent) {
-        const url = extractUrl(buf);
-        if (url) {
-          urlSent = true;
-          emit('url', { url }); // fallback link in case auto-open didn't fire
-        }
-      }
-    };
-    proc.stdout.on('data', onChunk);
-    proc.stderr.on('data', onChunk);
-
-    const finish = () => {
-      // A launch that failed has reported itself from the 'error' handler;
-      // node then emits 'close' with the errno as the code (-2 for ENOENT),
-      // which is not a login result and must not be reported as one.
-      if (this.tokenSetupProc !== proc) return;
-      this.tokenSetupProc = null;
-      const token = extractToken(buf);
-      if (token) {
-        try {
-          this.addAccount({ label, token });
-          emit('done', { status: this.getTokenStatus() });
-        } catch (e) {
-          emit('failed', { error: errorMessage(e) });
-        }
-      } else {
-        emit('failed', { error: 'could not read token from setup output — paste it instead' });
-      }
-    };
-
-    proc.on('error', (e) => {
-      this.tokenSetupProc = null;
-      emit('failed', { error: launchFailure('claude', e) });
-    });
-    proc.on('close', finish);
-
-    // safety timeout so a stalled browser login doesn't hang forever
-    setTimeout(() => {
-      if (this.tokenSetupProc === proc) proc.kill();
-    }, 5 * 60 * 1000).unref();
-
-    return { started: true };
-  }
-
-  // Second, higher-privilege one-click flow: spawn `claude auth login
-  // --claudeai` (full interactive browser OAuth — a different CLI subcommand
-  // from `setup-token`, confirmed by inspecting the CLI binary) on the host,
-  // with CLAUDE_CONFIG_DIR pointed at a throwaway scratch dir so it can never
-  // read or clobber the invoking host user's own `~/.claude/.credentials.json`
-  // — this spawns on the host same as beginTokenSetup, but a login credential
-  // is higher-stakes than a setup-token (it's the human's actual claude.ai
-  // session, carrying `user:profile` and more, not just inference access).
-  // Same auto-open-browser UX as setup-token (both are the CLI's own
-  // OAuth-with-local-callback-listener flow under the hood); on success reads
-  // the resulting {accessToken, refreshToken, expiresAt, scopes} straight out
-  // of the scratch dir's .credentials.json (the same file+shape `claude auth
-  // login` itself writes, under its `claudeAiOauth` key) and saves it as a new
-  // 'login'-type account (accounts.ts) — claude-usage.ts's refreshLogin() keeps it
-  // alive going forward without ever spawning the CLI again. Emits
-  // 'login:setup' events mirroring token:setup's phases.
+  // Run Claude's browser login in a scratch config directory, then save its
+  // credentials for requests and usage. The host user's CLI config is untouched.
+  // Refreshes are handled host-side by claude-usage.ts.
   beginLogin({ label }: { label?: string } = {}) {
     if (this.loginProc) return { started: false, reason: 'already running' };
     const emit = (phase: string, extra: any = {}) => this.emit('login:setup', { phase, ...extra });
@@ -5256,7 +5114,7 @@ export class Orchestrator extends EventEmitter {
     return { started: true };
   }
 
-  // The Codex counterpart of beginTokenSetup/beginLogin: sign in to a ChatGPT
+  // The Codex counterpart of beginLogin: sign in to a ChatGPT
   // subscription with `codex login`, which opens the browser itself on an OAuth
   // authorize page, receives the redirect on a local server at
   // http://localhost:1455/auth/callback and then writes an auth.json we read
@@ -5269,7 +5127,7 @@ export class Orchestrator extends EventEmitter {
   // throwaway dir under the Greenhouse home so the host user's own ~/.codex is
   // never read or written; the refresh token it holds then stays here on the
   // host and only short-lived access tokens ever enter a container
-  // (codex-auth.ts). Emits `codex-login:setup` events mirroring token:setup's
+  // (codex-auth.ts). Emits `codex-login:setup` events mirroring login:setup's
   // phases.
   beginCodexLogin({ label = '' }: { label?: string } = {}) {
     if (this.codexLoginProc) return { started: false, reason: 'already running' };
@@ -5792,6 +5650,15 @@ export class Orchestrator extends EventEmitter {
         },
       });
     }
+    const account = this.claudeAccountForTask(t);
+    if (!account) throw new Error('no Claude account configured; sign in under Configuration → Accounts');
+    const refresh = async () => ({
+      accessToken: await accessTokenFor(account, {
+        onRefreshed: () => writeAccounts(this.config.accountsFile, this.accounts),
+      }),
+      expiresAt: account.expiresAt,
+    });
+    const credential = await refresh();
     // Claude: session_id is unique per task/container, so pkill matches only
     // this task's own orphan (exit 1 = nothing to kill, the normal case).
     await run(['exec', container, 'pkill', '-f', t.session_id]);
@@ -5801,7 +5668,9 @@ export class Orchestrator extends EventEmitter {
     await run(['exec', container, 'pkill', '-9', '-f', t.session_id]);
     const resume = !!t.session_started;
     const argv = [
-      'exec', '-i', '-e', 'HOME=/workspace/.home', '-w', '/workspace/repo', container,
+      'exec', '-i', '-e', 'HOME=/workspace/.home',
+      '-e', `CLAUDE_CODE_OAUTH_TOKEN=${credential.accessToken}`,
+      '-w', '/workspace/repo', container,
       'claude', '-p',
       ...(resume ? ['--resume', t.session_id] : ['--session-id', t.session_id]),
       ...claudeModelArgs(t.model),
@@ -5811,7 +5680,7 @@ export class Orchestrator extends EventEmitter {
       '--dangerously-skip-permissions',
       '--mcp-config', '/opt/greenhouse-agent/mcp.json',
     ];
-    return new ClaudeSession(spawnPodman(argv));
+    return new ClaudeSession(spawnPodman(argv), { ...credential, refresh });
   }
 
   // The Codex credential handed to a task's in-container app-server: the account's
@@ -6404,11 +6273,8 @@ export class Orchestrator extends EventEmitter {
       await run(['update', '--cpus', String(this.agentCpus()), name]).catch(() => {});
     } else {
       const vendor = vendorOf(task);
-      // A Claude task's env file carries its setup-token; a Codex task's
-      // container gets no long-lived credential at all, its app-server is
-      // logged in with a short-lived access token the host supplies over the
-      // protocol (codexCredentialForTask), so only the account's presence is
-      // required here.
+      // Check authentication before building. Access tokens are supplied when
+      // the CLI process starts, after any lengthy image build has finished.
       const token = vendor === 'codex' ? '' : this.tokenForTask(task);
       if (vendor === 'codex') {
         if (!this.codexAccountForTask(task)) {
@@ -6507,10 +6373,9 @@ export class Orchestrator extends EventEmitter {
       }
       fs.mkdirSync(task.workspace_dir, { recursive: true });
       const envFile = path.join(task.workspace_dir, 'agent.env');
-      // A Claude setup-token for a Claude task; nothing for a Codex task (its
-      // app-server logs in over the protocol). The file must still exist,
-      // --env-file requires it, so a Codex task gets an empty one.
-      fs.writeFileSync(envFile, token ? `CLAUDE_CODE_OAUTH_TOKEN=${token}\n` : '', { mode: 0o600 });
+      // Neither CLI stores credentials in the container configuration. Each
+      // process receives fresh access tokens when it starts.
+      fs.writeFileSync(envFile, '', { mode: 0o600 });
       // Codex keeps its state under $CODEX_HOME on the bind mount (so a thread
       // survives a container recreation the way a Claude session does), and reads
       // its per-task config.toml, sandbox off, the greenhouse-agent MCP server,

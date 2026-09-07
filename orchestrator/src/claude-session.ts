@@ -39,6 +39,9 @@ const MAX_STDERR = 64 * 1024;
 // (measured at 0.1s, design/intermediate-messages.md).
 const FOLLOW_ON_GRACE_MS = 3000;
 
+type ClaudeAccessToken = { accessToken: string; expiresAt: number };
+type ClaudeCredential = ClaudeAccessToken & { refresh: () => Promise<ClaudeAccessToken> };
+
 export class ClaudeSession implements AgentSession {
   declare proc: ChildProcess;
   declare alive: boolean;
@@ -59,8 +62,11 @@ export class ClaudeSession implements AgentSession {
   declare _injected: string[];
   declare _followOn: NodeJS.Timeout | null;
   declare followOnGraceMs: number;
+  declare _credential: ClaudeCredential | null;
+  declare _refreshTimer: NodeJS.Timeout | null;
+  declare _refreshing: Promise<void> | null;
 
-  constructor(proc: ChildProcess) {
+  constructor(proc: ChildProcess, credential: ClaudeCredential | null = null) {
     this.proc = proc;
     this.alive = true;
     this.sawOutput = false;
@@ -83,6 +89,10 @@ export class ClaudeSession implements AgentSession {
     this._injected = []; // human messages written into the running turn, delivery not yet confirmed
     this._followOn = null; // the post-result wait that tells the two deliveries apart
     this.followOnGraceMs = FOLLOW_ON_GRACE_MS;
+    this._credential = credential;
+    this._refreshTimer = null;
+    this._refreshing = null;
+    this._scheduleRefresh();
 
     proc.stdout!.on('data', (d: Buffer) => this._ingest(d));
     proc.stderr!.on('data', (d: Buffer) => this._appendStderr(d));
@@ -90,13 +100,53 @@ export class ClaudeSession implements AgentSession {
     // dead and resolve any in-flight turn so runTurn doesn't hang forever.
     proc.on('error', (e: Error) => {
       this.alive = false;
+      this._clearRefresh();
       this._appendStderr(String(e));
       this._resolveTurn(this._exitOutcome(-1));
     });
     proc.on('exit', (code: number | null) => {
       this.alive = false;
+      this._clearRefresh();
       this._resolveTurn(this._exitOutcome(code));
     });
+  }
+
+  _clearRefresh() {
+    if (this._refreshTimer) clearTimeout(this._refreshTimer);
+    this._refreshTimer = null;
+  }
+
+  // Refresh on the host before expiry, including during a turn or a pause.
+  // A transient failure retries after 30 seconds; a turn starting with an
+  // expired login reports the error through the ordinary turn-failure path.
+  _scheduleRefresh(delay?: number) {
+    this._clearRefresh();
+    if (!this.alive || !this._credential) return;
+    this._refreshTimer = setTimeout(() => {
+      this._refreshCredential().catch(() => this._scheduleRefresh(30_000));
+    }, delay ?? Math.max(1000, this._credential.expiresAt - Date.now() - 60_000));
+    this._refreshTimer.unref();
+  }
+
+  _refreshCredential(): Promise<void> {
+    if (this._refreshing) return this._refreshing;
+    const credential = this._credential;
+    if (!credential || !this.alive) return Promise.resolve();
+    this._refreshing = (async () => {
+      const next = await credential.refresh();
+      if (!this.alive || this._credential !== credential) return;
+      if (next.accessToken !== credential.accessToken) {
+        // Claude Code's existing stdin message updates its OAuth environment
+        // and clears its cached credential without restarting the process.
+        this.proc.stdin!.write(JSON.stringify({
+          type: 'update_environment_variables',
+          variables: { CLAUDE_CODE_OAUTH_TOKEN: next.accessToken },
+        }) + '\n');
+      }
+      Object.assign(credential, next);
+      this._scheduleRefresh();
+    })().finally(() => { this._refreshing = null; });
+    return this._refreshing;
   }
 
   // The outcome for a process that went away: the exit fields, plus a failure
@@ -224,7 +274,14 @@ export class ClaudeSession implements AgentSession {
     return this._turnResolve !== null;
   }
 
-  runTurn(text: string, { onEvent, logFile, saveImage = null }: TurnOptions): Promise<TurnOutcome> {
+  async runTurn(text: string, { onEvent, logFile, saveImage = null }: TurnOptions): Promise<TurnOutcome> {
+    if (this._credential) {
+      try {
+        await this._refreshCredential();
+      } catch (e) {
+        return { failure: { message: e instanceof Error ? e.message : String(e), rateLimit: null } };
+      }
+    }
     this._onEvent = onEvent;
     // Per-turn state — don't accumulate across the session's life.
     this._engaged = false;
@@ -309,6 +366,8 @@ export class ClaudeSession implements AgentSession {
   }
 
   kill(sig: NodeJS.Signals = 'SIGKILL') {
+    this._clearRefresh();
+    this._credential = null;
     try {
       this.proc.kill(sig);
     } catch {

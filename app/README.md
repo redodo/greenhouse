@@ -39,9 +39,8 @@ is imported through a wrapper in that directory, never from a module
 - System `node` on PATH — runs the orchestrator server (`node:sqlite`; spawned
   with `--experimental-sqlite`). Node **22.18+**: the server is TypeScript that
   nothing compiles, and 22.18 is where node started stripping types by default.
-- A Claude subscription token — set it **in-app** under Configuration →
-  **Claude login** (see below), or drop it at `~/.greenhouse/oauth-token`
-  (`~/.adoption/oauth-token` still works if that's where your data already lives).
+- A Claude subscription login, configured in-app under **Configuration → Accounts**.
+  The same login runs requests and reads usage limits.
 - Rootless Podman configured — the subuid/subgid setup is in
   [`../README.md`](../README.md#1-configure-rootless-podman-one-time-per-machine).
   The `greenhouse-agent:real` image is **not** something you build: the
@@ -980,28 +979,23 @@ off the app. `scripts/check-external-link.ts` is its Electron half.
 
 ## Claude login (subscription auth)
 
-The status bar's **⚙ Config** item opens Configuration on its first section,
-**Claude login** — where accounts are added and removed. A banner also nags if
-none is set (and the gear itself wears a warning dot), both of which open the
-same section:
+Open **⚙ Config → Accounts**, enter a name, then choose **Sign in** under
+**Sign in to Claude**. This runs `claude auth login --claudeai` on the host in a
+scratch configuration directory. The resulting login is saved in
+`~/.greenhouse/accounts.json` (mode 600) and used for both requests and usage
+limits. Multiple subscriptions can be named, renamed, removed and selected as
+the default for new requests.
 
-- **Get token** — runs `claude setup-token` on the host, which opens your
-  browser to log in (use your current/migrated account) and, on success, saves
-  the token and hot-reloads the orchestrator. No restart needed.
-- **Paste fallback** — if the one-click can't read the token from the CLI
-  output, expand "Paste a token manually", run `claude setup-token` yourself,
-  and paste the `sk-ant-oat01-…` value.
-
-The token lives at `~/.greenhouse/oauth-token` (or `~/.adoption/oauth-token`,
-mode 600). New tasks pick up a
-newly-saved token immediately. Note: a task whose container was already created
-keeps the token baked into that container — rotate before starting work, or
-destroy + recreate a task that's stuck on a dead token.
+The host refreshes expiring credentials and sends updated access tokens to
+running Claude sessions. Refresh tokens remain on the host. Setup-token
+creation and manual token pasting are no longer supported; old token records
+are listed only for removal. Existing requests have no automatic migration:
+if one fails, use **Retry**, rebuilding its image and container as needed.
 
 ## Status / gaps
 
 - Inbox: create task, live status, clarifications — done.
-- Claude login: in-app Get/paste + hot reload — done.
+- Claude login: one browser login for requests and usage, with automatic refresh.
 - **Review view** (GitHub-PR-style diff, inline comment threads, Submit review →
   agent, agent reply/dispute/resolve, mergeability gate, Adopt) — done. Backend
   (diff/mergeability/adopt/line-migration) verified with real git (13/13); the

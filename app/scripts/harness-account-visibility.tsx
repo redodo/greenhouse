@@ -16,8 +16,8 @@ import { makeConfig, makeMessage, makeProject, makeTask } from '../src/renderer/
 import { installStubApi } from './lib/stub-api';
 
 const ACCOUNTS: Account[] = [
-  { id: 'a1', label: 'Work', type: 'setup-token', isDefault: true, present: true, validPrefix: true },
-  { id: 'a2', label: 'Personal', type: 'setup-token', isDefault: false, present: true, validPrefix: true },
+  { id: 'a1', label: 'Work', type: 'login', isDefault: true, present: true, scopes: ['user:inference', 'user:profile'] },
+  { id: 'a2', label: 'Personal', type: 'login', isDefault: false, present: true, scopes: ['user:inference', 'user:profile'] },
 ];
 
 let accountCount = 1;

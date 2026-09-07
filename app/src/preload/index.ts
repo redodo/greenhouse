@@ -504,15 +504,9 @@ const api = {
     ipcRenderer.invoke('orchestrator:cmd', 'unabandonTask', { taskId }),
   tokenStatus: () => ipcRenderer.invoke('orchestrator:cmd', 'tokenStatus', {}),
   prerequisites: () => ipcRenderer.invoke('orchestrator:cmd', 'prerequisites', {}),
-  saveToken: (token: string, label?: string) =>
-    ipcRenderer.invoke('orchestrator:cmd', 'saveToken', { token, label }),
-  beginTokenSetup: (label?: string) =>
-    ipcRenderer.invoke('orchestrator:cmd', 'beginTokenSetup', { label }),
   beginLogin: (label?: string) => ipcRenderer.invoke('orchestrator:cmd', 'beginLogin', { label }),
   beginCodexLogin: (label?: string) => ipcRenderer.invoke('orchestrator:cmd', 'beginCodexLogin', { label }),
   listAccounts: () => ipcRenderer.invoke('orchestrator:cmd', 'listAccounts', {}),
-  addAccount: (label: string, token: string) =>
-    ipcRenderer.invoke('orchestrator:cmd', 'addAccount', { label, token }),
   removeAccount: (id: string) =>
     ipcRenderer.invoke('orchestrator:cmd', 'removeAccount', { id }),
   renameAccount: (id: string, label: string) =>

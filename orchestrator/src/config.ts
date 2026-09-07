@@ -27,6 +27,7 @@ const defaultImageDir = path.join(path.dirname(fileURLToPath(import.meta.url)), 
 export const config = {
   image: process.env.GREENHOUSE_IMAGE || 'greenhouse-agent:real',
   imageDir: process.env.GREENHOUSE_IMAGE_DIR || defaultImageDir,
+  // @deprecated 2026-09-07, setup tokens are unsupported. Safe to remove once callers stop passing this unused override.
   tokenFile: process.env.GREENHOUSE_TOKEN_FILE || path.join(homeDir, 'oauth-token'),
   accountsFile: process.env.GREENHOUSE_ACCOUNTS_FILE || path.join(homeDir, 'accounts.json'),
   settingsFile: process.env.GREENHOUSE_SETTINGS_FILE || path.join(homeDir, 'settings.json'),

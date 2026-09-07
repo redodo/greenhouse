@@ -123,7 +123,7 @@ async function checkPodman(): Promise<Prerequisite> {
   };
 }
 
-// The host's own Claude Code CLI, which is the one `beginLogin`/`beginTokenSetup`
+// The host's own Claude Code CLI, which is the one `beginLogin`
 // spawn to mint a token. Not the copy the agents run: that one is inside the
 // sandbox image.
 // The two agent CLIs. Neither is required on its own: a request runs under

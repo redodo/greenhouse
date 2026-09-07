@@ -1,6 +1,6 @@
 import React from 'react';
 import { describe, expect, it, vi } from 'vitest';
-import { render, screen, act } from '@testing-library/react';
+import { render, screen, act, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import ClaudeLogin from './ClaudeLogin';
 import type { Account } from './env';
@@ -11,9 +11,7 @@ function installApi(accounts: Account[]) {
     listAccounts: vi.fn().mockResolvedValue(accounts),
     renameAccount: vi.fn().mockResolvedValue(accounts),
     setDefaultAccount: vi.fn().mockResolvedValue(accounts),
-    beginTokenSetup: vi.fn().mockResolvedValue({ started: true }),
     beginLogin: vi.fn().mockResolvedValue({ started: true }),
-    addAccount: vi.fn().mockResolvedValue(accounts),
     removeAccount: vi.fn().mockResolvedValue(accounts),
     onEvent: vi.fn((cb: (evt: { name: string; data: any }) => void) => {
       emit = cb;
@@ -26,24 +24,28 @@ function installApi(accounts: Account[]) {
   return { api, fire: (name: string, data: any) => act(() => emit?.({ name, data })) };
 }
 
-describe('ClaudeLogin — sign in for real usage data', () => {
-  it('renders a login-type account distinctly from a setup-token account', async () => {
+describe('ClaudeLogin: sign in to Claude', () => {
+  it('offers full logins for requests and labels legacy tokens as unsupported', async () => {
     installApi([
-      { id: 'a1', label: 'Personal', type: 'setup-token', isDefault: true, present: true, validPrefix: true, prefix: 'sk-ant-oat01-a', savedAt: Date.now() },
+      { id: 'a1', label: 'Personal', type: 'setup-token', isDefault: false, present: true, savedAt: Date.now() },
       { id: 'a2', label: 'Work', type: 'login', isDefault: false, present: true, scopes: ['user:profile'], savedAt: Date.now() },
     ]);
     render(<ClaudeLogin />);
 
-    expect(await screen.findByText(/sk-ant-oat01-a/)).toBeInTheDocument();
-    expect(await screen.findByText(/full login/)).toBeInTheDocument();
+    expect(await screen.findByText(/setup token unsupported/)).toBeInTheDocument();
+    expect(await screen.findByText(/Claude, saved/)).toBeInTheDocument();
+    const legacy = screen.getByText('Personal').closest('.account-row')! as HTMLElement;
+    expect(within(legacy).queryByRole('button', { name: 'Make default' })).toBeNull();
+    expect(screen.queryByText('Get token')).toBeNull();
+    expect(screen.queryByText('Paste a token manually')).toBeNull();
   });
 
   it('starts the login flow with the entered label', async () => {
     const { api } = installApi([]);
     render(<ClaudeLogin />);
 
-    const inputs = screen.getAllByPlaceholderText('Account name (e.g. Work, Personal)');
-    await userEvent.type(inputs[1], 'Work');
+    const input = screen.getByPlaceholderText('Account name (e.g. Work, Personal)');
+    await userEvent.type(input, 'Work');
     await userEvent.click(screen.getByRole('button', { name: 'Sign in' }));
 
     expect(api.beginLogin).toHaveBeenCalledWith('Work');
@@ -64,7 +66,28 @@ describe('ClaudeLogin — sign in for real usage data', () => {
   });
 });
 
-describe('ClaudeLogin — sign in to Codex', () => {
+describe('Claude login progress', () => {
+  it('keeps sign-in disabled while the browser link is displayed', async () => {
+    const { fire } = installApi([]);
+    render(<ClaudeLogin />);
+    await act(async () => {});
+    fire('login:setup', { phase: 'url', url: 'https://login.test/oauth' });
+    expect(screen.getByRole('button', { name: 'Waiting for browser login…' })).toBeDisabled();
+    fire('login:setup', { phase: 'done' });
+    expect(screen.getByRole('button', { name: 'Sign in' })).toBeEnabled();
+  });
+
+  it('allows retry after sign-in cannot start', async () => {
+    const { api } = installApi([]);
+    api.beginLogin.mockRejectedValueOnce(new Error('could not launch Claude'));
+    render(<ClaudeLogin />);
+    await userEvent.click(screen.getByRole('button', { name: 'Sign in' }));
+    expect(await screen.findByText('could not launch Claude')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Sign in' })).toBeEnabled();
+  });
+});
+
+describe('ClaudeLogin: sign in to Codex', () => {
   it('shows the fallback login link and the outcome from codex-login:setup events', async () => {
     const { fire } = installApi([]);
     render(<ClaudeLogin />);
@@ -78,14 +101,14 @@ describe('ClaudeLogin — sign in to Codex', () => {
   });
 });
 
-describe('ClaudeLogin — renaming and the default account', () => {
-  const twoTokens: Account[] = [
-    { id: 'a1', label: 'Personal', type: 'setup-token', isDefault: true, present: true, validPrefix: true, prefix: 'sk-ant-oat01-a', savedAt: Date.now() },
-    { id: 'a2', label: 'Work', type: 'setup-token', isDefault: false, present: true, validPrefix: true, prefix: 'sk-ant-oat01-b', savedAt: Date.now() },
+describe('ClaudeLogin: renaming and the default account', () => {
+  const twoLogins: Account[] = [
+    { id: 'a1', label: 'Personal', type: 'login', isDefault: true, present: true, scopes: ['user:inference', 'user:profile'], savedAt: Date.now() },
+    { id: 'a2', label: 'Work', type: 'login', isDefault: false, present: true, scopes: ['user:inference', 'user:profile'], savedAt: Date.now() },
   ];
 
   it('renames an account inline', async () => {
-    const { api } = installApi(twoTokens);
+    const { api } = installApi(twoLogins);
     render(<ClaudeLogin />);
 
     await userEvent.click((await screen.findAllByTitle('Rename account'))[1]);
@@ -97,7 +120,7 @@ describe('ClaudeLogin — renaming and the default account', () => {
   });
 
   it('leaves the label alone when the rename is cancelled with Escape', async () => {
-    const { api } = installApi(twoTokens);
+    const { api } = installApi(twoLogins);
     render(<ClaudeLogin />);
 
     await userEvent.click((await screen.findAllByTitle('Rename account'))[1]);
@@ -109,7 +132,7 @@ describe('ClaudeLogin — renaming and the default account', () => {
   });
 
   it('marks the default account and lets another be made the default', async () => {
-    const { api } = installApi(twoTokens);
+    const { api } = installApi(twoLogins);
     render(<ClaudeLogin />);
 
     expect(await screen.findByText('default')).toBeInTheDocument();
@@ -120,13 +143,13 @@ describe('ClaudeLogin — renaming and the default account', () => {
     expect(api.setDefaultAccount).toHaveBeenCalledWith('a2');
   });
 
-  it('offers no default button for a full-login account, which cannot run tasks', async () => {
+  it('allows a full-login account to become the default', async () => {
     installApi([
       { id: 'a2', label: 'Work', type: 'login', isDefault: false, present: true, scopes: ['user:profile'], savedAt: Date.now() },
     ]);
     render(<ClaudeLogin />);
 
     expect(await screen.findByTitle('Rename account')).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Make default' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Make default' })).toBeInTheDocument();
   });
 });

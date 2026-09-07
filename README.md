@@ -115,21 +115,20 @@ node_modules/electron/install.js` puts it right.
 The window opens on the welcome screen, which reports which of the prerequisites
 above this machine has, and offers the button for step 2.
 
-1. **Add your Claude subscription.** The status bar's **⚙ Config** opens on
-   **Claude login**. *Get token* runs `claude setup-token`, opens your browser and
-   saves the result to `~/.greenhouse/oauth-token`. If it can't read the token back
-   out of the CLI, expand *Paste a token manually* and paste the `sk-ant-oat01-…`
-   value yourself.
+1. **Add your Claude subscription.** Open **⚙ Config → Accounts** and choose
+   **Sign in** under **Sign in to Claude**. The browser login is used for both
+   requests and usage limits, and saved in `~/.greenhouse/accounts.json`.
 2. **Point it at a repo.** A project needs the **absolute path to the host repo's
    `.git`**, e.g. `/home/you/project/.git`.
 3. **File a request.** Before the first one can start, the agent image gets
    built, which takes minutes and needs network. Later requests re-run that build
    and let Podman's layer cache decide what it costs.
 
-A container that already exists has its token baked in, so rotate credentials
-*before* starting work, or destroy and recreate a request stuck on a dead one.
-Everything runtime lives under `~/.greenhouse/`: `orchestrator.db`, `tasks/` (one
-workspace per request), `settings.json`, `oauth-token`, `attachments/`,
+Claude access tokens refresh automatically, including during running requests.
+Setup tokens are no longer supported. For an old request that fails, sign in
+and use **Retry**, rebuilding its image and container as needed.
+Runtime data is stored under `~/.greenhouse/`: `orchestrator.db`, `tasks/` (one
+workspace per request), `settings.json`, `accounts.json`, `attachments/`,
 `diagnostics/`. Nothing runtime is written into this repo.
 
 Optionally, a repo can commit a `.greenhouse/` directory describing itself to the

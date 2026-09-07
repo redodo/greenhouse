@@ -84,12 +84,10 @@ export type RunningContainer = {
   startedAt: number | null;
 };
 
-// One authenticated subscription. Never carries a raw token/accessToken/
-// refreshToken. `type` is 'setup-token' (a `claude setup-token`, inference-only,
-// runs Claude tasks), 'login' (a full `claude auth login`, usage numbers only,
-// never runs a task) or 'codex' (a ChatGPT subscription that runs Codex tasks).
-// `vendor` is the CLI it runs. Older accounts predate the fields and read as a
-// Claude setup-token. `defaultModel`/`defaultEffort` are what the request form
+// One subscription, with no raw credentials. Claude 'login' accounts run
+// requests and fetch usage; 'codex' accounts run Codex. Legacy 'setup-token'
+// accounts are displayed only so they can be removed.
+// `defaultModel`/`defaultEffort` are what the request form
 // pre-fills for that account's vendor (null = the vendor's own default).
 export type Account = {
   id: string;
@@ -99,7 +97,7 @@ export type Account = {
   // reads as Claude via the `?? 'claude'` fallback in accounts.ts.
   vendor?: 'claude' | 'codex';
   // The account a request runs under when it names none, the human's pick, else
-  // the first runnable one. Never true for a Claude 'login' account.
+  // the first runnable one. Never true for a legacy setup-token account.
   isDefault: boolean;
   present: boolean;
   validPrefix?: boolean;
@@ -1082,12 +1080,9 @@ declare global {
       tokenStatus(): Promise<TokenStatus>;
       /** Which of the host tools Greenhouse shells out to are installed and set up. */
       prerequisites(): Promise<Prerequisite[]>;
-      saveToken(token: string, label?: string): Promise<TokenStatus>;
-      beginTokenSetup(label?: string): Promise<{ started: boolean; reason?: string }>;
       beginLogin(label?: string): Promise<{ started: boolean; reason?: string }>;
       beginCodexLogin(label?: string): Promise<{ started: boolean; reason?: string }>;
       listAccounts(): Promise<Account[]>;
-      addAccount(label: string, token: string): Promise<Account[]>;
       removeAccount(id: string): Promise<Account[]>;
       renameAccount(id: string, label: string): Promise<Account[]>;
       setDefaultAccount(id: string): Promise<Account[]>;

@@ -3,7 +3,7 @@ import type { Account } from './env';
 import { defaultAccount, defaultAccountSuffix, hasAccountChoice } from './accounts';
 
 function account(over: Partial<Account> & Pick<Account, 'id' | 'label'>): Account {
-  return { type: 'setup-token', present: true, validPrefix: true, isDefault: false, ...over };
+  return { type: 'login', present: true, isDefault: false, ...over };
 }
 
 const work = account({ id: 'a1', label: 'Work' });

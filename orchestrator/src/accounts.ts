@@ -4,36 +4,15 @@ import { randomUUID } from 'node:crypto';
 import { TOKEN_PREFIX } from './token.ts';
 import type { Vendor } from './agent-session.ts';
 
-// The credentials a request can run under ("accounts"), one per subscription.
-// Each names the CLI it runs (its `vendor`) and holds that CLI's own credential.
-// Stored as a JSON array at config.accountsFile (mode 600, it holds raw
-// tokens). The pre-multi-account single token file (config.tokenFile) is
-// migrated in on first load; see Orchestrator#loadAccounts.
-//
-// Three kinds, told apart by `type` (absent = a Claude setup-token, the kind
-// that predates the field):
-//
-//   setup-token (Claude, the default): { id, label, token, savedAt }
-//    , a labelled `claude setup-token`, inference-only, the kind a Claude task
-//       runs under.
-//   login (Claude, usage only): { id, label, type:'login', accessToken,
-//       refreshToken, expiresAt, scopes, clientId, savedAt }
-//    , a full `claude auth login`, carries `user:profile` so the usage widget
-//       can show real numbers; never runs a task (its broader scope has no
-//       business inside a sandboxed container).
-//   codex (Codex, the credential a Codex task runs under): { id, label,
-//       type:'codex', vendor:'codex', accessToken, refreshToken, accountId,
-//       planType, expiresAt, savedAt }
-//    , the ChatGPT subscription login. The refresh token stays here on the
-//       host; only short-lived access tokens ever enter a container
-//       (codex-auth.ts, codex-session.ts).
-//
-// Any account may additionally carry `default: true` (the runnable account a
-// request runs under when it names none), and `defaultModel`/`defaultEffort`
-// (what the request form pre-fills for that account's vendor).
+// Subscription credentials stored in config.accountsFile (mode 600).
+// Claude full logins authenticate both requests and usage polling. Codex logins
+// authenticate Codex requests. Refresh tokens stay on the host; each CLI gets
+// access tokens only. Legacy setup-token records remain readable for removal.
+// The default account and per-account model/effort choices apply to both CLIs.
 
 type Defaults = { defaultModel?: string; defaultEffort?: string };
 
+// @deprecated 2026-09-07, inference-only accounts are unsupported. Safe to remove once stored setup-token records no longer need to be displayed for removal.
 export type ClaudeSetupTokenAccount = {
   id: string;
   label?: string;
@@ -115,11 +94,9 @@ export function newAccountId(): string {
   return randomUUID().slice(0, 8);
 }
 
-// The kinds a task can actually run under: a Claude setup-token, or a Codex
-// login (which IS the credential a Codex task authenticates with). A Claude
-// `login` account is usage-only and never runs a task.
-export function isRunnable(a: Account): a is ClaudeSetupTokenAccount | CodexLoginAccount {
-  return (a.type || 'setup-token') === 'setup-token' || a.type === 'codex';
+// Only full logins can run requests. Legacy tokens can still be removed in UI.
+export function isRunnable(a: Account): a is ClaudeLoginAccount | CodexLoginAccount {
+  return a.type === 'login' || a.type === 'codex';
 }
 
 // Which runnable account a task gets when it names none: the one marked default,
