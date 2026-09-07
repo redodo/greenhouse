@@ -228,6 +228,7 @@ describe('a draft whose text grew underneath its compose form', () => {
 
   function installDraftApi() {
     const api = {
+      onEvent: vi.fn().mockReturnValue(() => {}),
       getConfig: vi.fn().mockResolvedValue({ settings: {}, models: [], efforts: [], accounts: [] }),
       getProject: vi.fn().mockResolvedValue({ id: 'proj1', name: 'p', host_gitdir: '/tmp/x.git' }),
       listBranches: vi.fn().mockResolvedValue([]),

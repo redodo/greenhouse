@@ -1739,12 +1739,13 @@ export class Orchestrator extends EventEmitter {
     const account = accountId ? this.accounts.find((a) => a.id === accountId) : this.defaultAccount();
     const vendor: Vendor = account ? accountVendor(account) : 'claude';
     const settings = readSettings(this.config.settingsFile);
-    let m = model || account?.defaultModel || (vendor === 'codex' ? defaultCodexModel(FALLBACK_CODEX_MODELS) : settings.model);
-    // A Codex account must run a Codex model even if the request named a Claude
-    // one (e.g. a form that hadn't switched its picker): fall back to the Codex
-    // default rather than handing the app-server an alias it doesn't know.
-    if (vendor === 'codex' && !FALLBACK_CODEX_MODELS.some((x) => x.id === m)) {
-      m = defaultCodexModel(FALLBACK_CODEX_MODELS);
+    const m = model || account?.defaultModel || (vendor === 'codex' ? defaultCodexModel(FALLBACK_CODEX_MODELS) : settings.model);
+    // A default account can change while a form is open. Reject a mismatched
+    // selection before queuing work instead of sending it to the wrong CLI or
+    // silently replacing the model. Claude still accepts explicit model IDs.
+    const isCodexModel = FALLBACK_CODEX_MODELS.some((x) => x.id === m);
+    if ((vendor === 'codex' && !isCodexModel) || (vendor === 'claude' && isCodexModel)) {
+      throw new Error(`model ${m} is not available for the ${vendor === 'codex' ? 'Codex' : 'Claude'} account. Choose a model for that account and submit again.`);
     }
     const codexEffort = FALLBACK_CODEX_MODELS.find((x) => x.id === m)?.defaultEffort || 'medium';
     const e = effort || account?.defaultEffort || (vendor === 'codex' ? codexEffort : settings.effort);

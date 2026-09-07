@@ -86,3 +86,31 @@ test('the configured default, and then the request, each override what is below 
   const picked = createTask(orch, gitDir, { model: 'haiku', effort: 'max' });
   assert.deepEqual([picked.model, picked.effort], ['haiku', 'max']);
 });
+
+for (const vendor of ['claude', 'codex'] as const) {
+  test(`${vendor} rejects a model from the other vendor before starting a request`, () => {
+    const { orch, gitDir } = makeOrch();
+    orch.accounts = vendor === 'claude'
+      ? [{ id: 'account', type: 'login', accessToken: 'test', refreshToken: 'test', expiresAt: 0 }]
+      : [{ id: 'account', type: 'codex', accountId: 'test', accessToken: 'test', refreshToken: 'test', expiresAt: 0 }];
+    const model = vendor === 'claude' ? 'gpt-6-astra' : 'opus';
+    const error = /model .* is not available for .*Choose a model for that account/;
+    assert.throws(() => createTask(orch, gitDir, { model }), error);
+    assert.equal(orch.db.prepare('SELECT count(*) AS n FROM task').get()!.n, 0);
+    const project = orch.createProject({ name: 'draft project', hostGitDir: gitDir });
+    const id = orch.createDraft({ projectId: project.id });
+    assert.throws(() => orch.startDraft(id, { requestText: 'Use the selected model.', model }), error);
+    assert.equal(orch.requireTask(id).lifecycle, 'DRAFT');
+    assert.equal(orch.db.prepare('SELECT count(*) AS n FROM turn').get()!.n, 0);
+    // The same draft can be corrected and submitted without creating another.
+    const valid = vendor === 'claude' ? 'opus' : 'gpt-6-astra';
+    orch.startDraft(id, { model: valid });
+    assert.equal(orch.requireTask(id).model, valid);
+    assert.equal(orch.requireTask(id).vendor, vendor);
+  });
+}
+
+test('Claude still accepts an explicit versioned model identifier', () => {
+  const { orch, gitDir } = makeOrch();
+  assert.equal(createTask(orch, gitDir, { model: 'claude-opus-5' }).model, 'claude-opus-5');
+});

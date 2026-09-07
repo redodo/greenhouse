@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import type { Config, DraftPatch, Project, Task } from './env';
+import type { DraftPatch, Project, Task } from './env';
 import PathAutocomplete from './PathAutocomplete';
 import CommentBox from './comment-box';
 import { splitAttachments, useAttachments } from './attachments';
@@ -7,12 +7,14 @@ import { parseContextDirs } from './drafts';
 import { playActionSound } from './sounds';
 import ConfirmDialog from './confirm-dialog';
 import {
+  choiceForAccount,
   defaultAccountSuffix,
   defaultsForAccount,
   effortsForModel,
   hasAccountChoice,
   modelsForVendor,
   vendorForAccount,
+  useRequestConfig,
 } from './accounts';
 import BranchField, { BranchErrors, branchFieldError } from './branch-field';
 
@@ -39,7 +41,7 @@ export default function DraftDetail({
   // which project the draft belongs to, so show a badge next to the heading.
   standalone?: boolean;
 }): React.ReactElement {
-  const [config, setConfig] = useState<Config | null>(null);
+  const config = useRequestConfig();
   const [project, setProject] = useState<Project | null>(null);
   const [starting, setStarting] = useState(false);
   const [startError, setStartError] = useState<string | null>(null);
@@ -71,34 +73,26 @@ export default function DraftDetail({
   const seededContextDirs = useRef(parseContextDirs(task.context_dirs));
   const [ctxDraft, setCtxDraft] = useState('');
   const [ctxError, setCtxError] = useState<string | null>(null);
-  const [model, setModel] = useState(task.model ?? '');
-  const [effort, setEffort] = useState(task.effort ?? '');
+  const [pickedModel, setModel] = useState(task.model ?? '');
+  const [pickedEffort, setEffort] = useState(task.effort ?? '');
   const [accountId, setAccountId] = useState(task.account_id ?? '');
+  const { model, effort } = config
+    ? choiceForAccount(config, config.accounts ?? [], accountId, pickedModel, pickedEffort)
+    : { model: pickedModel, effort: pickedEffort };
   const [confirmDelete, setConfirmDelete] = useState(false);
   const titleRef = useRef<HTMLInputElement>(null);
 
   const saved = task.draft_saved === 1;
 
   useEffect(() => {
-    window.api.getConfig().then((c) => {
-      setConfig(c);
-      // A freshly-created draft has no model/effort of its own yet, prefill from
-      // the chosen account's vendor defaults (a Codex account offers a different
-      // set from a Claude one), matching NewRequestWindow.
-      if (!task.model || !task.effort) {
-        const d = defaultsForAccount(c, c.accounts ?? [], task.account_id ?? '');
-        if (!task.model) {
-          setModel(d.model);
-          save({ model: d.model });
-        }
-        if (!task.effort) {
-          setEffort(d.effort);
-          save({ effort: d.effort });
-        }
-      }
+    let cancelled = false;
+    window.api.getProject(task.project_id).then((p) => {
+      if (!cancelled) setProject(p ?? null);
     });
-    window.api.getProject(task.project_id).then((p) => setProject(p ?? null));
     if (autoFocusTitle) titleRef.current?.focus();
+    return () => {
+      cancelled = true;
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [task.project_id]);
 
@@ -126,6 +120,16 @@ export default function DraftDetail({
     if (patch.title != null) lastSavedTitle.current = patch.title;
     window.api.updateDraft(task.id, patch).catch(() => {});
   };
+
+  // Persist any correction made when configuration or the selected model
+  // changes. Rendering and submission already use the corrected values above.
+  useEffect(() => {
+    if (!config || (model === pickedModel && effort === pickedEffort)) return;
+    setModel(model);
+    setEffort(effort);
+    save({ model, effort });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [config, model, effort, pickedModel, pickedEffort]);
 
   // The model/effort options track the chosen account's vendor; switching the
   // account re-fills both from that vendor's defaults and persists all three.
@@ -249,7 +253,7 @@ export default function DraftDetail({
     save({ contextDirs: next });
   };
 
-  const canStart = !!composed().trim() && !!project;
+  const canStart = !!composed().trim() && !!project && !!config;
 
   // "Save draft": keep this draft explicitly. Flushes the whole form and
   // flips draft_saved — the buttons collapse to Delete / Submit request.

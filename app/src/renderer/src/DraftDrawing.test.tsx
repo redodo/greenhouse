@@ -39,6 +39,7 @@ const draft = () =>
 function installApi(): Record<string, ReturnType<typeof vi.fn>> {
   const api: Record<string, ReturnType<typeof vi.fn>> = {
     getConfig: vi.fn().mockResolvedValue({ settings: {}, models: [], efforts: [], accounts: [] }),
+    onEvent: vi.fn().mockReturnValue(() => {}),
     getProject: vi.fn().mockResolvedValue({ id: 'proj1', name: 'p', host_gitdir: '/tmp/x.git' }),
     listBranches: vi.fn().mockResolvedValue([]),
     updateDraft: vi.fn().mockResolvedValue(undefined),

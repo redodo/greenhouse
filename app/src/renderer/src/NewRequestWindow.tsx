@@ -1,17 +1,19 @@
 import React, { useEffect, useRef, useState } from 'react';
-import type { Config, Project } from './env';
+import type { Project } from './env';
 import PathAutocomplete from './PathAutocomplete';
 import CommentBox from './comment-box';
 import { useAttachments } from './attachments';
 import { playActionSound } from './sounds';
 import ConfirmDialog from './confirm-dialog';
 import {
+  choiceForAccount,
   defaultAccountSuffix,
   defaultsForAccount,
   effortsForModel,
   hasAccountChoice,
   modelsForVendor,
   vendorForAccount,
+  useRequestConfig,
 } from './accounts';
 import BranchField, { BranchErrors, branchFieldError } from './branch-field';
 
@@ -32,7 +34,7 @@ export default function NewRequestWindow({
   initialTitle?: string;
   initialText?: string;
 }): React.ReactElement {
-  const [config, setConfig] = useState<Config | null>(null);
+  const config = useRequestConfig();
   const [project, setProject] = useState<Project | null>(null);
   const [creating, setCreating] = useState(false);
 
@@ -44,9 +46,12 @@ export default function NewRequestWindow({
   const [contextDirs, setContextDirs] = useState<string[]>([]);
   const [ctxDraft, setCtxDraft] = useState('');
   const [ctxError, setCtxError] = useState<string | null>(null);
-  const [model, setModel] = useState('');
-  const [effort, setEffort] = useState('');
+  const [pickedModel, setModel] = useState('');
+  const [pickedEffort, setEffort] = useState('');
   const [accountId, setAccountId] = useState('');
+  const { model, effort } = config
+    ? choiceForAccount(config, config.accounts ?? [], accountId, pickedModel, pickedEffort)
+    : { model: pickedModel, effort: pickedEffort };
   const [confirmClose, setConfirmClose] = useState(false);
   const [createError, setCreateError] = useState<string | null>(null);
   // What the blur check (or the one right before Submit) said about each branch
@@ -60,16 +65,9 @@ export default function NewRequestWindow({
   const titleRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
-    window.api.getConfig().then((c) => {
-      setConfig(c);
-      // Pre-fill the model and effort for the default account's vendor, since a
-      // Codex account offers a different set from a Claude one.
-      const d = defaultsForAccount(c, c.accounts ?? [], '');
-      setDefaults((prev) => ({ ...prev, model: d.model, effort: d.effort }));
-      setModel((v) => v || d.model);
-      setEffort((v) => v || d.effort);
-    });
+    let cancelled = false;
     window.api.getProject(projectId).then((p) => {
+      if (cancelled) return;
       setProject(p ?? null);
       const remembered = p?.last_used_branch;
       if (remembered) {
@@ -79,7 +77,18 @@ export default function NewRequestWindow({
     });
     document.title = 'New request';
     titleRef.current?.focus();
+    return () => {
+      cancelled = true;
+    };
   }, [projectId]);
+
+  useEffect(() => {
+    if (!config) return;
+    const d = defaultsForAccount(config, config.accounts ?? [], '');
+    setDefaults((prev) => ({ ...prev, model: d.model, effort: d.effort }));
+    setModel(model);
+    setEffort(effort);
+  }, [config, model, effort]);
 
   // Any deviation from the initial form (config-prefilled defaults included)
   // counts as unsaved changes.
@@ -156,7 +165,7 @@ export default function NewRequestWindow({
     }
   };
 
-  const canCreate = requestText.trim() && !!project;
+  const canCreate = requestText.trim() && !!project && !!config;
 
   const create = async () => {
     if (!canCreate || creating || !project) return;

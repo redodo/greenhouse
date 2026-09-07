@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react';
 import type { Account, Config, ModelChoice } from './env';
 
 // The account a request runs under when it doesn't name one. The orchestrator
@@ -26,7 +27,7 @@ export function hasAccountChoice(accounts: Account[]): boolean {
 // The CLI a request runs given the account it named (the default account's when
 // none is named). Its vendor decides which model/effort options the form shows.
 export function vendorForAccount(accounts: Account[], accountId: string): 'claude' | 'codex' {
-  const acc = accountId ? accounts.find((a) => a.id === accountId) : defaultAccount(accounts);
+  const acc = accounts.find((a) => a.id === accountId) ?? defaultAccount(accounts);
   return acc?.vendor ?? 'claude';
 }
 
@@ -54,11 +55,55 @@ export function defaultsForAccount(
   accounts: Account[],
   accountId: string,
 ): { model: string; effort: string } {
+  return choiceForAccount(config, accounts, accountId);
+}
+
+// Use this result for both the controls and the submitted values. Stored
+// defaults and earlier selections may no longer belong to the account's menu.
+export function choiceForAccount(
+  config: Config,
+  accounts: Account[],
+  accountId: string,
+  model?: string,
+  effort?: string,
+): { model: string; effort: string } {
   const vendor = vendorForAccount(accounts, accountId);
   const models = modelsForVendor(config, vendor);
-  const acc = accountId ? accounts.find((a) => a.id === accountId) : defaultAccount(accounts);
-  const model = acc?.defaultModel || (vendor === 'claude' ? config.settings.model : '') || models[0]?.id || '';
-  const chosen = models.find((m) => m.id === model) || models[0];
-  const effort = acc?.defaultEffort || (vendor === 'claude' ? config.settings.effort : '') || chosen?.defaultEffort || '';
-  return { model, effort };
+  const acc = accounts.find((a) => a.id === accountId) ?? defaultAccount(accounts);
+  const candidates = [model, acc?.defaultModel, vendor === 'claude' ? config.settings.model : ''];
+  const chosen = candidates.map((id) => models.find((m) => m.id === id)).find(Boolean) ?? models[0];
+  const efforts = [effort, acc?.defaultEffort, vendor === 'claude' ? config.settings.effort : '', chosen?.defaultEffort];
+  return {
+    model: chosen?.id ?? '',
+    effort: efforts.find((e) => e && chosen?.efforts.includes(e)) ?? chosen?.efforts[0] ?? '',
+  };
+}
+
+// Request forms remain open while another window changes accounts or settings.
+// Account events can arrive before the initial configuration read completes.
+export function useRequestConfig(): Config | null {
+  const [config, setConfig] = useState<Config | null>(null);
+  useEffect(() => {
+    let cancelled = false;
+    let configUpdated = false;
+    let accounts: Account[] | undefined;
+    const unsubscribe = window.api.onEvent(({ name, data }) => {
+      if (name === 'config:updated') {
+        configUpdated = true;
+        setConfig(data as Config);
+      } else if (name === 'accounts:updated') {
+        const runnable = (data as Account[]).filter((a) => a.type === 'login' || a.type === 'codex');
+        accounts = runnable;
+        setConfig((c) => c ? { ...c, accounts: runnable } : c);
+      }
+    });
+    window.api.getConfig().then((c) => {
+      if (!cancelled && !configUpdated) setConfig(accounts ? { ...c, accounts } : c);
+    });
+    return () => {
+      cancelled = true;
+      unsubscribe();
+    };
+  }, []);
+  return config;
 }

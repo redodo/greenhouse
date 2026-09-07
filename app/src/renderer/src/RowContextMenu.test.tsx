@@ -1095,6 +1095,7 @@ describe('a draft renamed from its row while its compose form is open', () => {
 
   function installDraftApi() {
     const api: Record<string, ReturnType<typeof vi.fn>> = {
+      onEvent: vi.fn().mockReturnValue(() => {}),
       getConfig: vi.fn().mockResolvedValue(makeConfig()),
       getProject: vi.fn().mockResolvedValue(PROJECTS[0]),
       listBranches: vi.fn().mockResolvedValue([]),

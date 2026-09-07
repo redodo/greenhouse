@@ -29,6 +29,7 @@ function installApi(config: Config, project: Project) {
   const close = vi.fn();
   const api = {
     getConfig: vi.fn().mockResolvedValue(config),
+    onEvent: vi.fn().mockReturnValue(() => {}),
     getProject: vi.fn().mockResolvedValue(project),
     createTask: vi.fn().mockResolvedValue('t1'),
     listBranches: vi.fn().mockResolvedValue(['origin/main', 'origin/master']),

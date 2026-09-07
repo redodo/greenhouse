@@ -15,6 +15,7 @@ const BRANCHES = ['main', 'origin/main'];
 
 function installApi() {
   const api = {
+    onEvent: vi.fn().mockReturnValue(() => {}),
     getConfig: vi.fn().mockResolvedValue(makeConfig()),
     getProject: vi
       .fn()
