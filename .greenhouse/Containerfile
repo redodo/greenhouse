@@ -208,14 +208,11 @@ RUN printf 'node:1:999\nnode:1001:64536\n' > /etc/subuid \
          > /home/node/.config/containers/storage.conf \
     && chown node:node /home/node/.config/containers/storage.conf
 
-# app/'s own dependencies, installed here so that every task doesn't re-download
-# the same ~126MB of packages into its own clone. `bun install` in the clone
-# still has to run — /workspace is a bind mount created at container start, so
-# no node_modules baked into this image would be visible there — but with the
-# package cache prewarmed it resolves entirely from disk: measured 1.06s and
-# zero bytes fetched (verified with the network namespace cut off) against 1.49s
-# + 126MB downloaded per task before, on a host where the registry happens to be
-# very close. It's the 126MB that's the real cost on a normal connection.
+# The app and orchestrator dependencies, installed here so that every task does
+# not download the same packages into its own clone. `bun install` in the clone
+# still has to run because /workspace is a bind mount created at container
+# start, so no node_modules baked into this image would be visible there. The
+# install resolves from the warmed Bun and npm caches instead.
 #
 # **Last on purpose.** This is the only step that reads a file whose content
 # changes on a normal working day, and podman rebuilds a COPY layer and
@@ -232,4 +229,6 @@ RUN printf 'node:1:999\nnode:1001:64536\n' > /etc/subuid \
 # to populate the package cache.
 ENV BUN_INSTALL_CACHE_DIR=/opt/bun-cache
 COPY app/package.json app/bun.lock /opt/app-deps/
-RUN cd /opt/app-deps && bun install --frozen-lockfile && rm -rf node_modules
+COPY orchestrator/package.json orchestrator/package-lock.json /opt/orchestrator/
+RUN cd /opt/app-deps && bun install --frozen-lockfile \
+    && rm -rf node_modules /opt/orchestrator/node_modules

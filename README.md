@@ -91,24 +91,17 @@ that same range.
 ```sh
 git clone <this-repo-url> greenhouse
 cd greenhouse/app
-bun install          # ~2s
+bun install          # app + orchestrator dependencies
 bun run dev          # launches the Electron window
 ```
 
 Run `bun run dev` **from `app/`**: the main process resolves the orchestrator at
-`../orchestrator/bin/server.ts` relative to the working directory. The
-orchestrator needs one `npm install` of its own (nunjucks, for the turn-prompt
-templates):
-
-```sh
-cd orchestrator && npm install     # ~1s
-```
-
-That `bun install` in `app/` also downloads Electron's ~120MB platform binary,
-via a `postinstall` script in `app/package.json` — electron 42.0.0 dropped its
-own, so this is what fetches it. Nothing extra to run; if you install with
-`--ignore-scripts`, `bun run dev` will report `Electron uninstall` and `node
-node_modules/electron/install.js` puts it right.
+`../orchestrator/bin/server.ts` relative to the working directory. The app's
+`postinstall` also runs `npm ci` against `orchestrator/package-lock.json`, so the
+one `bun install` prepares both parts of Greenhouse. It also downloads
+Electron's ~120MB platform binary because electron 42.0.0 dropped its own
+`postinstall` script. If you install with `--ignore-scripts`, neither step runs;
+run a normal `bun install` before starting the app.
 
 ### 3. First run
 

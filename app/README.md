@@ -49,7 +49,7 @@ is imported through a wrapper in that directory, never from a module
 ## Run (dev)
 
 ```sh
-bun install        # also downloads Electron's binary, via our own postinstall
+bun install        # installs app + orchestrator deps and Electron's binary
 bun run dev        # launches the Electron window
 ```
 
@@ -145,11 +145,12 @@ The gesture is reviewable headlessly, real bundle and all, with
   that fetches its ~120MB platform binary separately, and **electron 42.0.0
   removed the `postinstall` script** that used to do it (replaced by an
   `install-electron` bin — upstream now expects the consumer to invoke it). So
-  `package.json` has its own `"postinstall": "node
-  node_modules/electron/install.js"`. Bun runs a *root* package's lifecycle
-  scripts unconditionally, so this needs no `trustedDependencies` entry — the
-  one that used to be there for electron's own script is gone, being dead
-  config once there was no script to trust.
+  `package.json` invokes `node node_modules/electron/install.js` from its own
+  `postinstall` script. The same script runs `npm ci` for `../orchestrator`, so
+  the one `bun install` prepares both parts of Greenhouse. Bun runs a root
+  package's lifecycle scripts unconditionally, so this needs no
+  `trustedDependencies` entry. The one that used to be there for electron's own
+  script is obsolete because the dependency no longer has that script.
 
   Without that hook nothing populates `node_modules/electron/dist`, and
   electron-vite's `getElectronPath` throws **`Error: Electron uninstall`** —

@@ -112,10 +112,10 @@ RUN npm install -g @anthropic-ai/claude-code @openai/codex
 
 # Dependencies BEFORE the source, keyed on the lockfiles alone, so editing a
 # source file leaves both installs cached and rebuilds the app alone.
+COPY orchestrator/package.json orchestrator/package-lock.json /src/orchestrator/
 COPY app/package.json app/bun.lock /src/app/
 RUN cd /src/app && bun install --frozen-lockfile
-COPY orchestrator/package.json orchestrator/package-lock.json /src/orchestrator/
-RUN cd /src/orchestrator && npm ci --omit=dev
+RUN cd /src/orchestrator && npm prune --omit=dev
 # The revision itself. The build context IS the tree at the requested revision,
 # so a plain `COPY .` is the whole source. This is the one thing that makes the
 # image *of* a revision rather than of a checkout somebody arranged by hand.
