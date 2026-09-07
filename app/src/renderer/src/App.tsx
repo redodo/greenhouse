@@ -2133,7 +2133,7 @@ export default function App({ projectId }: { projectId?: string }): React.ReactE
   // beside it. There is never room under the bar, so the tip goes above the
   // icon every time (see hover-tip.tsx).
   const configTip = useHoverTip(
-    `${tokenOk ? 'Configuration' : 'No valid Claude token — open Claude login'} (Ctrl/⌘-click or middle-click to open in a new window)`,
+    `${tokenOk ? 'Configuration' : 'No agent signed in: open Accounts'} (Ctrl/⌘-click or middle-click to open in a new window)`,
     { placement: 'below', align: 'center' },
   );
   // The sidebar highlight tracks `selected` urgently; the detail pane renders
@@ -2426,7 +2426,7 @@ export default function App({ projectId }: { projectId?: string }): React.ReactE
 
               {!tokenOk && (
                 <div className="banner" onClick={() => setShowConfig(true)}>
-                  No valid Claude token — tasks can’t run. Click to set one.
+                  No agent signed in. Tasks can’t run. Click to add an account.
                 </div>
               )}
 

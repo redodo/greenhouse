@@ -58,7 +58,7 @@ describe('Configuration sections', () => {
     await act(async () => {});
 
     const tabs = screen.getAllByRole('tab');
-    expect(tabs[0]).toHaveTextContent('Claude login');
+    expect(tabs[0]).toHaveTextContent('Accounts');
     expect(tabs[0]).toHaveAttribute('aria-selected', 'true');
     expect(await screen.findByText(/sk-ant-oat01-a/)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Get token' })).toBeInTheDocument();

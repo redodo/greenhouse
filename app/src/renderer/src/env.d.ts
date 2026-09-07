@@ -42,11 +42,11 @@ export type UsageStatus = {
   error: string | null;
 };
 // One configured account's limits. The orchestrator answers with one of these
-// per usage account (claude-usage.ts's usageAccounts) — several when the human
-// has more than one full-login subscription, which UsageBars.tsx shows side by
-// side. `accountId` is null (and the label empty) for the placeholder entry
-// that carries the "no Claude account configured" error.
-export type AccountUsage = UsageStatus & { accountId: string | null; label: string };
+// per usage account (a Claude full login, or a Codex login), several when the
+// human has more than one, which UsageBars.tsx shows side by side. `accountId`
+// is null (and the label empty) for the placeholder entry that carries the "no
+// account configured" error. `vendor` says which CLI it is for.
+export type AccountUsage = UsageStatus & { accountId: string | null; label: string; vendor?: 'claude' | 'codex' };
 
 // Claude Code CLI version freshness (installed-in-sandbox-image vs. npm's
 // `latest`) — see orchestrator/src/claude-version.ts. installed/latest are
@@ -84,26 +84,37 @@ export type RunningContainer = {
   startedAt: number | null;
 };
 
-// One authenticated Claude subscription. Never carries a raw token/accessToken/
-// refreshToken. `type` is 'setup-token' (a `claude setup-token`, inference-only —
-// the only kind that can run a task, see orchestrator's tokenForTask) or 'login'
-// (a full `claude auth login`, carries `user:profile` so the usage endpoint can
-// show real numbers — see orchestrator/src/claude-usage.ts). Older accounts
-// predate the field and are always 'setup-token'.
+// One authenticated subscription. Never carries a raw token/accessToken/
+// refreshToken. `type` is 'setup-token' (a `claude setup-token`, inference-only,
+// runs Claude tasks), 'login' (a full `claude auth login`, usage numbers only,
+// never runs a task) or 'codex' (a ChatGPT subscription that runs Codex tasks).
+// `vendor` is the CLI it runs. Older accounts predate the fields and read as a
+// Claude setup-token. `defaultModel`/`defaultEffort` are what the request form
+// pre-fills for that account's vendor (null = the vendor's own default).
 export type Account = {
   id: string;
   label: string;
-  type: 'setup-token' | 'login';
-  // The setup-token account a request runs under when it names none — the
-  // human's pick, else the first one. Never true for a 'login' account.
+  type: 'setup-token' | 'login' | 'codex';
+  // The CLI it runs. Optional so a list from an older server (before Codex)
+  // reads as Claude via the `?? 'claude'` fallback in accounts.ts.
+  vendor?: 'claude' | 'codex';
+  // The account a request runs under when it names none, the human's pick, else
+  // the first runnable one. Never true for a Claude 'login' account.
   isDefault: boolean;
   present: boolean;
   validPrefix?: boolean;
   prefix?: string;
   length?: number;
   scopes?: string[];
+  planType?: string | null;
+  defaultModel?: string | null;
+  defaultEffort?: string | null;
   savedAt?: number;
 };
+
+// One model choice offered for a vendor: the id the request runs under, the
+// label shown, the effort ladder it accepts and its own default effort.
+export type ModelChoice = { id: string; label: string; efforts: string[]; defaultEffort: string };
 
 export type DiffLine = {
   type: 'context' | 'add' | 'del';
@@ -777,6 +788,10 @@ export type AppSettings = {
 export type Config = {
   models: string[];
   efforts: string[];
+  // Per-vendor model/effort choices, so the request form shows the options for
+  // the chosen account's CLI. The top-level models/efforts stay Claude's, for
+  // readers that predate this.
+  agents: { claude: { models: ModelChoice[] }; codex: { models: ModelChoice[] } };
   defaultMaxConcurrent: number;
   hostCpuCount: number;
   defaultPreviewIdleTimeoutSec: number;
@@ -1070,6 +1085,7 @@ declare global {
       saveToken(token: string, label?: string): Promise<TokenStatus>;
       beginTokenSetup(label?: string): Promise<{ started: boolean; reason?: string }>;
       beginLogin(label?: string): Promise<{ started: boolean; reason?: string }>;
+      beginCodexLogin(label?: string): Promise<{ started: boolean; reason?: string }>;
       listAccounts(): Promise<Account[]>;
       addAccount(label: string, token: string): Promise<Account[]>;
       removeAccount(id: string): Promise<Account[]>;

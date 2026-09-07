@@ -53,8 +53,8 @@ describe('WelcomeScreen', () => {
     const onOpenConfig = vi.fn();
     render(<WelcomeScreen tokenOk={false} onAddProject={vi.fn()} onOpenConfig={onOpenConfig} />);
 
-    const signIn = await screen.findByText('Claude sign-in');
-    expect(row('Claude sign-in').className).toContain('prereq-unconfigured');
+    const signIn = await screen.findByText('Agent sign-in');
+    expect(row('Agent sign-in').className).toContain('prereq-unconfigured');
     await userEvent.click(signIn);
     expect(onOpenConfig).toHaveBeenCalled();
   });
@@ -64,7 +64,7 @@ describe('WelcomeScreen', () => {
     const onOpenConfig = vi.fn();
     render(<WelcomeScreen tokenOk onAddProject={vi.fn()} onOpenConfig={onOpenConfig} />);
 
-    await userEvent.click(await screen.findByText('Claude sign-in'));
+    await userEvent.click(await screen.findByText('Agent sign-in'));
     expect(onOpenConfig).not.toHaveBeenCalled();
   });
 

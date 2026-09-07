@@ -509,6 +509,7 @@ const api = {
   beginTokenSetup: (label?: string) =>
     ipcRenderer.invoke('orchestrator:cmd', 'beginTokenSetup', { label }),
   beginLogin: (label?: string) => ipcRenderer.invoke('orchestrator:cmd', 'beginLogin', { label }),
+  beginCodexLogin: (label?: string) => ipcRenderer.invoke('orchestrator:cmd', 'beginCodexLogin', { label }),
   listAccounts: () => ipcRenderer.invoke('orchestrator:cmd', 'listAccounts', {}),
   addAccount: (label: string, token: string) =>
     ipcRenderer.invoke('orchestrator:cmd', 'addAccount', { label, token }),

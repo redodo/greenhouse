@@ -29,6 +29,12 @@ export default function ClaudeLogin(): React.ReactElement {
   const [loginNote, setLoginNote] = useState<string>('');
   const [loginLabel, setLoginLabel] = useState<string>('');
 
+  const [codexPhase, setCodexPhase] = useState<string>('idle');
+  const [codexUrl, setCodexUrl] = useState<string>('');
+  const [codexCode, setCodexCode] = useState<string>('');
+  const [codexNote, setCodexNote] = useState<string>('');
+  const [codexLabel, setCodexLabel] = useState<string>('');
+
   const refresh = () => window.api.listAccounts().then(setAccounts);
 
   useEffect(() => {
@@ -50,6 +56,17 @@ export default function ClaudeLogin(): React.ReactElement {
           setLoginNote('Signed in.');
           setLoginLabel('');
         }
+      } else if (name === 'codex-login:setup') {
+        setCodexPhase(data.phase);
+        if (data.phase === 'url') {
+          setCodexUrl(data.url);
+          setCodexCode(data.code);
+        }
+        if (data.phase === 'failed') setCodexNote(data.error || 'sign-in failed');
+        if (data.phase === 'done') {
+          setCodexNote('Signed in to Codex.');
+          setCodexLabel('');
+        }
       } else if (name === 'accounts:updated') {
         setAccounts(data as Account[]);
       }
@@ -70,6 +87,15 @@ export default function ClaudeLogin(): React.ReactElement {
     setLoginPhase('started');
     const r = await window.api.beginLogin(loginLabel.trim() || undefined);
     if (!r.started) setLoginNote(r.reason || 'could not start');
+  };
+
+  const signInCodex = async () => {
+    setCodexNote('');
+    setCodexUrl('');
+    setCodexCode('');
+    setCodexPhase('started');
+    const r = await window.api.beginCodexLogin(codexLabel.trim() || undefined);
+    if (!r.started) setCodexNote(r.reason || 'could not start');
   };
 
   const savePaste = async () => {
@@ -176,6 +202,36 @@ export default function ClaudeLogin(): React.ReactElement {
       )}
 
       {loginNote && <p className={loginPhase === 'failed' ? 'note err' : 'note'}>{loginNote}</p>}
+
+      <h3 className="account-add-head">Sign in to Codex</h3>
+      <p className="hint">
+        Uses an OpenAI Codex (ChatGPT) subscription. A request run under a Codex account is
+        worked by the Codex CLI instead of Claude Code. <b>Sign in</b> runs{' '}
+        <code>codex login</code> and shows a link and a one-time code to enter in your browser.
+      </p>
+
+      <input
+        className="account-label"
+        placeholder="Account name (e.g. Codex)"
+        value={codexLabel}
+        onChange={(e) => setCodexLabel(e.target.value)}
+      />
+
+      <button className="primary" onClick={signInCodex} disabled={codexPhase === 'started'}>
+        {codexPhase === 'started' ? 'Waiting for browser sign-in…' : 'Sign in to Codex'}
+      </button>
+
+      {codexUrl && (
+        <p className="hint">
+          Open{' '}
+          <a href={codexUrl} target="_blank" rel="noreferrer">
+            {codexUrl}
+          </a>{' '}
+          and enter the code <code>{codexCode}</code>.
+        </p>
+      )}
+
+      {codexNote && <p className={codexPhase === 'failed' ? 'note err' : 'note'}>{codexNote}</p>}
     </>
   );
 }
@@ -228,6 +284,10 @@ function AccountRow({
       ) : a.type === 'login' ? (
         <span className="ok">
           ✓ <b>{a.label}</b> (full login, saved {ago(a.savedAt)})
+        </span>
+      ) : a.type === 'codex' ? (
+        <span className="ok">
+          ✓ <b>{a.label}</b> (Codex{a.planType ? ` ${a.planType}` : ''}, saved {ago(a.savedAt)})
         </span>
       ) : (
         <span className={a.validPrefix ? 'ok' : 'warn'}>

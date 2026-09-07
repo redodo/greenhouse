@@ -5,7 +5,14 @@ import CommentBox from './comment-box';
 import { useAttachments } from './attachments';
 import { playActionSound } from './sounds';
 import ConfirmDialog from './confirm-dialog';
-import { defaultAccountSuffix, hasAccountChoice } from './accounts';
+import {
+  defaultAccountSuffix,
+  defaultsForAccount,
+  effortsForModel,
+  hasAccountChoice,
+  modelsForVendor,
+  vendorForAccount,
+} from './accounts';
 import BranchField, { BranchErrors, branchFieldError } from './branch-field';
 
 // Full-window compose form for a new request (its own OS window). Creates the
@@ -55,8 +62,10 @@ export default function NewRequestWindow({
   useEffect(() => {
     window.api.getConfig().then((c) => {
       setConfig(c);
-      const d = { model: c.settings.model, effort: c.settings.effort };
-      setDefaults((prev) => ({ ...prev, ...d }));
+      // Pre-fill the model and effort for the default account's vendor, since a
+      // Codex account offers a different set from a Claude one.
+      const d = defaultsForAccount(c, c.accounts ?? [], '');
+      setDefaults((prev) => ({ ...prev, model: d.model, effort: d.effort }));
       setModel((v) => v || d.model);
       setEffort((v) => v || d.effort);
     });
@@ -133,6 +142,18 @@ export default function NewRequestWindow({
   // Keep what was typed when it was refused, so it can be corrected in place.
   const addCtx = async () => {
     if (await addCtxPath(ctxDraft)) setCtxDraft('');
+  };
+
+  // The model/effort options track the chosen account's vendor; switching the
+  // account re-fills both from that vendor's defaults.
+  const vendorModels = config ? modelsForVendor(config, vendorForAccount(config.accounts, accountId)) : [];
+  const pickAccount = (id: string) => {
+    setAccountId(id);
+    if (config) {
+      const d = defaultsForAccount(config, config.accounts, id);
+      setModel(d.model);
+      setEffort(d.effort);
+    }
   };
 
   const canCreate = requestText.trim() && !!project;
@@ -276,12 +297,12 @@ export default function NewRequestWindow({
 
       {config?.accounts && hasAccountChoice(config.accounts) && (
         <label className="field">
-          <span>Claude account</span>
+          <span>Account</span>
           <div className="toggle-group" role="group">
             <button
               type="button"
               className={accountId === '' ? 'active' : ''}
-              onClick={() => setAccountId('')}
+              onClick={() => pickAccount('')}
             >
               Default{defaultAccountSuffix(config.accounts)}
             </button>
@@ -290,11 +311,11 @@ export default function NewRequestWindow({
                 type="button"
                 key={a.id}
                 className={accountId === a.id ? 'active' : ''}
-                title={a.validPrefix ? undefined : 'token looks invalid'}
-                onClick={() => setAccountId(a.id)}
+                title={a.validPrefix === false ? 'token looks invalid' : a.vendor === 'codex' ? 'Codex' : 'Claude Code'}
+                onClick={() => pickAccount(a.id)}
               >
                 {a.label}
-                {a.validPrefix ? '' : ' ⚠'}
+                {a.validPrefix === false ? ' ⚠' : ''}
               </button>
             ))}
           </div>
@@ -305,9 +326,9 @@ export default function NewRequestWindow({
         <label className="field">
           <span>Model</span>
           <select value={model} onChange={(e) => setModel(e.target.value)}>
-            {config?.models.map((m) => (
-              <option key={m} value={m}>
-                {m}
+            {vendorModels.map((m) => (
+              <option key={m.id} value={m.id}>
+                {m.label}
               </option>
             ))}
           </select>
@@ -315,7 +336,7 @@ export default function NewRequestWindow({
         <label className="field">
           <span>Effort</span>
           <select value={effort} onChange={(e) => setEffort(e.target.value)}>
-            {config?.efforts.map((e2) => (
+            {effortsForModel(vendorModels, model).map((e2) => (
               <option key={e2} value={e2}>
                 {e2}
               </option>

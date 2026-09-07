@@ -20,13 +20,13 @@ import type { Prerequisite } from './env';
 function tokenRow(tokenOk: boolean): Prerequisite {
   return {
     id: 'token',
-    label: 'Claude sign-in',
+    label: 'Agent sign-in',
     required: true,
     state: tokenOk ? 'ok' : 'unconfigured',
-    detail: tokenOk ? 'signed in' : 'no valid token',
+    detail: tokenOk ? 'signed in' : 'no account',
     hint: tokenOk
-      ? 'The token requests run under.'
-      : 'Requests can’t run yet — sign in under Configuration → Claude login.',
+      ? 'The account requests run under.'
+      : 'Requests can’t run yet: add a Claude or Codex account under Configuration → Accounts.',
   };
 }
 

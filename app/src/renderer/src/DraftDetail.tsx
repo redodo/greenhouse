@@ -6,7 +6,14 @@ import { splitAttachments, useAttachments } from './attachments';
 import { parseContextDirs } from './drafts';
 import { playActionSound } from './sounds';
 import ConfirmDialog from './confirm-dialog';
-import { defaultAccountSuffix, hasAccountChoice } from './accounts';
+import {
+  defaultAccountSuffix,
+  defaultsForAccount,
+  effortsForModel,
+  hasAccountChoice,
+  modelsForVendor,
+  vendorForAccount,
+} from './accounts';
 import BranchField, { BranchErrors, branchFieldError } from './branch-field';
 
 // In-pane compose form for a DRAFT task (replaces the old new-request window).
@@ -75,17 +82,19 @@ export default function DraftDetail({
   useEffect(() => {
     window.api.getConfig().then((c) => {
       setConfig(c);
-      // A freshly-created draft has no model/effort of its own yet — prefill
-      // from the configured defaults (matching NewRequestWindow's behavior),
-      // which is also what the two dropdowns show, since neither offers an
-      // "inherit the default" entry any more.
-      if (!task.model && c.settings.model) {
-        setModel(c.settings.model);
-        save({ model: c.settings.model });
-      }
-      if (!task.effort && c.settings.effort) {
-        setEffort(c.settings.effort);
-        save({ effort: c.settings.effort });
+      // A freshly-created draft has no model/effort of its own yet, prefill from
+      // the chosen account's vendor defaults (a Codex account offers a different
+      // set from a Claude one), matching NewRequestWindow.
+      if (!task.model || !task.effort) {
+        const d = defaultsForAccount(c, c.accounts ?? [], task.account_id ?? '');
+        if (!task.model) {
+          setModel(d.model);
+          save({ model: d.model });
+        }
+        if (!task.effort) {
+          setEffort(d.effort);
+          save({ effort: d.effort });
+        }
       }
     });
     window.api.getProject(task.project_id).then((p) => setProject(p ?? null));
@@ -116,6 +125,21 @@ export default function DraftDetail({
     if (patch.requestText != null) lastSaved.current = patch.requestText;
     if (patch.title != null) lastSavedTitle.current = patch.title;
     window.api.updateDraft(task.id, patch).catch(() => {});
+  };
+
+  // The model/effort options track the chosen account's vendor; switching the
+  // account re-fills both from that vendor's defaults and persists all three.
+  const vendorModels = config ? modelsForVendor(config, vendorForAccount(config.accounts, accountId)) : [];
+  const pickAccount = (id: string) => {
+    setAccountId(id);
+    if (config) {
+      const d = defaultsForAccount(config, config.accounts, id);
+      setModel(d.model);
+      setEffort(d.effort);
+      save({ accountId: id, model: d.model, effort: d.effort });
+    } else {
+      save({ accountId: id });
+    }
   };
 
   // Debounced autosave for the free-text/typed fields. The title saves on blur
@@ -415,15 +439,12 @@ export default function DraftDetail({
 
       {config?.accounts && hasAccountChoice(config.accounts) && (
         <label className="field">
-          <span>Claude account</span>
+          <span>Account</span>
           <div className="toggle-group" role="group">
             <button
               type="button"
               className={accountId === '' ? 'active' : ''}
-              onClick={() => {
-                setAccountId('');
-                save({ accountId: '' });
-              }}
+              onClick={() => pickAccount('')}
             >
               Default{defaultAccountSuffix(config.accounts)}
             </button>
@@ -432,14 +453,11 @@ export default function DraftDetail({
                 type="button"
                 key={a.id}
                 className={accountId === a.id ? 'active' : ''}
-                title={a.validPrefix ? undefined : 'token looks invalid'}
-                onClick={() => {
-                  setAccountId(a.id);
-                  save({ accountId: a.id });
-                }}
+                title={a.validPrefix === false ? 'token looks invalid' : a.vendor === 'codex' ? 'Codex' : 'Claude Code'}
+                onClick={() => pickAccount(a.id)}
               >
                 {a.label}
-                {a.validPrefix ? '' : ' ⚠'}
+                {a.validPrefix === false ? ' ⚠' : ''}
               </button>
             ))}
           </div>
@@ -456,9 +474,9 @@ export default function DraftDetail({
               save({ model: e.target.value });
             }}
           >
-            {config?.models.map((m) => (
-              <option key={m} value={m}>
-                {m}
+            {vendorModels.map((m) => (
+              <option key={m.id} value={m.id}>
+                {m.label}
               </option>
             ))}
           </select>
@@ -472,7 +490,7 @@ export default function DraftDetail({
               save({ effort: e.target.value });
             }}
           >
-            {config?.efforts.map((e2) => (
+            {effortsForModel(vendorModels, model).map((e2) => (
               <option key={e2} value={e2}>
                 {e2}
               </option>

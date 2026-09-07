@@ -86,7 +86,7 @@ const LOADING_INDICATOR_OPTIONS: { key: string; label: string; hint: string }[] 
 // no-token banner and the usage popover's "Add one" link land. 'claude' beside
 // it: the CLI those accounts run is the next thing about Claude to settle.
 const SECTIONS: { key: string; label: string }[] = [
-  { key: 'login', label: 'Claude login' },
+  { key: 'login', label: 'Accounts' },
   { key: 'claude', label: 'Claude Code' },
   { key: 'project', label: 'Project settings' },
   { key: 'agent', label: 'Agent settings' },

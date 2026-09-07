@@ -315,9 +315,20 @@ export function makeSettings(overrides: Partial<AppSettings> = {}): AppSettings 
 export function makeConfig(
   overrides: Partial<Omit<Config, 'settings'>> & { settings?: Partial<AppSettings> } = {},
 ): Config {
+  const models = overrides.models ?? [];
+  const efforts = overrides.efforts ?? [];
+  // Derive the per-vendor `agents` table from the flat lists when a test doesn't
+  // set it, so a test that only overrides `models`/`efforts` still sees them in
+  // the form's (Claude) dropdowns.
+  const defaultEffort = efforts.includes('medium') ? 'medium' : (efforts[0] ?? 'medium');
+  const agents = overrides.agents ?? {
+    claude: { models: models.map((id) => ({ id, label: id, efforts, defaultEffort })) },
+    codex: { models: [] },
+  };
   return {
-    models: [],
-    efforts: [],
+    models,
+    efforts,
+    agents,
     defaultMaxConcurrent: 1,
     hostCpuCount: 8,
     defaultPreviewIdleTimeoutSec: 0,
