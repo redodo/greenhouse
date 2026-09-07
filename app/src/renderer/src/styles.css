@@ -11845,9 +11845,21 @@ html[data-loading-indicator='dot'] .task-item .dot-spinner {
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
   transform-origin: top right;
   animation: popover-in 120ms var(--m3-emphasized-decelerate);
+  /* The exit is a transition, not a second animation. ContextDirsBadge adds
+     `.closing` the moment the pointer leaves the badge and removes it again if
+     the pointer arrives in the popover within its close delay, which it does on
+     every move from the badge into the list. Swapping the animation-name for
+     the exit and back cancelled and restarted popover-in on that arrival, so
+     the popover dropped to transparent and faded in a second time. Leaving
+     animation-name alone and transitioning opacity and transform instead lets
+     an interrupted exit ease back to where it was. */
+  transition:
+    opacity 100ms var(--m3-emphasized-accelerate),
+    transform 100ms var(--m3-emphasized-accelerate);
 }
 .context-popover.closing {
-  animation: popover-out 100ms var(--m3-emphasized-accelerate) forwards;
+  opacity: 0;
+  transform: translateY(-4px) scale(0.96);
 }
 .context-popover ul {
   margin: 0;
@@ -11871,12 +11883,6 @@ html[data-loading-indicator='dot'] .task-item .dot-spinner {
     transform: translateY(-4px) scale(0.96);
   }
 }
-@keyframes popover-out {
-  to {
-    opacity: 0;
-    transform: translateY(-4px) scale(0.96);
-  }
-}
 @media (prefers-reduced-motion: reduce) {
   /* every dropdown/popover reusing the popover-in keyframe */
   .context-popover,
@@ -11884,6 +11890,10 @@ html[data-loading-indicator='dot'] .task-item .dot-spinner {
   .split-menu-pop,
   .path-suggestions {
     animation: none;
+  }
+  /* ...and the context popover's transitioned exit */
+  .context-popover {
+    transition: none;
   }
 }
 
