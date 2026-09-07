@@ -23,7 +23,7 @@
 # its accent form beside its stripe. UNREAD is the same idea for the dot: one
 # project whose only mark it is, one in a project an agent is also working in,
 # where the dot is drawn over the morphing disc, and one in the selected
-# project, where the dot is deliberately not drawn at all.
+# project, where the dot is drawn beside the selection stripe.
 #
 # The stripe is a pseudo-element, so it is asserted through getComputedStyle:
 # opaque accent on the selected item's ::before, transparent on the others. The
@@ -158,10 +158,10 @@ await run(async (page) => {
     `[...document.querySelectorAll('.project-item')].filter((el) => el.querySelector('.rail-unread')).map((el) => el.getAttribute('aria-label'))`,
   );
   console.log('unread dots:', JSON.stringify(dots));
-  // Beacon holds an unread request too, but it is the selected project, so the
-  // dot is withheld there (App.tsx's RailProject).
-  if (dots.join(',') !== 'Orchard,Almanac') {
-    throw new Error(`unread dot on ${dots.join(',') || 'nothing'}: it belongs to Orchard and Almanac here`);
+  // Beacon is the selected project and holds an unread request, so it is dotted
+  // and striped at once (App.tsx's RailProject).
+  if (dots.join(',') !== 'Orchard,Beacon,Almanac') {
+    throw new Error(`unread dot on ${dots.join(',') || 'nothing'}: it belongs to Orchard, Beacon and Almanac here`);
   }
   // Where the dot is drawn on the icon: how far its left edge is inside the
   // item's border box, and how much of it is over the disc. Both are what the

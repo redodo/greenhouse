@@ -120,12 +120,15 @@ what it was before the badge existed, and `unreadProjects` is a set again.
 
 *Since amended:* the rail became a compact icon strip with no project labels,
 which removed the bold-label unread mark. Its replacement is a 4px dot on the
-left edge of the project's icon (`.rail-unread`), drawn on an unselected
-project that holds an unread request. Positions out in the 8px gutter beside
+left edge of the project's icon (`.rail-unread`), drawn on any project that
+holds an unread request. Positions out in the 8px gutter beside
 the item were tried first and read as a mark on the rail rather than on the
-project. It keeps the two properties the bold label had: `--text` rather than
-the accent, and no mark at all on the selected project, whose unread requests
-are bolded in the list beside the rail. The badge remains, and both marks are
+project. It keeps the bold label's colour, `--text` rather than the accent. It
+does not keep the bold label's other property, of being withheld on the selected
+project: that was asked for back, because the request list beside the rail
+scrolls and filters, so a bold title can be out of view while the icon is not.
+The dot and the selection stripe are drawn at the same time and share no pixels,
+the stripe being out in the gutter. The badge remains, and both marks are
 captured with the rest by `app/scripts/screenshot-rail-markers.sh`. Where the
 badge has `app/scripts/widget-badge-style.ts` for trying another set of values
 on, the dot has `app/scripts/widget-unread-dot.ts`: the strip with a slider for

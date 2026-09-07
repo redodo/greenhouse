@@ -192,8 +192,9 @@ function runningBadge(n: number): string {
 // or whatever a click opens. A component of its own for that hook.
 // Selection is the item's fill plus the accent stripe on its left edge
 // (styles.css's .project-item.active::before). A project holding an unread
-// request draws a dot on the left edge of its icon (.rail-unread), but only
-// while it is unselected, so the two marks are never drawn at the same time.
+// request draws a dot on the left edge of its icon (.rail-unread), the selected
+// project included: the two marks are drawn side by side, the stripe out in the
+// rail's gutter and the dot on the icon.
 function RailProject({
   project,
   active,
@@ -247,10 +248,11 @@ function RailProject({
         onContextMenu(e);
       }}
     >
-      {/* Withheld on the selected project: its own unread requests are already
-          bolded in the request list beside the rail, which is what the bold
-          project label used to do here. */}
-      {unread && !active && <span className="rail-unread" title="Unread requests" />}
+      {/* Drawn on the selected project too. Its unread requests are bolded in
+          the request list beside the rail, but that list scrolls and filters,
+          so the bold title can be off screen while the project's own icon is
+          always in view. */}
+      {unread && <span className="rail-unread" title="Unread requests" />}
       <span className={`rail-avatar ${running > 0 ? 'working' : ''}`} ref={tip.anchorRef}>
         <ProjectGlyph name={project.name} icon={project.icon} />
       </span>
@@ -1505,11 +1507,10 @@ export default function App({ projectId }: { projectId?: string }): React.ReactE
     }
     return m;
   }, [tasks]);
-  // Which projects hold an unread request: what draws the dot on an unselected
-  // project's rail icon, so a project an agent has handed a turn back in is
-  // visible without switching to it. A set rather than a count, because the dot
-  // says the same thing whatever the number, and because it is drawn only while
-  // the project is unselected (see RailProject).
+  // Which projects hold an unread request: what draws the dot on a project's
+  // rail icon, so a project an agent has handed a turn back in is visible
+  // without switching to it, and stays marked once you have. A set rather than
+  // a count, because the dot says the same thing whatever the number.
   const unreadProjects = useMemo(() => {
     const s = new Set<string>();
     for (const t of Object.values(tasks)) {

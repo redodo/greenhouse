@@ -1679,10 +1679,9 @@ samp {
 .project-item.active::before {
   background: var(--accent);
 }
-/* The unread mark: a 4px dot on the left edge of the icon of an UNSELECTED
-   project that holds a request an agent has handed back (App.tsx's
-   `unreadProjects`). It replaces the bold label the rail had until the labels
-   were dropped.
+/* The unread mark: a 4px dot on the left edge of the icon of a project that
+   holds a request an agent has handed back (App.tsx's `unreadProjects`). It
+   replaces the bold label the rail had until the labels were dropped.
    `left: 2px` places it half on the item's own background and half on the disc,
    the disc starting 4px into the item's padding box. Positions out in the 8px
    gutter to the left (the rail's 6px of padding plus the item's 2px margin,
@@ -1691,16 +1690,18 @@ samp {
    review with scripts/widget-unread-dot.ts, which is also where another
    distance or diameter can be tried on. On a project wearing a picture the dot
    covers 2px of it, which is the cost of this position.
-   Nothing at all is drawn on the selected project, which is what the bold label
-   did too: its requests are listed beside the rail with their unread titles in
-   bold. So the dot and the stripe are never drawn at the same time, even now
-   that they no longer occupy the same pixels.
+   The selected project gets the dot as well, so it and the accent stripe are
+   drawn at the same time; they occupy no shared pixels, the stripe being out in
+   the gutter at left: -6px. That project's unread requests are also bolded in
+   the request list beside the rail, but the list scrolls and filters, so the
+   bold title can be off screen while the icon is not.
    --text rather than the accent: the accent means "this is the project you are
    looking at" in the stripe an item away, so an unread dot in it would repeat
    one colour for two meanings. Full-strength --text is what the bold labels
    used and what the request list's unread titles still use.
-   scripts/check-contrast.sh grades its outer half against the rail at the 3:1
-   non-text floor over all 28 theme x mode palettes; the inner half is the same
+   scripts/check-contrast.sh grades its outer half at the 3:1 non-text floor
+   over all 28 theme x mode palettes, against the rail and against the selected
+   item's own --rail-active fill; the inner half is the same
    foreground on the same tinted disc as the initials, which that file sweeps
    across the hue wheel.
    z-index for two reasons: .rail-avatar is a stacking context of its own

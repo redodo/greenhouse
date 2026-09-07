@@ -119,9 +119,9 @@ type Row = { name: string; state: State };
 
 // Five projects, one per state the gutter has anything to do with: a project
 // with nothing to say, the dot at rest, the dot on the project whose fill is
-// painted, the selected project (whose stripe takes the gutter, so it draws no
-// dot), and one an agent is working in. Names are invented, per the repo's
-// fixture convention.
+// painted, the selected project (which draws the stripe in the gutter and the
+// dot on its icon at the same time), and one an agent is working in. Names are
+// invented, per the repo's fixture convention.
 const ROWS: Row[] = [
   { name: 'Greenhouse', state: 'plain' },
   { name: 'Almanac', state: 'unread' },
@@ -136,10 +136,14 @@ function initials(name: string): string {
   return name.slice(0, 2).toUpperCase();
 }
 
+// Every state but 'plain' and 'working' stands for a project holding an unread
+// request, the selected one included.
+const HAS_DOT: State[] = ['unread', 'unread-menu', 'selected'];
+
 function item(row: Row): HTMLElement {
   const it = el('div', `item ${row.state}`);
   if (row.state === 'selected') it.append(el('span', 'stripe'));
-  if (row.state === 'unread' || row.state === 'unread-menu') it.append(el('span', 'dot'));
+  if (HAS_DOT.includes(row.state)) it.append(el('span', 'dot'));
   const disc = el('span', 'disc', initials(row.name));
   disc.style.background = dark
     ? `oklch(0.45 0.11 ${hueOf(row.name)}deg)`
@@ -258,7 +262,7 @@ notes.append(
   el(
     'p',
     'note',
-    'In the real-size strip: Almanac has the dot at rest, Cartography Data has the same dot on a project whose right-click fill is painted, which is the busiest background the dot has to hold up against, and Beacon is the selected project, which draws the accent stripe on its left edge and no dot at all.',
+    'In the real-size strip: Almanac has the dot at rest, Cartography Data has the same dot on a project whose right-click fill is painted, which is the busiest background the dot has to hold up against, and Beacon is the selected project, which draws the accent stripe on its left edge and the dot on its icon at once.',
   ),
 );
 const reset = el('button', 'reset', `Back to the branch (${BRANCH.distance}px, ${BRANCH.size}px)`);

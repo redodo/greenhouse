@@ -5,8 +5,8 @@
 // is where the full name is stated, on every project. Selection's accent stripe
 // is a pseudo-element (styles.css .project-item.active::before), so it has no
 // DOM to assert on here. The unread dot is an element (.rail-unread), drawn on
-// the icon's left edge and only on an unselected project, so the two marks are
-// never drawn at the same time.
+// the icon's left edge of every project holding an unread request, the selected
+// one included, so an item can wear both marks at once.
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, waitFor } from '@testing-library/react';
@@ -123,10 +123,11 @@ describe('nav rail project markers', () => {
     await waitFor(() => expect(badges()).toEqual({}));
   });
 
-  it('dots a project holding an unread request, but never the selected one', async () => {
+  it('dots every project holding an unread request, the selected one included', async () => {
     installApi([
-      // p1 is the selected project: its unread request is bolded in the list
-      // beside the rail, which is why its icon gets no dot.
+      // p1 is the selected project, and gets the dot like any other: the bold
+      // title in the list beside the rail can be scrolled or filtered out of
+      // view, its icon cannot.
       makeTask({ id: 't1', project_id: 'p1', unread: 1 }),
       makeTask({ id: 't2', project_id: 'p2', unread: 1 }),
       makeTask({ id: 't3', project_id: 'p2', unread: 0 }),
@@ -134,7 +135,7 @@ describe('nav rail project markers', () => {
     ]);
     render(<App />);
     await waitFor(() => expect(railItem('Project Three')).toBeTruthy());
-    expect(dotted()).toEqual(['Project Two']);
+    expect(dotted()).toEqual(['Project One', 'Project Two']);
   });
 
   it('takes the dot off a project once its last unread request is read', async () => {
@@ -150,12 +151,13 @@ describe('nav rail project markers', () => {
     await waitFor(() => expect(dotted()).toEqual([]));
   });
 
-  it('drops a project\'s dot as it becomes the selected one', async () => {
+  it('keeps a project\'s dot as it becomes the selected one', async () => {
     installApi([makeTask({ id: 't1', project_id: 'p2', unread: 1 })]);
     render(<App />);
     await waitFor(() => expect(dotted()).toEqual(['Project Two']));
     fireEvent.click(railItem('Project Two')!);
-    await waitFor(() => expect(dotted()).toEqual([]));
+    await waitFor(() => expect(railItem('Project Two')!.classList.contains('active')).toBe(true));
+    expect(dotted()).toEqual(['Project Two']);
   });
 
   it('derives each project a stable tint hue from its name', async () => {
