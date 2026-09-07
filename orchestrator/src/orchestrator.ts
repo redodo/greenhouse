@@ -157,7 +157,7 @@ import {
   resolveLiveRevisionContainerfile,
 } from './live-revision.ts';
 import type { LaunchedRevision, LiveRevisionSource, LiveRevisionStatus } from './live-revision.ts';
-import { errorMessage } from './errors.ts';
+import { errorCode, errorMessage } from './errors.ts';
 
 const sleep = (ms: number) => new Promise<any>((r) => setTimeout(r, ms));
 const now = () => Date.now();
@@ -256,6 +256,12 @@ const SETUP_OUTPUT_MAX = 256 * 1024;
 
 const tailString = (s: string, max: number) => (s.length > max ? s.slice(s.length - max) : s);
 
+// Why a CLI the host was asked to spawn did not start, for the human. Node's
+// own wording, `spawn codex ENOENT`, says "not installed" only to a reader who
+// knows the errno names.
+const launchFailure = (cli: string, e: unknown) =>
+  `could not launch '${cli}': ${errorCode(e) === 'ENOENT' ? 'not installed, or not on PATH' : errorMessage(e)}`;
+
 // Append to a buffer that only ever gets read as its last `max` chars, dropping
 // anything older. Trimmed lazily at 2×max so a long stream pays one slice per
 // `max` chars streamed instead of one per chunk. Used wherever the orchestrator
@@ -266,11 +272,6 @@ const appendTail = (buf: string, chunk: string, max: number) => {
   const next = buf + chunk;
   return next.length > 2 * max ? next.slice(next.length - max) : next;
 };
-
-// Drop ANSI colour codes, so a TUI's coloured value (Codex's device code sits
-// inside a `\x1b[94m…\x1b[0m`) can be matched as the plain string it is.
-// eslint-disable-next-line no-control-regex
-const stripAnsi = (s: string) => s.replace(/\x1b\[[0-9;]*m/g, '');
 
 // Run one check's command inside the task container, capturing exit code +
 // output and killing it past `timeoutMs` (podman's run() has no timeout, so we
@@ -5119,6 +5120,10 @@ export class Orchestrator extends EventEmitter {
     proc.stderr.on('data', onChunk);
 
     const finish = () => {
+      // A launch that failed has reported itself from the 'error' handler;
+      // node then emits 'close' with the errno as the code (-2 for ENOENT),
+      // which is not a login result and must not be reported as one.
+      if (this.tokenSetupProc !== proc) return;
       this.tokenSetupProc = null;
       const token = extractToken(buf);
       if (token) {
@@ -5135,14 +5140,14 @@ export class Orchestrator extends EventEmitter {
 
     proc.on('error', (e) => {
       this.tokenSetupProc = null;
-      emit('failed', { error: `could not launch 'claude': ${e.message}` });
+      emit('failed', { error: launchFailure('claude', e) });
     });
     proc.on('close', finish);
 
     // safety timeout so a stalled browser login doesn't hang forever
     setTimeout(() => {
       if (this.tokenSetupProc === proc) proc.kill();
-    }, 5 * 60 * 1000);
+    }, 5 * 60 * 1000).unref();
 
     return { started: true };
   }
@@ -5203,6 +5208,10 @@ export class Orchestrator extends EventEmitter {
     proc.stderr.on('data', onChunk);
 
     const finish = (code: number | null) => {
+      // A launch that failed has reported itself from the 'error' handler;
+      // node then emits 'close' with the errno as the code (-2 for ENOENT),
+      // which is not a login result and must not be reported as one.
+      if (this.loginProc !== proc) return;
       this.loginProc = null;
       try {
         if (code !== 0) throw new Error(`login exited with code ${code}`);
@@ -5235,27 +5244,33 @@ export class Orchestrator extends EventEmitter {
     proc.on('error', (e) => {
       this.loginProc = null;
       cleanup();
-      emit('failed', { error: `could not launch 'claude': ${e.message}` });
+      emit('failed', { error: launchFailure('claude', e) });
     });
     proc.on('close', finish);
 
     // safety timeout so a stalled browser login doesn't hang forever
     setTimeout(() => {
       if (this.loginProc === proc) proc.kill();
-    }, 5 * 60 * 1000);
+    }, 5 * 60 * 1000).unref();
 
     return { started: true };
   }
 
   // The Codex counterpart of beginTokenSetup/beginLogin: sign in to a ChatGPT
-  // subscription with `codex login --device-auth`, which prints a verification
-  // URL and a one-time code (the UI shows both) and, once the human completes it
-  // in a browser, writes an auth.json we read into a new `codex` account. Run
-  // with CODEX_HOME pointed at a throwaway dir under the Greenhouse home so the
-  // host user's own ~/.codex is never read or written; the refresh token it
-  // holds then stays here on the host and only short-lived access tokens ever
-  // enter a container (codex-auth.ts). Emits `codex-login:setup` events
-  // mirroring token:setup's phases.
+  // subscription with `codex login`, which opens the browser itself on an OAuth
+  // authorize page, receives the redirect on a local server at
+  // http://localhost:1455/auth/callback and then writes an auth.json we read
+  // into a new `codex` account. The same page's URL is printed to stderr for a
+  // browser that did not open, and the UI shows it as the fallback link the
+  // way it shows the Claude flows' (it is an `oauth` URL, so extractUrl finds
+  // it). The CLI's other flow, `codex login --device-auth`, is for a machine
+  // with no browser and is not used here: it prints a URL and a one-time code
+  // to type on that page, and opens nothing. Run with CODEX_HOME pointed at a
+  // throwaway dir under the Greenhouse home so the host user's own ~/.codex is
+  // never read or written; the refresh token it holds then stays here on the
+  // host and only short-lived access tokens ever enter a container
+  // (codex-auth.ts). Emits `codex-login:setup` events mirroring token:setup's
+  // phases.
   beginCodexLogin({ label = '' }: { label?: string } = {}) {
     if (this.codexLoginProc) return { started: false, reason: 'already running' };
     const emit = (phase: string, extra: any = {}) => this.emit('codex-login:setup', { phase, ...extra });
@@ -5269,7 +5284,7 @@ export class Orchestrator extends EventEmitter {
     };
     let buf = '';
     let sent = false;
-    const proc = spawn('codex', ['login', '--device-auth'], {
+    const proc = spawn('codex', ['login'], {
       stdio: ['ignore', 'pipe', 'pipe'],
       env: { ...process.env, CODEX_HOME: scratchDir },
     });
@@ -5279,13 +5294,10 @@ export class Orchestrator extends EventEmitter {
     const onChunk = (d: string) => {
       buf = appendTail(buf, d, SETUP_OUTPUT_MAX);
       if (!sent) {
-        // The device flow prints a fixed verification URL and a one-time code
-        // (XXXX-XXXX); the human needs both.
-        const url = /https:\/\/auth\.openai\.com\/codex\/device\S*/.exec(buf)?.[0];
-        const code = /\b[A-Z0-9]{4}-[A-Z0-9]{4,}\b/.exec(stripAnsi(buf))?.[0];
-        if (url && code) {
+        const url = extractUrl(buf);
+        if (url) {
           sent = true;
-          emit('url', { url, code });
+          emit('url', { url }); // fallback link in case auto-open didn't fire
         }
       }
     };
@@ -5293,9 +5305,18 @@ export class Orchestrator extends EventEmitter {
     proc.stderr.on('data', onChunk);
 
     const finish = (exit: number | null) => {
+      // A launch that failed has reported itself from the 'error' handler;
+      // node then emits 'close' with the errno as the code (-2 for ENOENT),
+      // which is not a login result and must not be reported as one.
+      if (this.codexLoginProc !== proc) return;
       this.codexLoginProc = null;
       try {
-        if (exit !== 0) throw new Error(`login exited with code ${exit}`);
+        if (exit !== 0) {
+          // The CLI's last line says why (its local server's port 1455 being
+          // taken by another `codex login` is the likely one).
+          const last = buf.trim().split('\n').pop()?.trim();
+          throw new Error(`login exited with code ${exit}${last ? `: ${last}` : ''}`);
+        }
         const tokens = tokensFromAuthJson(JSON.parse(fs.readFileSync(path.join(scratchDir, 'auth.json'), 'utf8')));
         if (!tokens) throw new Error('no credentials written; login did not complete');
         const acct: CodexLoginAccount = {
@@ -5322,13 +5343,14 @@ export class Orchestrator extends EventEmitter {
     proc.on('error', (e) => {
       this.codexLoginProc = null;
       cleanup();
-      emit('failed', { error: `could not launch 'codex': ${e.message}` });
+      emit('failed', { error: launchFailure('codex', e) });
     });
     proc.on('close', finish);
 
+    // safety timeout so a stalled browser login doesn't hang forever
     setTimeout(() => {
       if (this.codexLoginProc === proc) proc.kill();
-    }, 15 * 60 * 1000); // the device code's own 15-minute expiry
+    }, 15 * 60 * 1000).unref();
 
     return { started: true };
   }
