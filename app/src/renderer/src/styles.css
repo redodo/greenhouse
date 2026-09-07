@@ -283,18 +283,26 @@ html[data-fullscreen] {
 /* Non-purple themes — a hue rotation of the purple palette. The saturation and
    lightness of each stop are lifted straight from the purple values above (so
    bg / panel / border still read as the "same" material at different depths);
-   only the HUE rotates, driven by each theme's --hue (with --sat toning the
-   warm hues down a touch so they read as calm dark chrome, not an alert).
-   Purple isn't in this group — it keeps its exact literals in :root, so
+   only the HUE rotates, driven by each theme's --theme-hue (with --theme-sat
+   toning the warm hues down a touch so they read as calm dark chrome, not an
+   alert). Purple isn't in this group — it keeps its exact literals in :root, so
    selecting it restores the original palette precisely. Keep the theme keys in
-   sync with THEME_OPTIONS in themes.ts. */
+   sync with THEME_OPTIONS in themes.ts.
+
+   The pair is prefixed where the tokens above are not because a bare `--sat`
+   is what @excalidraw/excalidraw's stylesheet declares on :root, for its
+   safe-area inset. That sheet is attached the first time a drawing opens,
+   after this one, and at equal specificity the later declaration wins: every
+   hsl() below then multiplied its saturation by 0px, and each surface it fed
+   went transparent. vendor-css.test.ts keeps the two sheets' root-level names
+   disjoint. */
 [data-theme='blue'] {
-  --hue: 218;
-  --sat: 1;
+  --theme-hue: 218;
+  --theme-sat: 1;
 }
 [data-theme='green'] {
-  --hue: 145;
-  --sat: 0.95;
+  --theme-hue: 145;
+  --theme-sat: 0.95;
   /* Green's surfaces sit lighter than the other rotations at the same HSL
      stops, so the shared :root foregrounds land under AA on this one theme. */
   --muted: #c0dbb0;
@@ -302,26 +310,26 @@ html[data-fullscreen] {
   --status-error: #f89191;
 }
 [data-theme='red'] {
-  --hue: 356;
-  --sat: 0.9;
+  --theme-hue: 356;
+  --theme-sat: 0.9;
 }
 [data-theme='orange'] {
-  --hue: 26;
-  --sat: 0.95;
+  --theme-hue: 26;
+  --theme-sat: 0.95;
 }
 /* Slate gray — the same ramp as the hue themes above, but with the saturation
    dialed almost all the way down so the cool blue hue survives only as a faint
    tint over what reads as neutral gray chrome. */
 [data-theme='slate'] {
-  --hue: 215;
-  --sat: 0.22;
+  --theme-hue: 215;
+  --theme-sat: 0.22;
 }
-/* Purple doesn't need --hue/--sat for its own (dark) palette — it keeps the
-   :root literals above — but the light-mode block below rotates by hue for
-   every theme including purple, so it needs the pair defined too. */
+/* Purple doesn't need --theme-hue/--theme-sat for its own (dark) palette — it
+   keeps the :root literals above — but the light-mode block below rotates by
+   hue for every theme including purple, so it needs the pair defined too. */
 [data-theme='purple'] {
-  --hue: 262;
-  --sat: 1;
+  --theme-hue: 262;
+  --theme-sat: 1;
 }
 /* Charcoal (dark) — neutral gray chrome: no hue at all, where slate above keeps
    a faint cool tint. It is also deliberately the DARKEST theme on offer, in
@@ -332,12 +340,12 @@ html[data-fullscreen] {
    void because the separation is carried by the panels and borders above the
    black base, not by the base itself. Its light half is the block further down
    (the generic [data-mode='light'] ramp is far too bright for it), so unlike
-   the hue themes, --hue/--sat here only feed the swatch. Tokens not restated
-   (accent, activity chrome, diff washes, status colors) are hue-neutral enough
-   in :root to sit on gray as they are. */
+   the hue themes, --theme-hue/--theme-sat here only feed the swatch. Tokens not
+   restated (accent, activity chrome, diff washes, status colors) are
+   hue-neutral enough in :root to sit on gray as they are. */
 [data-theme='charcoal'] {
-  --hue: 0;
-  --sat: 0;
+  --theme-hue: 0;
+  --theme-sat: 0;
   --bg: #000000;
   --panel: #0d0d0d;
   --panel2: #171717;
@@ -372,8 +380,8 @@ html[data-fullscreen] {
    its own [data-theme='gruvbox'][data-mode='light'] block after the generic
    light block, so it wins on specificity. */
 [data-theme='gruvbox'] {
-  --hue: 42;
-  --sat: 0.9;
+  --theme-hue: 42;
+  --theme-sat: 0.9;
   --bg: #1d2021; /* bg0_hard — deepest */
   --panel: #282828; /* bg0 */
   --panel2: #3c3836; /* bg1 */
@@ -415,8 +423,8 @@ html[data-fullscreen] {
    palette rather than a hue rotation; the light variant is the base3→base2
    block further down. */
 [data-theme='solarized'] {
-  --hue: 193;
-  --sat: 0.7;
+  --theme-hue: 193;
+  --theme-sat: 0.7;
   --bg: #002b36; /* base03 */
   --panel: #073642; /* base02 */
   --panel2: #0d4450;
@@ -457,8 +465,8 @@ html[data-fullscreen] {
    purple/pink/cyan accent family. Light variant below is the official "Alucard"
    palette. */
 [data-theme='dracula'] {
-  --hue: 265;
-  --sat: 0.9;
+  --theme-hue: 265;
+  --theme-sat: 0.9;
   --bg: #282a36;
   --panel: #2f313f;
   --panel2: #3b3e50;
@@ -498,8 +506,8 @@ html[data-fullscreen] {
 /* Nord (dark) — the Polar Night surfaces (nord0→nord3) with Frost accents and
    the Aurora status colors. Light variant below uses the Snow Storm palette. */
 [data-theme='nord'] {
-  --hue: 220;
-  --sat: 0.28;
+  --theme-hue: 220;
+  --theme-sat: 0.28;
   --bg: #2e3440; /* nord0 */
   --panel: #3b4252; /* nord1 */
   --panel2: #434c5e; /* nord2 */
@@ -540,8 +548,8 @@ html[data-fullscreen] {
    is the warm orange so it stays distinct from the pink/green/red status set;
    light variant below darkens each accent for a cream background. */
 [data-theme='monokai'] {
-  --hue: 32;
-  --sat: 0.98;
+  --theme-hue: 32;
+  --theme-sat: 0.98;
   --bg: #272822;
   --panel: #2f302a;
   --panel2: #3c3d34;
@@ -581,8 +589,8 @@ html[data-fullscreen] {
 /* One Dark (dark) — Atom's #282c34 surfaces and #abb2bf foreground with the
    signature blue accent; light variant below is Atom's One Light palette. */
 [data-theme='onedark'] {
-  --hue: 207;
-  --sat: 0.82;
+  --theme-hue: 207;
+  --theme-sat: 0.82;
   --bg: #282c34;
   --panel: #2f343f;
   --panel2: #3a4150;
@@ -627,8 +635,8 @@ html[data-fullscreen] {
    the other themes' so pass/fail/info reads clearly at small sizes. Light
    variant is the inverse: pure white base, pure black text/borders. */
 [data-theme='high-contrast'] {
-  --hue: 50;
-  --sat: 1;
+  --theme-hue: 50;
+  --theme-sat: 1;
   --bg: #000000;
   --panel: #121212;
   --panel2: #1e1e1e;
@@ -673,69 +681,69 @@ html[data-fullscreen] {
 [data-theme='red'],
 [data-theme='orange'],
 [data-theme='slate'] {
-  --bg: hsl(var(--hue) calc(68% * var(--sat)) 5%);
-  --panel: hsl(var(--hue) calc(59% * var(--sat)) 12%);
-  --panel2: hsl(var(--hue) calc(50% * var(--sat)) 20%);
-  --border: hsl(var(--hue) calc(43% * var(--sat)) 29%);
-  --surface-hover: hsl(var(--hue) calc(46% * var(--sat)) 28%);
+  --bg: hsl(var(--theme-hue) calc(68% * var(--theme-sat)) 5%);
+  --panel: hsl(var(--theme-hue) calc(59% * var(--theme-sat)) 12%);
+  --panel2: hsl(var(--theme-hue) calc(50% * var(--theme-sat)) 20%);
+  --border: hsl(var(--theme-hue) calc(43% * var(--theme-sat)) 29%);
+  --surface-hover: hsl(var(--theme-hue) calc(46% * var(--theme-sat)) 28%);
   /* Rail sits BELOW --panel (12%), between it and --bg (5%), so the nav strip
      reads as distinct from the sidebar rather than blending into it; --rail-hover
      lands between the rail and --panel2 (20%) so a hovered item reads as a
      highlight. (An earlier 12% rail matched --panel and washed the two together.) */
-  --nav-rail: hsl(var(--hue) calc(45% * var(--sat)) 8%);
-  --rail-hover: hsl(var(--hue) calc(45% * var(--sat)) 14%);
-  --scrollbar-hover: hsl(var(--hue) calc(30% * var(--sat)) 42%);
-  --scrollbar-active: hsl(var(--hue) calc(27% * var(--sat)) 54%);
-  --muted-tint: hsl(var(--hue) calc(27% * var(--sat)) 62%);
-  --muted-tint-dim: hsl(var(--hue) calc(22% * var(--sat)) 37%);
-  --code-bg: hsl(var(--hue) calc(77% * var(--sat)) 7%);
-  --code-bg-alt: hsl(var(--hue) calc(68% * var(--sat)) 10%);
-  --file-head-bg: hsl(var(--hue) calc(72% * var(--sat)) 8%);
-  --stripe: hsl(var(--hue) calc(76% * var(--sat)) 8%);
-  --badge-bg: hsl(var(--hue) calc(35% * var(--sat)) 27%);
-  --badge-fg: hsl(var(--hue) calc(66% * var(--sat)) 85%);
+  --nav-rail: hsl(var(--theme-hue) calc(45% * var(--theme-sat)) 8%);
+  --rail-hover: hsl(var(--theme-hue) calc(45% * var(--theme-sat)) 14%);
+  --scrollbar-hover: hsl(var(--theme-hue) calc(30% * var(--theme-sat)) 42%);
+  --scrollbar-active: hsl(var(--theme-hue) calc(27% * var(--theme-sat)) 54%);
+  --muted-tint: hsl(var(--theme-hue) calc(27% * var(--theme-sat)) 62%);
+  --muted-tint-dim: hsl(var(--theme-hue) calc(22% * var(--theme-sat)) 37%);
+  --code-bg: hsl(var(--theme-hue) calc(77% * var(--theme-sat)) 7%);
+  --code-bg-alt: hsl(var(--theme-hue) calc(68% * var(--theme-sat)) 10%);
+  --file-head-bg: hsl(var(--theme-hue) calc(72% * var(--theme-sat)) 8%);
+  --stripe: hsl(var(--theme-hue) calc(76% * var(--theme-sat)) 8%);
+  --badge-bg: hsl(var(--theme-hue) calc(35% * var(--theme-sat)) 27%);
+  --badge-fg: hsl(var(--theme-hue) calc(66% * var(--theme-sat)) 85%);
 }
 /* Light mode — an independent axis from the theme picker above (main.tsx
    applies it as a separate `data-mode` attribute, not folded into
    `data-theme`), so any theme's hue still tints the surfaces while flipping
-   to light. Uses the same var(--hue)/var(--sat) ramp as the dark hue themes
-   above but with an inverted lightness curve; --text/--muted/--accent DO
-   change here (unlike the dark hue rotation) since the fixed dark-palette
+   to light. Uses the same var(--theme-hue)/var(--theme-sat) ramp as the dark
+   hue themes above but with an inverted lightness curve; --text/--muted/--accent
+   DO change here (unlike the dark hue rotation) since the fixed dark-palette
    values would be illegible on a light background. */
 [data-mode='light'] {
-  --bg: hsl(var(--hue) calc(45% * var(--sat)) 97%);
-  --panel: hsl(var(--hue) calc(40% * var(--sat)) 92%);
-  --panel2: hsl(var(--hue) calc(35% * var(--sat)) 86%);
-  --border: hsl(var(--hue) calc(30% * var(--sat)) 74%);
-  --surface-hover: hsl(var(--hue) calc(35% * var(--sat)) 80%);
+  --bg: hsl(var(--theme-hue) calc(45% * var(--theme-sat)) 97%);
+  --panel: hsl(var(--theme-hue) calc(40% * var(--theme-sat)) 92%);
+  --panel2: hsl(var(--theme-hue) calc(35% * var(--theme-sat)) 86%);
+  --border: hsl(var(--theme-hue) calc(30% * var(--theme-sat)) 74%);
+  --surface-hover: hsl(var(--theme-hue) calc(35% * var(--theme-sat)) 80%);
   /* Unlike dark mode (nav-rail slightly LIGHTER than --panel), the rail here
      is darker than both --panel and --panel2 — on a light bg, a rail this
      close to white just reads as more of the same background instead of a
      distinct nav strip; darker grounds it, and keeps .rail-item:hover's
      lighter --panel2 reading as a highlight either way. */
-  --nav-rail: hsl(var(--hue) calc(35% * var(--sat)) 78%);
-  --rail-hover: hsl(var(--hue) calc(35% * var(--sat)) 82%);
+  --nav-rail: hsl(var(--theme-hue) calc(35% * var(--theme-sat)) 78%);
+  --rail-hover: hsl(var(--theme-hue) calc(35% * var(--theme-sat)) 82%);
   /* Darkens where dark mode's lightens (see :root), because the surfaces those
      bars sit on are the light end of the palette here. Every light theme gets
      this one, the literal-palette themes below included: they override the
      tokens they retune, and which way a track steps isn't one of them. */
   --usage-track: rgba(0, 0, 0, 0.16);
-  --scrollbar-hover: hsl(var(--hue) calc(25% * var(--sat)) 62%);
-  --scrollbar-active: hsl(var(--hue) calc(25% * var(--sat)) 52%);
-  --muted-tint: hsl(var(--hue) calc(20% * var(--sat)) 42%);
-  --muted-tint-dim: hsl(var(--hue) calc(15% * var(--sat)) 62%);
-  --code-bg: hsl(var(--hue) calc(20% * var(--sat)) 99%);
-  --code-bg-alt: hsl(var(--hue) calc(25% * var(--sat)) 95%);
-  --file-head-bg: hsl(var(--hue) calc(25% * var(--sat)) 93%);
-  --stripe: hsl(var(--hue) calc(25% * var(--sat)) 94%);
-  --badge-bg: hsl(var(--hue) calc(30% * var(--sat)) 84%);
-  --badge-fg: hsl(var(--hue) calc(60% * var(--sat)) 27%);
+  --scrollbar-hover: hsl(var(--theme-hue) calc(25% * var(--theme-sat)) 62%);
+  --scrollbar-active: hsl(var(--theme-hue) calc(25% * var(--theme-sat)) 52%);
+  --muted-tint: hsl(var(--theme-hue) calc(20% * var(--theme-sat)) 42%);
+  --muted-tint-dim: hsl(var(--theme-hue) calc(15% * var(--theme-sat)) 62%);
+  --code-bg: hsl(var(--theme-hue) calc(20% * var(--theme-sat)) 99%);
+  --code-bg-alt: hsl(var(--theme-hue) calc(25% * var(--theme-sat)) 95%);
+  --file-head-bg: hsl(var(--theme-hue) calc(25% * var(--theme-sat)) 93%);
+  --stripe: hsl(var(--theme-hue) calc(25% * var(--theme-sat)) 94%);
+  --badge-bg: hsl(var(--theme-hue) calc(30% * var(--theme-sat)) 84%);
+  --badge-fg: hsl(var(--theme-hue) calc(60% * var(--theme-sat)) 27%);
   --text: #282018;
   /* Not green: dark mode's sage works because it's a deliberate accent against
      near-black surfaces, but the same hue read as an odd, muddy green on a
      white panel. Tie it to the theme hue instead, like the surface tokens
      above, so it reads as "quiet chrome" rather than a stray color. */
-  --muted: hsl(var(--hue) calc(18% * var(--sat)) 29%);
+  --muted: hsl(var(--theme-hue) calc(18% * var(--theme-sat)) 29%);
   --accent: #a73200;
   --activity-bg: #fbe4c8;
   --activity-bg2: #f7d5a8;
@@ -767,8 +775,8 @@ html[data-fullscreen] {
   /* Both row fills are their own stops here rather than --panel2/--surface-hover:
      on this ramp those two sit close enough together (1.07:1 on solarized) that
      a hovered and a selected row read as the same row. */
-  --row-hover: hsl(var(--hue) calc(35% * var(--sat)) 84%);
-  --row-selected: hsl(var(--hue) calc(38% * var(--sat)) 75%);
+  --row-hover: hsl(var(--theme-hue) calc(35% * var(--theme-sat)) 84%);
+  --row-selected: hsl(var(--theme-hue) calc(38% * var(--theme-sat)) 75%);
   /* Light mode wants dark dots for the same reason dark mode wants light
      ones: 3:1 against surfaces that reach #fff. */
   --dot-draft: #53585e;

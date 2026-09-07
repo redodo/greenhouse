@@ -74,12 +74,13 @@ very little), so faithfulness and AA genuinely pull against each other there.
 ### 3a. The selected row is the weakest thing in the list
 
 `[data-mode='light'] .task-item.active` sets its fill to
-`hsl(var(--hue) calc(32% * var(--sat)) 83%)`. That number was chosen against the
-*generic* light ramp, where `--panel` is 92% and `--panel2` is 86%, so 83% slots
-neatly below both. Eight light themes (Charcoal, Gruvbox, Solarized, Dracula,
-Nord, Monokai, One Dark, High Contrast) replace those surfaces with literal
-palettes while still defining `--hue`/`--sat` for their swatch, so they inherit
-an 83% stop that has nothing to do with the surfaces underneath it.
+`hsl(var(--theme-hue) calc(32% * var(--theme-sat)) 83%)`. That number was chosen
+against the *generic* light ramp, where `--panel` is 92% and `--panel2` is 86%,
+so 83% slots neatly below both. Eight light themes (Charcoal, Gruvbox, Solarized,
+Dracula, Nord, Monokai, One Dark, High Contrast) replace those surfaces with
+literal palettes while still defining `--theme-hue`/`--theme-sat` for their
+swatch, so they inherit an 83% stop that has nothing to do with the surfaces
+underneath it.
 
 | Palette | selected fill vs panel | vs the hover fill | what that looks like |
 | --- | --- | --- | --- |
