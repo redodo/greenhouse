@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# Headless capture of the rail popover's hover bridge (hover-bridge.ts): a real
-# pointer walked from the rail item, diagonally across the 8px gap, into the
-# popover and onto its button — the gesture the popover used to die under.
+# Headless capture of the status-bar popover's hover bridge (hover-bridge.ts):
+# a real pointer walked from the usage item, diagonally across the 8px gap, into
+# the popover and onto its refresh button, the gesture the popover used to die
+# under.
 #
 # The moves are real Input.dispatchMouseEvent events, so Chromium's own hit
 # testing drives the shipped mouseenter/mouseleave handlers; CDP screenshots
@@ -35,7 +36,7 @@ import { run } from './scripts/lib/cdp.mjs';
 
 await run(async (page) => {
   await page.setViewport({ width: 560, height: 420 });
-  await page.waitFor(`!!document.querySelector('.rail-claude-update')`, { what: 'the rail widget' });
+  await page.waitFor(`!!document.querySelector('.rail-usage')`, { what: 'the usage widget' });
 
   const move = (x, y) => page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y });
   const open = () => page.evalJs(`!!document.querySelector('.usage-popover')`);
@@ -50,21 +51,21 @@ await run(async (page) => {
     addEventListener('mousemove', (e) => { c.style.transform = 'translate(' + (e.clientX - 3) + 'px,' + (e.clientY - 1) + 'px)'; }, true);
   })()`);
 
-  // Hover the rail item, then take one clip that fits every frame of the
+  // Hover the bar item, then take one clip that fits every frame of the
   // travel: the item, the gap and the popover it opens.
-  const item = await page.centerOf('.rail-claude-update');
+  const item = await page.centerOf('.rail-usage');
   await move(item.x, item.y);
   await page.wait(300);
-  if (!(await open())) throw new Error('hovering the rail item did not open the popover');
-  const clip = await page.clipOfAll(['.rail-claude-update', '.usage-popover'], { pad: 16, scale: 2 });
-  const btn = await page.centerOf('.claude-update-btn');
+  if (!(await open())) throw new Error('hovering the bar item did not open the popover');
+  const clip = await page.clipOfAll(['.rail-usage', '.usage-popover'], { pad: 16, scale: 2 });
+  const btn = await page.centerOf('.usage-refresh-btn');
 
   const dir = process.env.FRAMEDIR;
   let n = 0;
   const frame = async () => page.shot(`${dir}/${String(++n).padStart(5, '0')}.png`, { clip });
 
-  for (let i = 0; i < 6; i++) await frame(); // a beat at rest on the rail item
-  // The travel: out of the rail item, across the gap, down to the button —
+  for (let i = 0; i < 6; i++) await frame(); // a beat at rest on the bar item
+  // The travel: out of the bar item, across the gap, down to the button,
   // the diagonal that makes the pointer leave the item before it arrives.
   const steps = 16;
   const trace = [];
@@ -80,7 +81,9 @@ await run(async (page) => {
   await page.wait(350);
   const landed = await page.evalJs(`(() => {
     const p = document.querySelector('.usage-popover');
-    return !!p && /Up to date/.test(p.textContent);
+    // The harness's refresh stamps the fetch, so the foot stops saying "Not
+    // yet fetched" only if the click reached the button.
+    return !!p && /Last updated/.test(p.textContent);
   })()`);
   await page.shot(process.env.OUT_PATH, { clip });
   for (let i = 0; i < 14; i++) await frame(); // hold on the result

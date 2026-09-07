@@ -12,8 +12,7 @@ import { agoText } from './time-ago';
 // states three things left to right: what kind of container it is, which project
 // it belongs to, and what it is working on (all three are podman labels the
 // container was created with, see orchestrator/src/containers.ts). Same
-// hover-popover shape as UsageBars and ClaudeCodeUpdate, so the three read as
-// one family.
+// hover-popover shape as UsageBars, so the two read as one family.
 //
 // A request between turns is `podman pause`d rather than stopped, so it is
 // counted and listed here with its own "Paused" status: the point of the

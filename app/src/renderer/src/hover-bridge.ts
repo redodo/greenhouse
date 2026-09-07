@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef } from 'react';
 
 // A hover popover that sits in a *gap* beside its trigger (the status bar's
-// usage and Claude widgets: 8px above the item) can't be reached with
+// usage and container widgets: 8px above the item) can't be reached with
 // the pointer if leaving the trigger closes it — by the time the pointer has
 // crossed the gap the popover is gone, and any button inside it is
 // unclickable. The fix is the one Amazon's mega-menu made familiar: while the

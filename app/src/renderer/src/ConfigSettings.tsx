@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import type { Config, NarrationStatus } from './env';
 import ClaudeLogin from './ClaudeLogin';
+import ClaudeCodeUpdate from './ClaudeCodeUpdate';
 import PathAutocomplete from './PathAutocomplete';
 import { useClosing } from './exit-anim';
 import FontField from './FontField';
@@ -82,9 +83,11 @@ const LOADING_INDICATOR_OPTIONS: { key: string; label: string; hint: string }[] 
 
 // 'login' first, and the default: without a Claude account nothing here can run
 // a task at all, so it's both the first thing a new install needs and where the
-// no-token banner and the usage popover's "Add one" link land.
+// no-token banner and the usage popover's "Add one" link land. 'claude' beside
+// it: the CLI those accounts run is the next thing about Claude to settle.
 const SECTIONS: { key: string; label: string }[] = [
   { key: 'login', label: 'Claude login' },
+  { key: 'claude', label: 'Claude Code' },
   { key: 'project', label: 'Project settings' },
   { key: 'agent', label: 'Agent settings' },
   { key: 'review', label: 'Code review' },
@@ -142,6 +145,7 @@ function ConfigForm({
   const [devMode, setDevMode] = useState(false);
   const [apiEnabled, setApiEnabled] = useState(false);
   const [heapSnapshotOnOom, setHeapSnapshotOnOom] = useState(false);
+  const [claudeAutoUpdate, setClaudeAutoUpdate] = useState(true);
   const [saved, setSaved] = useState(false);
   const [section, setSection] = useState(SECTIONS[0].key);
 
@@ -186,6 +190,7 @@ function ConfigForm({
       setDevMode(c.settings.devMode === true);
       setApiEnabled(c.settings.apiEnabled === true);
       setHeapSnapshotOnOom(c.settings.heapSnapshotOnOom === true);
+      setClaudeAutoUpdate(c.settings.claudeAutoUpdate !== false);
     };
     window.api.getConfig().then(apply);
     // Only the main process knows the platform, so the placeholder for an unset
@@ -448,6 +453,15 @@ function ConfigForm({
     setConfig(c);
   };
 
+  // Apply-immediately: the orchestrator reads it at its next version check, and
+  // switching it on runs that check there and then (Orchestrator#saveSettings),
+  // so an update it already found is installed without waiting for the poll.
+  const chooseClaudeAutoUpdate = async (enabled: boolean) => {
+    setClaudeAutoUpdate(enabled);
+    const c = await window.api.saveSettings({ claudeAutoUpdate: enabled });
+    setConfig(c);
+  };
+
   return (
     <>
       <div className="modal-head">
@@ -473,6 +487,28 @@ function ConfigForm({
 
         <div className="config-content">
           {section === 'login' && <ClaudeLogin />}
+
+          {section === 'claude' && (
+            <>
+              <label className="field-label">Claude Code in the sandbox image</label>
+              <ClaudeCodeUpdate />
+
+              <label className="checkbox-field">
+                <input
+                  type="checkbox"
+                  checked={claudeAutoUpdate}
+                  onChange={(e) => chooseClaudeAutoUpdate(e.target.checked)}
+                />
+                <span>
+                  Update automatically
+                  <span className="hint">
+                    Rebuild the sandbox image onto a newer release as soon as the check finds
+                    one. Off leaves that to the button above. Applies immediately.
+                  </span>
+                </span>
+              </label>
+            </>
+          )}
 
           {section === 'project' && (
             <>

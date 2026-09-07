@@ -102,8 +102,8 @@ export function ContainersIcon(): React.ReactElement {
   );
 }
 
-// Claude Code version nav-rail icon: an up arrow in a circle, for the
-// sidebar's update-available indicator (ClaudeCodeUpdate.tsx).
+// Claude Code version icon: an up arrow in a circle, for Configuration → Claude
+// Code's update-available state (ClaudeCodeUpdate.tsx).
 export function UpdateIcon(): React.ReactElement {
   return (
     <svg
@@ -125,9 +125,9 @@ export function UpdateIcon(): React.ReactElement {
   );
 }
 
-// Claude Code version nav-rail icon for "installed version is current": the
-// same circle as UpdateIcon with a checkmark in it, so the rail distinguishes
-// up-to-date from update-available at a glance (ClaudeCodeUpdate.tsx).
+// Claude Code version icon for "installed version is current": the same circle
+// as UpdateIcon with a checkmark in it, so the card distinguishes up-to-date
+// from update-available at a glance (ClaudeCodeUpdate.tsx).
 export function VersionCurrentIcon(): React.ReactElement {
   return (
     <svg
@@ -148,7 +148,7 @@ export function VersionCurrentIcon(): React.ReactElement {
   );
 }
 
-// Claude Code version nav-rail icon for "we don't know": the check is a claim
+// Claude Code version icon for "we don't know": the check is a claim
 // we can't make while the check is in flight, has failed, or the sandbox image
 // has never been built — so the circle gets a question mark instead.
 export function VersionUnknownIcon(): React.ReactElement {

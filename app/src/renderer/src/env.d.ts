@@ -51,11 +51,14 @@ export type AccountUsage = UsageStatus & { accountId: string | null; label: stri
 // Claude Code CLI version freshness (installed-in-sandbox-image vs. npm's
 // `latest`) — see orchestrator/src/claude-version.ts. installed/latest are
 // null when that data isn't available yet (image not built, registry
-// unreachable — see `error`).
+// unreachable, see `error`). `updating` is true while the orchestrator is
+// rebuilding the image onto a newer version, whether the Update button or the
+// automatic update asked for it.
 export type ClaudeUpdateStatus = {
   installed: string | null;
   latest: string | null;
   updateAvailable: boolean;
+  updating: boolean;
   error: string | null;
   fetchedAt: number | null;
 };
@@ -764,6 +767,10 @@ export type AppSettings = {
   // and stops the socket as this is toggled.
   apiEnabled: boolean;
   heapSnapshotOnOom: boolean;
+  // Install a newer Claude Code CLI into the sandbox image as soon as the
+  // orchestrator's version check finds one (Configuration → Claude Code). On
+  // by default; off leaves the update to that section's button.
+  claudeAutoUpdate: boolean;
   lastProjectId: string;
 };
 

@@ -60,7 +60,7 @@ await run(async (page) => {
 
   // 1. No account yet: the warning state the Token rail item used to show.
   await page.shot(barOut, {
-    clip: await page.clipOfAll(['.rail-claude-update', '.rail-config'], { pad: 8, scale: 3 }),
+    clip: await page.clipOfAll(['.rail-usage', '.rail-config'], { pad: 8, scale: 3 }),
   });
   console.log('wrote', barOut);
 

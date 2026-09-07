@@ -26,6 +26,14 @@ function installApi(accounts: Account[] = []) {
     beginTokenSetup: vi.fn().mockResolvedValue({ started: true }),
     beginLogin: vi.fn().mockResolvedValue({ started: true }),
     removeAccount: vi.fn().mockResolvedValue(accounts),
+    claudeUpdateStatus: vi.fn().mockResolvedValue({
+      installed: '2.1.212',
+      latest: '2.1.212',
+      updateAvailable: false,
+      updating: false,
+      error: null,
+      fetchedAt: 1,
+    }),
     onEvent: vi.fn(() => () => {}),
   };
   (window as unknown as { api: typeof api }).api = api;
@@ -70,6 +78,30 @@ describe('Configuration sections', () => {
 
     fireEvent.click(screen.getByRole('tab', { name: 'Fonts and theme' }));
     expect(screen.queryByRole('button', { name: 'Save' })).toBeNull();
+  });
+
+  // The Claude Code version check used to be a status-bar widget; it is a
+  // Configuration section now, second in the nav, with the automatic update's
+  // switch under the card. The switch reads the setting the orchestrator
+  // defaults to on (orchestrator/src/settings.ts) and saves it on its own.
+  it('shows the Claude Code version card and the automatic update switch', async () => {
+    const api = installApi();
+    api.getConfig.mockResolvedValue(makeConfig({ settings: { claudeAutoUpdate: true } }));
+    render(<ConfigSettings onClose={() => {}} />);
+    await act(async () => {});
+
+    const tab = screen.getByRole('tab', { name: 'Claude Code' });
+    expect(screen.getAllByRole('tab')[1]).toBe(tab);
+    fireEvent.click(tab);
+    expect(await screen.findByText('Up to date')).toBeInTheDocument();
+    // Apply-immediately, like every other switch in this modal.
+    expect(screen.queryByRole('button', { name: 'Save' })).toBeNull();
+
+    const box = screen.getByRole('checkbox', { name: /Update automatically/ });
+    expect(box).toBeChecked();
+    fireEvent.click(box);
+    await act(async () => {});
+    expect(api.saveSettings).toHaveBeenCalledWith({ claudeAutoUpdate: false });
   });
 
   // The Greenhouse API is off on a fresh install and switched on here, which is

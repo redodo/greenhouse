@@ -302,6 +302,7 @@ export function makeSettings(overrides: Partial<AppSettings> = {}): AppSettings 
     devMode: false,
     apiEnabled: false,
     heapSnapshotOnOom: false,
+    claudeAutoUpdate: false,
     lastProjectId: '',
     ...overrides,
   };

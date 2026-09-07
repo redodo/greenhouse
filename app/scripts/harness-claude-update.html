@@ -1,8 +1,10 @@
 <!doctype html>
 <!--
-  Harness for the sidebar's Claude Code version widget (ClaudeCodeUpdate.tsx):
-  the REAL widget in a real `.nav-rail` on a stubbed IPC layer. `?state=update`
-  is an available update, `?state=current` an up-to-date install, and
+  Harness for Configuration → Claude Code: the REAL Configuration popout
+  (ConfigSettings.tsx's ConfigWindow) on a stubbed IPC layer, opened on the
+  section holding the version card (ClaudeCodeUpdate.tsx) and the automatic
+  update's switch. `?state=update` is an available update, `?state=updating`
+  that update's rebuild running, `?state=current` an up-to-date install, and
   `?state=unknown` a version we can't report — see harness-claude-update.tsx.
   ./harness-claude-update.bundle.js is built on the fly by
   scripts/screenshot-claude-update.sh (esbuild, gitignored); not checked in.
@@ -22,6 +24,23 @@
         background: var(--bg);
         color: var(--text);
         font-family: 'IBM Plex Sans', system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      }
+      /* The config window at its real popout size. Harness furniture, and nothing
+         here styles anything the app ships. */
+      .harness-row {
+        display: flex;
+        align-items: flex-start;
+        padding: 16px;
+        height: 100%;
+        box-sizing: border-box;
+      }
+      .harness-row > .config-window {
+        width: 600px;
+        height: 520px;
+        flex: none;
+        border: 1px solid var(--border);
+        border-radius: 12px;
+        overflow: hidden;
       }
     </style>
   </head>

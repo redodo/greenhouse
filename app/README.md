@@ -520,7 +520,7 @@ bash scripts/screenshot-search-affordance.sh out.gif                 # hover a w
 bash scripts/screenshot-lsp-build.sh out.gif                         # a peek waiting out its project image build, with the build's log streaming in the sheet
 bash scripts/screenshot-lsp-commit-peek.sh out.png                   # a peek taken commit by commit, resolved at head, beside what the same click used to resolve
 bash scripts/screenshot-image-build.sh out.gif                       # a request waiting out its container image build, the log streaming under "Building podman container…"
-bash scripts/screenshot-claude-update.sh out.png                      # the sidebar's Claude Code version rail glyph in each of its three states
+bash scripts/screenshot-claude-update.sh out.png                      # Configuration → Claude Code: the version card in each of its states, and the automatic update's switch
 bash scripts/screenshot-usage-hold.sh out.png                        # hold `u` → the usage rail item highlights and its details open, release → gone
 bash scripts/screenshot-terminal.sh out.gif                          # the header's Terminal action, the emulator setting, and an integrated request without it
 bash scripts/screenshot-composer-draft.sh out.gif                    # type a reply → switch requests → switch back, the unsent reply still there

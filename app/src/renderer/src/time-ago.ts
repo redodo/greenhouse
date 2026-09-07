@@ -1,6 +1,7 @@
-// Shared "how long ago was this fetched" phrasing for the nav-rail popovers
-// (UsageBars, ClaudeCodeUpdate) — both report the age of a cached
-// orchestrator-side poll, so they say it the same way.
+// Shared "how long ago was this fetched" phrasing for the status-bar popovers
+// (UsageBars, ContainerStatus) and Configuration's version card
+// (ClaudeCodeUpdate): each reports the age of a cached orchestrator-side poll,
+// so they say it the same way.
 export function agoText(fetchedAt: number | null, nowMs: number): string {
   if (!fetchedAt) return 'never';
   const diff = nowMs - fetchedAt;

@@ -10,7 +10,6 @@ import React, {
 } from 'react';
 import type { Config, Project, Task, TaskUpdate, TaskUsage, TokenStatus } from './env';
 import UsageBars from './UsageBars';
-import ClaudeCodeUpdate from './ClaudeCodeUpdate';
 import ContainerStatus from './ContainerStatus';
 import ServerCrashBanner from './ServerCrashBanner';
 import Chalkboard from './Chalkboard';
@@ -2223,7 +2222,7 @@ export default function App({ projectId }: { projectId?: string }): React.ReactE
           <div className="status-bar-items">
             {/* Claude login is Configuration's first section, so the item that
                 opens it shows the missing-token warning the Token item used to:
-                the same tinted-icon + dot treatment as ClaudeCodeUpdate's state. */}
+                a tinted icon with a dot beside it. */}
             <button
               className={`rail-item rail-config${tokenOk ? '' : ' needs-login'}`}
               {...configTip.triggerProps}
@@ -2244,7 +2243,6 @@ export default function App({ projectId }: { projectId?: string }): React.ReactE
               {configTip.tip}
             </button>
             <UsageBars onOpenLogin={() => setShowConfig(true)} />
-            <ClaudeCodeUpdate />
           </div>
           {/* Kept out of the group above so it sits at the right end of the bar
               rather than beside that group at the left end. */}

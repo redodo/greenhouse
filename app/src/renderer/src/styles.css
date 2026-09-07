@@ -1724,8 +1724,8 @@ samp {
    avatar's spinning loader can't say on its own, so it appears from two upwards
    on every project including the selected one.
    Equal 4px insets, so it sits in the corner of the .rail-item box rather than
-   looking pinned to its right edge; the .rail-claude-update dot further down the
-   rail is off-centre on purpose instead, since it marks an icon rather than a
+   looking pinned to its right edge; the .rail-config.needs-login dot further
+   down is off-centre on purpose instead, since it marks an icon rather than a
    corner. It overlaps the avatar's top-right by a couple of px, which is what
    the ring is for: the badge reads as sitting ON the disc rather than beside it.
    The ring is the surface BEHIND the item, so it follows the item's own three
@@ -2580,7 +2580,7 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   font-weight: 600;
   font-size: 13px;
   margin-bottom: 10px;
-  /* A single-child head (UsageBars) reads exactly as it did; ClaudeCodeUpdate
+  /* A single-child head (UsageBars) reads exactly as it did; ContainerStatus
      puts its "Checked …" note in as a second child, pushed to the right edge. */
   display: flex;
   justify-content: space-between;
@@ -2747,31 +2747,11 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   font-style: italic;
 }
 
-/* Claude Code version widget (sidebar, sits directly above Usage): same
-   rail-item + hover-popover shape as Usage above, so the two read as one
-   family — see ClaudeCodeUpdate.tsx. */
-.rail-claude-update.state-update .rail-icon {
-  color: var(--status-info);
-}
-/* The other two states (up-to-date check, unknown question mark) keep
-   .rail-item's resting --muted: only an available update earns attention. */
-/* Small notification dot, only while an update is actually available —
-   .rail-item is already `position: relative`, so this just needs its own
-   offset. */
-.rail-claude-update.state-update::after {
-  content: '';
-  position: absolute;
-  top: 6px;
-  right: 10px;
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--status-info);
-}
 /* Configuration rail item, warning state: no valid Claude token, so the section
-   behind this gear (Claude login) is the one thing blocking every task. Same
-   tinted-icon + notification-dot treatment as the update state above, in the
-   warning hue — the tooltip says which, so the color isn't carrying it alone. */
+   behind this gear (Claude login) is the one thing blocking every task. A tinted
+   icon with a notification dot beside it, in the warning hue; the tooltip says
+   which, so the color isn't carrying it alone. .rail-item is already
+   `position: relative`, so the dot just needs its own offset. */
 .rail-config.needs-login .rail-icon {
   color: var(--status-warning);
 }
@@ -2785,6 +2765,20 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   border-radius: 50%;
   background: var(--status-warning);
 }
+/* Configuration → Claude Code's version card (ClaudeCodeUpdate.tsx): the
+   installed/latest/checked rows, the state line under them and, when there is
+   something to install, the button. Its own bordered box on the pane, at the
+   width the rows need rather than the pane's. */
+.claude-update {
+  max-width: 320px;
+  margin: 8px 0 16px;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--panel2);
+  font-size: 12px;
+  color: var(--text);
+}
 .claude-update-row {
   display: flex;
   justify-content: space-between;
@@ -2794,6 +2788,26 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
 }
 .claude-update-row span:last-child {
   color: var(--muted);
+}
+/* The glyph and its words on one line, under the rows. Only an available
+   update earns the info colour; the check and the question mark stay muted. */
+.claude-update-state {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+  color: var(--muted);
+  font-size: 11px;
+}
+.claude-update.state-update .claude-update-state {
+  color: var(--status-info);
+}
+.claude-update-error {
+  margin-top: 8px;
+  color: var(--status-warning);
+  font-size: 11px;
 }
 .claude-update-btn {
   width: 100%;
