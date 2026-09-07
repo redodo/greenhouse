@@ -127,6 +127,7 @@ import {
   readActivityImage,
   removeStoredAttachments,
   storeActivityImage,
+  storeActivityImageFile,
   storedAttachmentNames,
 } from './attachments.ts';
 import { buildRequestIndex, excerpt } from './request-index.ts';
@@ -5285,12 +5286,16 @@ export class Orchestrator extends EventEmitter {
       // stream distilled activity to the UI as the agent works; host-stamp each
       // event and persist it so timestamps survive reloads/backfill.
       const activityFile = path.join(t.workspace_dir, 'activity.jsonl');
-      // Where a **visual image read**'s bytes go (a Claude turn puts them on the
-      // stream; a Codex turn names a path instead and this is unused). Kept in
-      // the task's own workspace, content-addressed, so Adopt/Merge take them
-      // with it (attachments.ts's storeActivityImage).
+      // Where a **visual image read**'s bytes go, kept in the task's own
+      // workspace and content-addressed, so Adopt/Merge take them with it. The
+      // two CLIs report such a read differently, so each gets the half it can
+      // use: a Claude turn puts the bytes on the stream (storeActivityImage),
+      // while a Codex turn names the file the agent looked at and the picture is
+      // copied out of the container (storeActivityImageFile).
       const saveImage = (data: string, mediaType: string) =>
         storeActivityImage(data, mediaType, t.workspace_dir, t.id);
+      const saveImageFile = (containerPath: string) =>
+        storeActivityImageFile(containerPath, { container, workspaceDir: t.workspace_dir, taskId: t.id });
 
       // Reuse this task's long-lived session if it's still alive (the frozen
       // process from its previous turn); otherwise the loop below spawns a
@@ -5429,7 +5434,7 @@ export class Orchestrator extends EventEmitter {
           this.liveSessions.set(task.id, session);
         }
 
-        outcome = await session.runTurn(promptForStdin, { onEvent, logFile, saveImage });
+        outcome = await session.runTurn(promptForStdin, { onEvent, logFile, saveImage, saveImageFile });
 
         // A message the human injected into this turn (sendMessage) that the
         // turn's end did not confirm as delivered: the process died holding it,

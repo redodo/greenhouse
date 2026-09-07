@@ -67,9 +67,9 @@ export const MAX_ACTIVITY_ITEMS = 4000;
 
 // A **visual image read** — the agent looking at a picture rather than reading a
 // file — reaches the feed as *two* steps: the `Read` naming the file, then its
-// result carrying the picture the model was shown (orchestrator activity.ts,
-// which keeps the bytes in the request's workspace and stamps `image` on that
-// result). The picture belongs
+// result carrying the picture the model was shown (orchestrator activity.ts for
+// a Claude turn, codex-session.ts for a Codex one; either way the bytes are kept
+// in the request's workspace and `image` is stamped on that result). The picture belongs
 // on the first of those: the path is what a human recognises and points at, and
 // the result step is otherwise a duplicate of it.
 //

@@ -102,6 +102,12 @@ export type TurnOptions = {
   // Where the bytes of a picture the agent looked at go (attachments.ts's
   // storeActivityImage); without one the picture is not kept.
   saveImage?: ((data: string, mediaType: string) => string | null) | null;
+  // The same picture for a CLI that reports the file it read rather than the
+  // bytes it was shown (Codex's `imageView`): the container path in, the URL
+  // the renderer loads the picture by out, null for one that cannot be read.
+  // Asynchronous because getting those bytes means copying the file out of the
+  // container (attachments.ts's storeActivityImageFile).
+  saveImageFile?: ((containerPath: string) => Promise<string | null>) | null;
 };
 
 // One task's live agent process. ClaudeSession and CodexSession both have

@@ -153,3 +153,76 @@ test('interrupting a turn ends it interrupted, not failed', async () => {
   assert.equal(outcome.failure ?? null, null);
   session.kill();
 });
+
+test('a picture the agent looked at is fetched and reported as its own step', async () => {
+  // Codex's `imageView` item names the file and never carries its bytes, unlike
+  // Claude Code's stream, so the driver fetches the picture (saveImageFile,
+  // which copies it out of the container) and reports it as a second step. The
+  // two steps are what the app folds into one row, and it pairs them by path, so
+  // this pins that the picture's step names the same file the `Read` step does.
+  const events: AgentEvent[] = [];
+  const asked: string[] = [];
+  let server: ReturnType<typeof fakeAppServer>;
+  server = fakeAppServer({
+    onTurnStart: (turnId) => {
+      const item = { type: 'imageView', id: 'exec-1', path: '/tmp/shot.png' };
+      server.send({ method: 'item/started', params: { item } });
+      server.send({ method: 'item/completed', params: { item } });
+      // The turn ends while the copy is still running: the picture's step has to
+      // survive that, since a `podman cp` is slower than the rest of the stream.
+      server.send({ method: 'turn/completed', params: { threadId: 'th-1', turn: { id: turnId, status: 'completed', items: [] } } });
+    },
+  });
+  const session = new CodexSession(server.p, { credential });
+  await session.runTurn('do it', {
+    onEvent: (e) => events.push(e),
+    logFile: '',
+    saveImageFile: async (p) => {
+      asked.push(p);
+      await new Promise((r) => setTimeout(r, 10));
+      return 'attachment://act/a1b2c3d4/deadbeef.png';
+    },
+  });
+  // The copy outlives the turn it belongs to; wait for the step it reports.
+  for (let i = 0; i < 100 && !events.some((e) => e.kind === 'activity' && e.items.some((it) => it.image)); i++)
+    await new Promise((r) => setTimeout(r, 5));
+
+  assert.deepEqual(asked, ['/tmp/shot.png'], 'the picture is fetched once, for the completed item');
+  const items = events.filter((e) => e.kind === 'activity').flatMap((e) => (e as Extract<AgentEvent, { kind: 'activity' }>).items);
+  assert.deepEqual(
+    items.find((it) => it.kind === 'tool'),
+    { kind: 'tool', tool: 'Read', text: '/tmp/shot.png' },
+  );
+  const picture = items.find((it) => it.image);
+  assert.ok(picture, 'the picture reaches the feed');
+  assert.equal(picture!.kind, 'result');
+  assert.equal(picture!.text, '/tmp/shot.png', 'named the same file, which is what pairs the two steps');
+  assert.equal(picture!.image, 'attachment://act/a1b2c3d4/deadbeef.png');
+  session.kill();
+});
+
+test('a picture that cannot be fetched costs the step its image, not the turn', async () => {
+  const events: AgentEvent[] = [];
+  let server: ReturnType<typeof fakeAppServer>;
+  server = fakeAppServer({
+    onTurnStart: (turnId) => {
+      server.send({ method: 'item/completed', params: { item: { type: 'imageView', id: 'exec-1', path: '/tmp/gone.png' } } });
+      server.send({ method: 'turn/completed', params: { threadId: 'th-1', turn: { id: turnId, status: 'completed', items: [] } } });
+    },
+  });
+  const session = new CodexSession(server.p, { credential });
+  const outcome = await session.runTurn('do it', {
+    onEvent: (e) => events.push(e),
+    logFile: '',
+    saveImageFile: async () => {
+      throw new Error('no such file in the container');
+    },
+  });
+  await new Promise((r) => setTimeout(r, 20));
+
+  assert.equal(outcome.failure ?? null, null);
+  const items = events.filter((e) => e.kind === 'activity').flatMap((e) => (e as Extract<AgentEvent, { kind: 'activity' }>).items);
+  assert.ok(items.some((it) => it.kind === 'tool' && it.text === '/tmp/gone.png'), 'the step still says what the agent looked at');
+  assert.ok(!items.some((it) => it.image));
+  session.kill();
+});

@@ -693,10 +693,23 @@ and the timeline unchanged:
 Two Claude-specific features need their own answer. The **visual image read**
 (a `Read` of a picture, whose bytes arrive in the stream as a base64 block and
 are kept in the workspace by `storeActivityImage`) has a Codex counterpart in
-the `imageView` item, which names a `path` but does not include the bytes; the
-driver copies the file off the bind mount when the path is under `/workspace`
-and skips the picture otherwise. And `reads` pairing by `tool_use_id` in
-`distillCtx` becomes pairing by item id, which is the same mechanism. Codex's
+the `imageView` item, which names a `path` but does not include the bytes.
+
+**Amended as built.** The picture is fetched with `podman cp`
+(`storeActivityImageFile`), not read off the `/workspace` bind mount as
+originally planned here. The paths real turns name are the deciding fact: an
+agent looks at a picture it has just written outside the clone
+(`/tmp/shot.png`), which no host path corresponds to, so the bind-mount rule
+would have skipped the common case. Reading the mount host-side is also the
+weaker of the two: `podman cp` resolves the path inside the container's mount
+namespace, so a symlink planted in the workspace cannot make the orchestrator
+read a host file the agent has no access to and write its bytes back into the
+workspace, which the container has read-write. Because the copy is a process
+and the rest of the turn's stream is arriving meanwhile, the driver reports the
+`Read` step immediately and the picture as a second step once the copy lands.
+That is the same two steps a Claude turn produces, and the pair `ActivityPane`'s
+`mergeImageReads` already folds into one row, pairing them by path rather than
+by `tool_use_id`. Codex's
 subagents (`multi_agent` is on) are child threads with a `parentThreadId`; their
 `thread/tokenUsage/updated` notifications name their own thread id, so the
 driver counts only the task's thread, which is what `parent_tool_use_id` does

@@ -7,6 +7,11 @@
 // content-addressed, so Adopt/Merge take them with it) and say which step they
 // belong to.
 //
+// Codex reports the same read as a path and no bytes, so its picture is copied
+// out of the container first (storeActivityImageFile) and stored in that same
+// place; the tests for that half are at the end of this file, and the driver
+// side of it is in codex-session.test.ts.
+//
 // Run with:  node --experimental-sqlite --experimental-test-module-mocks --test
 //
 // The events below are the shape a real turn emits, taken from a real
@@ -23,7 +28,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { distillCtx, distillEvent, distillLog } from '../src/activity.ts';
-import { ACTIVITY_IMAGES_DIR, readActivityImage, storeActivityImage } from '../src/attachments.ts';
+import { ACTIVITY_IMAGES_DIR, readActivityImage, storeActivityImage, storeActivityImageFile } from '../src/attachments.ts';
 import { Orchestrator } from '../src/orchestrator.ts';
 import type { ActivityItem } from '../src/activity.ts';
 
@@ -205,6 +210,62 @@ test('storeActivityImage refuses what it cannot store', () => {
   assert.equal(storeActivityImage('AAAA', 'image/png', '', TASK), null);
   assert.equal(storeActivityImage('AAAA', 'image/png', workspace, ''), null);
   assert.deepEqual(stored(), []);
+});
+
+// The other agent CLI (Codex) reports the *path* the agent looked at and never
+// the bytes, so its picture is copied out of the container instead. That copy is
+// a `podman cp`, stood in for here by a copier that writes the file itself, the
+// way image-attachments.test.ts stands in for the copy-out of a message's
+// screenshot. Everything after the copy is the same store as above.
+const copier = (bytes: Buffer | null) => async (_container: string, containerPath: string, destPath: string) => {
+  if (!bytes) throw new Error(`no such file in the container: ${containerPath}`);
+  fs.writeFileSync(destPath, bytes);
+};
+
+test('a picture named by path is copied out of the container and kept like any other', async () => {
+  const bytes = Buffer.from('\x89PNG the screenshot the agent just took');
+  const url = await storeActivityImageFile('/tmp/shot.png', {
+    container: 'gh-task',
+    workspaceDir: workspace,
+    taskId: TASK,
+    copyOut: copier(bytes),
+  });
+
+  // The same URL shape, the same content address and the same directory the
+  // streamed-bytes path produces, so nothing downstream can tell which CLI a
+  // picture came from.
+  assert.equal(url, `attachment://act/${TASK}/${createHash('sha256').update(bytes).digest('hex')}.png`);
+  assert.deepEqual(fs.readFileSync(path.join(workspace, ACTIVITY_IMAGES_DIR, url!.split('/').pop()!)), bytes);
+  // The scratch file the copy lands in first is not left behind.
+  assert.deepEqual(stored(), [url!.split('/').pop()]);
+});
+
+test('a relative path is the clone the agent works in', async () => {
+  const copied: string[] = [];
+  await storeActivityImageFile('.agent/shot.png', {
+    container: 'gh-task',
+    workspaceDir: workspace,
+    taskId: TASK,
+    copyOut: async (_c, containerPath, dest) => {
+      copied.push(containerPath);
+      fs.writeFileSync(dest, Buffer.from('png'));
+    },
+  });
+  assert.deepEqual(copied, ['/workspace/repo/.agent/shot.png']);
+});
+
+test('storeActivityImageFile refuses what it cannot store', async () => {
+  const ctx = { container: 'gh-task', workspaceDir: workspace, taskId: TASK };
+  const bytes = Buffer.from('png');
+  // Not an image's extension: nothing is copied out at all.
+  assert.equal(await storeActivityImageFile('/tmp/notes.txt', { ...ctx, copyOut: copier(bytes) }), null);
+  // Gone from the container, or a copy that failed for any other reason.
+  assert.equal(await storeActivityImageFile('/tmp/gone.png', { ...ctx, copyOut: copier(null) }), null);
+  // Bigger than a feed step's picture is allowed to be.
+  const huge = Buffer.alloc(9 * 1024 * 1024, 1);
+  assert.equal(await storeActivityImageFile('/tmp/huge.png', { ...ctx, copyOut: copier(huge) }), null);
+  assert.equal(await storeActivityImageFile('/tmp/shot.png', { ...ctx, container: '', copyOut: copier(bytes) }), null);
+  assert.deepEqual(stored(), [], 'and no scratch file is left behind by any of them');
 });
 
 test('the snapshot Adopt/Merge keeps has the steps, but not their pictures', (t) => {

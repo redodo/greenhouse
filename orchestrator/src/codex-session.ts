@@ -63,6 +63,7 @@ export class CodexSession implements AgentSession {
   declare _ready: Promise<void> | null;
   declare _modelId: string | null;
   declare _onEvent: ((e: AgentEvent) => void) | null;
+  declare _saveImageFile: ((containerPath: string) => Promise<string | null>) | null;
   declare _ws: fs.WriteStream | null;
   declare _turnId: string | null;
   declare _turnResolve: ((o: TurnOutcome) => void) | null;
@@ -101,6 +102,7 @@ export class CodexSession implements AgentSession {
     this._ready = null;
     this._modelId = null;
     this._onEvent = null;
+    this._saveImageFile = null;
     this._ws = null;
     this._turnId = null;
     this._turnResolve = null;
@@ -244,6 +246,7 @@ export class CodexSession implements AgentSession {
       case 'item/completed': {
         const items = codexActivity(method, params.item);
         if (items.length) this._emit({ kind: 'activity', items });
+        if (method === 'item/completed' && params.item?.type === 'imageView') this._reportPicture(params.item.path);
         return;
       }
       default:
@@ -253,6 +256,32 @@ export class CodexSession implements AgentSession {
 
   _emit(ev: AgentEvent) {
     this._onEvent?.(ev);
+  }
+
+  // The picture behind an `imageView` step. The app-server names the file the
+  // agent looked at and never sends its bytes, so the file is copied out of the
+  // container (saveImageFile) and then reported as a second step holding the
+  // URL. That is the same pair Claude Code's stream produces, a `Read` naming
+  // the path and a result holding the picture, which is the pair the app folds
+  // into one row (ActivityPane's mergeImageReads). Pairing is by path, so this
+  // step's text has to be the `Read` step's text exactly, truncation included.
+  //
+  // The copy runs after the step has been reported rather than before, because
+  // it takes a `podman cp` and the rest of the turn's stream is arriving
+  // meanwhile. A copy that fails or finishes after the turn has ended costs the
+  // step its picture and nothing else.
+  _reportPicture(p: unknown) {
+    const file = typeof p === 'string' ? p : '';
+    const save = this._saveImageFile;
+    if (!file || !save) return;
+    save(file).then(
+      (url) => {
+        if (url) this._emit({ kind: 'activity', items: [{ kind: 'result', text: truncate(file, 240), image: url }] });
+      },
+      () => {
+        /* unreadable: the step keeps the path it named */
+      },
+    );
   }
 
   _onTokenUsage(u: any) {
@@ -414,8 +443,9 @@ export class CodexSession implements AgentSession {
     this._modelId = (reply?.model as string) || (reply?.thread?.model as string) || null;
   }
 
-  runTurn(text: string, { onEvent, logFile, saveImage: _saveImage }: TurnOptions): Promise<TurnOutcome> {
+  runTurn(text: string, { onEvent, logFile, saveImageFile = null }: TurnOptions): Promise<TurnOutcome> {
     this._onEvent = onEvent;
+    this._saveImageFile = saveImageFile;
     this._interrupted = false;
     this._injected = [];
     this._lastRateLimit = null;
@@ -571,7 +601,9 @@ export function codexActivity(method: 'item/started' | 'item/completed', item: a
       if (started) return [];
       return [{ kind: 'tool', tool: 'WebSearch', text: truncate(item.query, 160) }];
     case 'imageView':
-      // The path the agent looked at; the picture itself is not in the stream.
+      // The path the agent looked at. The picture itself is not in the stream,
+      // so it is fetched separately and reported as its own step
+      // (_reportPicture).
       if (started) return [];
       return [{ kind: 'tool', tool: 'Read', text: truncate(item.path, 240) }];
     default:

@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { execFileSync } from 'node:child_process';
+import { execFile, execFileSync } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import { git } from './git.ts';
 import { findPoster, readDemoArchive } from './demo-archive.ts';
@@ -147,6 +147,15 @@ function podmanCopyOut(container: string, containerPath: string, destPath: strin
   });
 }
 
+// The same copy, without blocking the event loop: an activity step's picture is
+// fetched while the turn it belongs to is still streaming, so the orchestrator
+// must stay responsive to the rest of that stream while podman runs.
+function podmanCopyOutAsync(container: string, containerPath: string, destPath: string): Promise<void> {
+  return new Promise((resolve, reject) => {
+    execFile('podman', ['cp', `${container}:${containerPath}`, destPath], (err) => (err ? reject(err) : resolve()));
+  });
+}
+
 // Copy one referenced container file into the store, returning either
 // { url } (an `attachment://<bucket>/…` URL) or { error } (a short reason).
 // Relative refs resolve against the checkout root the agent works in; an
@@ -202,7 +211,9 @@ function storeContainerFile(
 // exact bytes it showed the model (activity.ts's 'user' branch finds it). So
 // unlike everything above, nothing has to be copied *out* of the container:
 // the bytes are already in the stream the orchestrator is parsing line by line,
-// and this only has to put them somewhere the renderer can load them from.
+// and this only has to put them somewhere the renderer can load them from. (The
+// other agent CLI reports the path and not the bytes, so its picture *is*
+// copied out, by storeActivityImageFile below, which ends up in the same place.)
 //
 // That somewhere is **not the attachments store**, unlike everything above it in
 // this file. A step's picture is worth exactly as much as the feed it is a step
@@ -228,10 +239,17 @@ const ACTIVITY_IMAGE_MAX_BYTES = 8 * 1024 * 1024; // safety net: Claude Code's o
 const ACTIVITY_BUCKET = 'act';
 export const ACTIVITY_IMAGES_DIR = 'activity-images';
 export function storeActivityImage(base64: string, mediaType: string, workspaceDir: string, taskId: string) {
-  if (!base64 || !workspaceDir || !taskId) return null;
+  if (!base64) return null;
+  return writeActivityImage(Buffer.from(String(base64), 'base64'), mediaType, workspaceDir, taskId);
+}
+
+// The picture's bytes, however they were obtained, written into the request's
+// workspace under their own content address. Both callers reach it: the Claude
+// stream's base64 block above, and the Codex path's copy-out below.
+function writeActivityImage(buf: Buffer, mediaType: string, workspaceDir: string, taskId: string) {
+  if (!workspaceDir || !taskId) return null;
   const ext = MIME_EXT[String(mediaType || '').toLowerCase()];
   if (!ext) return null;
-  const buf = Buffer.from(String(base64), 'base64');
   if (!buf.length || buf.length > ACTIVITY_IMAGE_MAX_BYTES) return null;
   const name = `${createHash('sha256').update(buf).digest('hex')}${ext}`;
   const dir = path.join(workspaceDir, ACTIVITY_IMAGES_DIR);
@@ -244,6 +262,58 @@ export function storeActivityImage(base64: string, mediaType: string, workspaceD
     return null;
   }
   return `${ATTACHMENT_SCHEME}://${ACTIVITY_BUCKET}/${taskId}/${name}`;
+}
+
+// The same picture, for a CLI that reports the *path* the agent looked at and
+// never its bytes: Codex's app-server sends an `imageView` item holding
+// `{id, path}` (codex-session.ts's codexActivity), so the file has to be
+// fetched before the step can show anything.
+//
+// It is fetched with `podman cp`, the way a message's screenshot is, rather
+// than read off the /workspace bind mount. Two reasons, and the first is what
+// decides it: the picture an agent looks at is usually one it has just written
+// outside the clone (every real `imageView` this was built from named a file
+// under /tmp), which no host path corresponds to. The second is that `podman
+// cp` reads inside the container's mount namespace, so a symlink planted in the
+// workspace cannot make the orchestrator read a host file the agent has no
+// access to and write its bytes back into the workspace, which is mounted
+// read-write in the container.
+//
+// Answers the URL the renderer loads the picture by, or null for anything
+// unusable: an extension that is not an image's, a file that is gone or too
+// large, a copy that failed. A step without its picture is the fallback, never
+// a failed turn.
+export async function storeActivityImageFile(
+  src: string,
+  {
+    container,
+    workspaceDir,
+    taskId,
+    copyOut = podmanCopyOutAsync,
+  }: {
+    container: string;
+    workspaceDir: string;
+    taskId: string;
+    copyOut?: (container: string, containerPath: string, destPath: string) => Promise<void>;
+  },
+): Promise<string | null> {
+  const ext = path.extname(String(src || '')).toLowerCase();
+  const mediaType = EXT_MIME[ext];
+  if (!mediaType || !container || !workspaceDir || !taskId) return null;
+  const dir = path.join(workspaceDir, ACTIVITY_IMAGES_DIR);
+  // A scratch name, because the content address is only known once the bytes
+  // are here; the dot prefix keeps it out of readActivityImage's 64-hex shape.
+  const tmp = path.join(dir, `.copy-${randomUUID()}${ext}`);
+  try {
+    fs.mkdirSync(dir, { recursive: true });
+    await copyOut(container, path.posix.isAbsolute(src) ? src : path.posix.join(CONTAINER_REPO_ROOT, src), tmp);
+    if (fs.statSync(tmp).size > ACTIVITY_IMAGE_MAX_BYTES) return null;
+    return writeActivityImage(fs.readFileSync(tmp), mediaType, workspaceDir, taskId);
+  } catch {
+    return null;
+  } finally {
+    fs.rmSync(tmp, { force: true });
+  }
 }
 
 // The two halves of handing a stored activity image to something that is *not*
