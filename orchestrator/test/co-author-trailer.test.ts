@@ -45,7 +45,7 @@ const HOOK_ENV = { ...IDENT, GREENHOUSE_COMMIT_IDENTITY_FILE: IDENTITY_FILE };
 
 // A clone laid out the way a task's workspace is (`<workspace_dir>/repo`), so
 // the same paths `recordModelInfo` writes are the ones the hook reads.
-function scratchRepo({ model }: { model: { id: string; name: string } | string | null }) {
+function scratchRepo({ model }: { model: { id: string; name: string; email?: string } | string | null }) {
   const workspaceDir = fs.mkdtempSync(path.join(os.tmpdir(), 'coauthor-'));
   const dir = path.join(workspaceDir, 'repo');
   fs.mkdirSync(dir);
@@ -140,7 +140,7 @@ test('an unrecognizable id is not credited to a guess', () => {
 });
 
 test('the hook adds the trailer when the agent forgot it', () => {
-  const repo = scratchRepo({ model: { id: 'claude-opus-5', name: 'Claude Opus 5' } });
+  const repo = scratchRepo({ model: { id: 'claude-opus-5', name: 'Claude Opus 5', email: 'noreply@anthropic.com' } });
   const body = repo.commit('sandbox: add a thing\n\nWith a body paragraph.');
   assert.equal(
     body,
@@ -149,7 +149,7 @@ test('the hook adds the trailer when the agent forgot it', () => {
 });
 
 test('a one-line message gets the trailer in its own block', () => {
-  const repo = scratchRepo({ model: { id: 'claude-opus-5', name: 'Claude Opus 5' } });
+  const repo = scratchRepo({ model: { id: 'claude-opus-5', name: 'Claude Opus 5', email: 'noreply@anthropic.com' } });
   assert.equal(
     repo.commit('sandbox: add a thing'),
     'sandbox: add a thing\n\nCo-Authored-By: Claude Opus 5 <noreply@anthropic.com>',
@@ -157,13 +157,13 @@ test('a one-line message gets the trailer in its own block', () => {
 });
 
 test('a trailer the agent wrote itself is left alone, not duplicated', () => {
-  const repo = scratchRepo({ model: { id: 'claude-opus-5', name: 'Claude Opus 5' } });
+  const repo = scratchRepo({ model: { id: 'claude-opus-5', name: 'Claude Opus 5', email: 'noreply@anthropic.com' } });
   const written = 'sandbox: add a thing\n\nCo-authored-by: Claude Opus 5 <noreply@anthropic.com>';
   assert.equal(repo.commit(written), written, 'case differs, so a case-sensitive check would double it');
 });
 
 test('amending a commit does not stack a second trailer', () => {
-  const repo = scratchRepo({ model: { id: 'claude-opus-5', name: 'Claude Opus 5' } });
+  const repo = scratchRepo({ model: { id: 'claude-opus-5', name: 'Claude Opus 5', email: 'noreply@anthropic.com' } });
   repo.commit('sandbox: add a thing');
   repo.git('commit', '--amend', '--no-edit');
   const body = repo.git('log', '-1', '--format=%B');

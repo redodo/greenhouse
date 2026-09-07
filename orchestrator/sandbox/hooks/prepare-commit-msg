@@ -38,8 +38,14 @@ model_file="$toplevel/.agent/model.json"
 name="$(sed -n 's/.*"name"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$model_file")"
 [ -n "$name" ] || exit 0
 
+# The co-author address is the model vendor's, written into model.json beside
+# the name by the orchestrator (recordModelInfo). No address is hardcoded here:
+# a model.json without one gets no trailer rather than a guessed address.
+email="$(sed -n 's/.*"email"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$model_file")"
+[ -n "$email" ] || exit 0
+
 # interpret-trailers places the trailer for us: it appends to an existing
 # trailer block, opens one after a blank line when there is none, and keeps
 # git's comment template below it.
 git interpret-trailers --in-place \
-  --trailer "Co-Authored-By: $name <noreply@anthropic.com>" "$msg_file"
+  --trailer "Co-Authored-By: $name <$email>" "$msg_file"
