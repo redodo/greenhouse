@@ -221,6 +221,31 @@
      which is what puts them over the rail's column of projects; App.tsx
      restates it as RAIL_W for the status bar, whose width is React state. */
   --rail-w: 56px;
+  /* A project item's own geometry inside that rail: the square its highlight
+     paints when it is hovered, selected or right-clicked (.project-item below),
+     and the space between two of those squares. Everything else about the item
+     is derived from this pair — its padding, its margin, where the selection
+     stripe and the unread dot are drawn, how far its hit area reaches — so the
+     strip is retuned by changing these two numbers and nothing else. The values
+     here are the ones dialled in review with
+     scripts/widget-project-highlight.ts, which is also where another pair can
+     be tried on.
+     44px is the ceiling: it is the column width .rail-projects gives an item
+     (--rail-w less the rail's 6px of padding on either side), so at it the item
+     has the whole column and its margin is 0. Past it the item would be drawn
+     out over the rail's padding, under the selection stripe standing there.
+     The two added together are the strip's pitch, which is what decides how
+     many projects fit on a screen: 45px here, against the 44px the strip had
+     while the item was 40px with 4px between items. */
+  --rail-item-size: 44px;
+  --rail-item-gap: 1px;
+  /* Derived from that pair so no rule restates the arithmetic: what the item
+     keeps off each of its sides to be --rail-item-size wide in the 44px column,
+     and the padding that makes it that tall around a 30px disc inside its own
+     1px border. The padding doubles as the disc's distance from the item's left
+     edge, the box being square, which is what the unread dot is placed against. */
+  --rail-item-margin: calc((var(--rail-w) - 12px - var(--rail-item-size)) / 2);
+  --rail-item-pad: calc((var(--rail-item-size) - 32px) / 2);
 
   /* The status bar's geometry, not a colour: the height of the card at the foot
      of the rail and sidebar and the gap it keeps from the window's edges. Both
@@ -1657,19 +1682,24 @@ samp {
    paired with the item's --rail-active fill — the same 3px rounded bar the
    request list's selected row and the tab strips draw
    (.task-item.active::before, .project-tab::after, .req-tab::after). The gutter
-   it sits in is 8px of bare rail: .rail-projects' 6px of padding plus the
-   item's own 2px margin. Reading that gutter outwards-in the way the request
-   row's own does (see --row-rail-gap): 3px of rail, the 3px bar, then the 2px
-   the row keeps between its bar and its fill, so the bar never collides with
-   the item's fills and does not touch them either.
+   it sits in is .rail-projects' 6px of padding plus the item's own
+   --rail-item-margin: 7px of bare rail at the item's current size. Reading that
+   gutter outwards-in the way the request row's own does (see --row-rail-gap):
+   3px of rail, the 3px bar, then whatever the item has left it. That last gap
+   is what --rail-item-size spends as it grows: the request row keeps 2px
+   between its bar and its fill, and at the 44px the item is now there is none
+   left, so the bar's inner edge meets the item's border box and its fill starts
+   where the bar ends. That is also why the size stops at 44px: a wider item
+   would be drawn under the bar rather than beside it.
    Like the row's, the bar is always present and transparent, so selecting a
    project only recolors it: no layout shift, and it can fade rather than snap. */
 .project-item::before {
   content: '';
   position: absolute;
-  /* From the padding box, so 1px of border and the 2px margin come off first:
-     -6px is 3px of rail, which is where this bar has always been drawn. */
-  left: -6px;
+  /* From the padding box, so 1px of border and the item's margin come off
+     first, leaving the bar's outer edge 3px into the rail — where it has always
+     been drawn, whatever size the item beside it is. */
+  left: calc(-4px - var(--rail-item-margin));
   top: 6px;
   bottom: 6px;
   width: 3px;
@@ -1682,19 +1712,23 @@ samp {
 /* The unread mark: a 4px dot on the left edge of the icon of a project that
    holds a request an agent has handed back (App.tsx's `unreadProjects`). It
    replaces the bold label the rail had until the labels were dropped.
-   `left: 2px` places it half on the item's own background and half on the disc,
-   the disc starting 4px into the item's padding box. Positions out in the 8px
-   gutter to the left (the rail's 6px of padding plus the item's 2px margin,
-   where .project-item::before draws the selection stripe) were tried first and
-   read as a mark on the rail rather than on the project; this one was picked in
-   review with scripts/widget-unread-dot.ts, which is also where another
-   distance or diameter can be tried on. On a project wearing a picture the dot
+   It is placed 2px left of the disc, which puts it half on the item's own
+   background and half on the disc; the disc starts --rail-item-pad into the
+   item's padding box, that padding being the same on all four sides of a square
+   box, so the dot keeps that relationship at any --rail-item-size. Positions
+   out in the gutter to the left (the rail's 6px of padding plus the item's
+   margin, where .project-item::before draws the selection stripe) were tried
+   first and read as a mark on the rail rather than on the project; this one was
+   picked in review with scripts/widget-unread-dot.ts, which is also where
+   another distance or diameter can be tried on. On a project wearing a picture the dot
    covers 2px of it, which is the cost of this position.
    The selected project gets the dot as well, so it and the accent stripe are
    drawn at the same time; they occupy no shared pixels, the stripe being out in
-   the gutter at left: -6px. That project's unread requests are also bolded in
-   the request list beside the rail, but the list scrolls and filters, so the
-   bold title can be off screen while the icon is not.
+   the gutter beside the item (.project-item::before's own left, measured from
+   the same --rail-item-margin this dot's offset is). That project's unread
+   requests are also bolded in the request list beside the rail, but the list
+   scrolls and filters, so the bold title can be off screen while the icon is
+   not.
    --text rather than the accent: the accent means "this is the project you are
    looking at" in the stripe an item away, so an unread dot in it would repeat
    one colour for two meanings. Full-strength --text is what the bold labels
@@ -1712,7 +1746,7 @@ samp {
 .rail-unread {
   position: absolute;
   z-index: 1;
-  left: 2px;
+  left: calc(var(--rail-item-pad) - 2px);
   top: calc(50% - 2px);
   width: 4px;
   height: 4px;
@@ -1851,7 +1885,7 @@ samp {
   position: relative; /* keeps each item's offsetTop a clean in-content offset for useFlipMove, see App.tsx */
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: var(--rail-item-gap);
   padding: 0 6px; /* the rail padding .rail-scroll-wrap's full bleed took off */
 }
 /* Keyboard reordering (Ctrl+Shift+K/J etc.) always swaps the selected project
@@ -1927,29 +1961,33 @@ html.project-dragging body {
 
 /* A project item is the compact strip's unit: a disc with no label under it
    (the full name is the item's instant hover tip), so the row shrinks to the
-   disc plus breathing room: 4px padding on a 30px disc is a ~44px pitch
-   against the old labelled row's ~64px, half again as many projects per
-   screen.
-   That padding makes the box 40px tall, and the margin makes it 40px wide, so
-   the fill it paints when hovered, selected or right-clicked is a square rather
-   than the 4px-wider-than-tall rectangle it was. The width is stated as 2px off
-   each side rather than as a width because the column stretches an item to the
-   44px .rail-projects gives it less whatever margin the item asks for: the
-   strip stays one column of items that fills it, and the pitch, every disc's
-   position and the number of projects the strip holds are all untouched. Of the
-   two things measured from this box, the selection stripe is pinned back to the
-   pixels it was on (::before above) and the running-request badge follows the
-   box, covering a little more of the disc. */
+   disc plus breathing room — a ~44px pitch against the old labelled row's
+   ~64px, half again as many projects per screen.
+   The box is the --rail-item-size square the item fills when it is hovered,
+   selected or right-clicked, and it is stated as a padding and a margin rather
+   than as a width and a height because the column stretches an item to the 44px
+   .rail-projects gives it less whatever margin the item asks for: the strip
+   stays one column of items that fills it. Both come from --rail-item-size (see
+   :root), so the square grows and shrinks around a disc that stays 30px and
+   stays where it is, and the pitch is that size plus --rail-item-gap. At the
+   44px it is now the item has the whole column, its margin is 0 and its fill
+   clears the disc by 7px on every side. The horizontal padding is not part of
+   that arithmetic: the item is a centring flex column, so 2px is only a floor
+   under a box the margin already sizes.
+   Three things are measured from this box: the selection stripe holds the
+   pixels it has always been drawn on (::before above), the unread dot follows
+   the disc, and the running-request badge follows the box's own corner. */
 .project-item {
-  padding: 4px 2px;
-  margin: 0 2px;
+  padding: var(--rail-item-pad) 2px;
+  margin: 0 var(--rail-item-margin);
   /* The fill that square paints when the item is hovered, selected or
      right-clicked is drawn in the same shape as the icon standing in it (see
      .rail-avatar below), rather than in .rail-item's 10px rounded rectangle: a
      strip of superellipse discs whose highlight is a rounded rectangle reads as
      two unrelated shapes at 5px from each other. `corner-shape: squircle` with
-     `border-radius: 50%` on this 40px box is the disc's own superellipse scaled
-     by 40/30, so the highlight and the disc differ in size and in nothing else.
+     `border-radius: 50%` on this box is the disc's own superellipse scaled by
+     --rail-item-size / 30, so the highlight and the disc differ in size and in
+     nothing else.
      The selection stripe, the badge and the hit area are all measured from this
      box and none of them move: a corner shape changes what the box paints, not
      where its edges are. */
@@ -1958,27 +1996,28 @@ html.project-dragging body {
 }
 /* That box is what the item *draws*; what it *answers to* is bigger. The item
    is 44px of a 56px rail (the rail's own 6px of padding on either side is not
-   part of it, and neither is the 2px the item keeps off each of its own sides),
-   with a 4px gap to the next one, so a press in any of those margins, or in the
-   gap between two discs, used to land on the rail itself and do nothing. An
-   overlay pseudo-element extends the hit area over all of them. It paints
+   part of it, and neither is any margin the item keeps off its own sides, which
+   is 0 at the size it is now), with --rail-item-gap to the next one, so a press
+   in any of those margins, or in the gap between two discs, used to land on the
+   rail itself and do nothing. An overlay pseudo-element extends the hit area
+   over all of them. It paints
    nothing, so every fill, the selection stripe and the badge keep the size and
    shape they have, and a press on it dispatches on the button it belongs to,
    drag gesture included.
    The insets are measured from the item's *padding* box, which is the
    containing block an absolutely positioned child gets and which sits 1px
    inside the item's border box (.rail-item's always-present transparent border,
-   the one :focus-visible colours). So 6 + 2 + 1 out to each side, being the
-   rail's padding plus the item's own margin plus that border, reaches exactly
-   the rail's edges; and 2 + 1 above and below is half the gap, so two
-   neighbours' areas meet along the gap's midline and no point in the rail
-   belongs to two projects or to neither.
+   the one :focus-visible colours). So 6 + --rail-item-margin + 1 out to each
+   side, being the rail's padding plus the item's own margin plus that border,
+   reaches exactly the rail's edges; and half of --rail-item-gap plus that same
+   1px above and below, so two neighbours' areas meet along the gap's midline
+   and no point in the rail belongs to two projects or to neither.
    ::before is the selection stripe, hence ::after; the badge is raised over it
    (.rail-badge's z-index) so its own title still answers the pointer. */
 .project-item::after {
   content: '';
   position: absolute;
-  inset: -3px -9px;
+  inset: calc(-1px - var(--rail-item-gap) / 2) calc(-7px - var(--rail-item-margin));
 }
 /* Not past the end of the list: .rail-scroll clips its own box, so the 2px
    below the last project would count as scrollable content, which is enough to
