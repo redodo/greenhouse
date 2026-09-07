@@ -13,11 +13,12 @@
   <head>
     <meta charset="utf-8" />
     <link rel="stylesheet" href="../src/renderer/src/styles.css" />
-    <!-- Excalidraw's own stylesheet, linked straight out of node_modules rather
-         than bundled: its `url(./fonts/…)` rules then resolve against the
-         package's own dist dir, so the editor's UI font is the real one here
-         too. -->
-    <link rel="stylesheet" href="../node_modules/@excalidraw/excalidraw/dist/prod/index.css" />
+    <!-- Excalidraw's own stylesheet, through the same vendor-layer wrapper the
+         app imports it by (src/renderer/src/vendor/excalidraw.css), so this page
+         cascades exactly as the app does. The wrapper's relative @import also
+         leaves the editor's `url(./fonts/…)` rules resolving against the
+         package's own dist dir, so the UI font is the real one here too. -->
+    <link rel="stylesheet" href="../src/renderer/src/vendor/excalidraw.css" />
     <style>
       body {
         margin: 0;

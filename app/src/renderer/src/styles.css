@@ -1,3 +1,28 @@
+/* Cascade layers. Two are named here, and everything else in this file is
+   deliberately in neither:
+
+     base    base.css: the defaults for bare elements (`button`, `input`,
+             `code`, the scrollbar pseudo-elements, ...)
+     vendor  every third-party stylesheet, each imported through a wrapper in
+             vendor/ (Excalidraw, highlight.js's palette, asciinema-player,
+             OverlayScrollbars)
+
+   The cascade ranks an unlayered declaration above every layered one, so the
+   order is base, then vendor, then the rest of this file: a library's rules
+   override our element defaults on the controls it renders, and our rules
+   override the library's wherever a selector or a custom property of theirs
+   reaches an element of ours, whatever the specificity and whichever
+   stylesheet the page attached first. That last case is what this replaces:
+   Excalidraw's stylesheet, attached with the editor's chunk after this one,
+   declared `--sat` on :root at the same specificity as the theme ramp's own
+   `--sat`, and the later declaration won. vendor-css.test.ts fails when a
+   module imports a package's CSS without the wrapper.
+
+   The statement has to come first (an @import may follow only @charset and a
+   @layer statement), and every vendor wrapper restates it, so the order holds
+   whichever of these sheets a page attaches first. */
+@layer base, vendor;
+
 /* The app's two typefaces, IBM Plex Sans and IBM Plex Mono, declared here as
    @font-face rather than imported from main.tsx.
 
@@ -25,6 +50,8 @@
    Plex family's own answer to the sans and mono already loaded here, so the
    greeting reads as a different voice rather than as a different typeface. */
 @import url('../../../node_modules/@fontsource/ibm-plex-serif/400-italic.css');
+/* The base layer, see above. */
+@import url('./base.css') layer(base);
 
 :root {
   /* Dark purple theme with gruvbox-style foreground.
@@ -291,10 +318,12 @@ html[data-fullscreen] {
 
    The pair is prefixed where the tokens above are not because a bare `--sat`
    is what @excalidraw/excalidraw's stylesheet declares on :root, for its
-   safe-area inset. That sheet is attached the first time a drawing opens,
-   after this one, and at equal specificity the later declaration wins: every
-   hsl() below then multiplied its saturation by 0px, and each surface it fed
-   went transparent. vendor-css.test.ts keeps the two sheets' root-level names
+   safe-area inset. The vendor layer (see the top of this file) now keeps that
+   declaration from overriding ours, but a shared name is wrong in both
+   directions: Excalidraw reads its `--sat` as a length in its own rules, so
+   our number there would be as invalid as their length was in the ramp, where
+   every hsl() multiplied its saturation by 0px and each surface it fed went
+   transparent. vendor-css.test.ts keeps the two sheets' root-level names
    disjoint. */
 [data-theme='blue'] {
   --theme-hue: 218;
@@ -1278,46 +1307,10 @@ html[data-fullscreen] {
    well: the library sets `scrollbar-width: none` on each element it initializes,
    which also makes .activity-feed's `scrollbar-gutter: stable` reserve zero.
 
-   The rules directly below are therefore the *other* path, for the boxes
-   overlay-scrollbars.ts does not initialize. That is what its NATIVE_SCROLLERS
-   names (the compose field and its preview), plus anything a bundled dependency
-   scrolls inside its own markup (the emoji picker's list, the Excalidraw
-   panels), which we do not select and which would otherwise get Chromium's
-   default full-width bar. So this half stays exactly as it was.
-
-   The standard scrollbar-width/scrollbar-color properties, when set to a
-   non-auto value, OVERRIDE all ::-webkit-scrollbar-* rules in Chromium, which
-   silently kills the :hover/:active thumb states below (the thumb renders via
-   the standard path, one fixed color, no grabbed state). So gate the standard
-   properties to engines that DON'T support ::-webkit-scrollbar (Firefox); in
-   Chromium/Electron the webkit pseudo-elements win and :active applies. */
-@supports not selector(::-webkit-scrollbar) {
-  * {
-    scrollbar-width: thin;
-    scrollbar-color: var(--border) transparent; /* Firefox: thumb, track */
-  }
-}
-::-webkit-scrollbar {
-  width: 5px;
-  height: 5px;
-}
-::-webkit-scrollbar-track {
-  background: transparent;
-}
-::-webkit-scrollbar-thumb {
-  background: var(--border);
-  border-radius: 6px;
-  border: 1px solid var(--bg); /* inset the thumb for a padded look */
-}
-::-webkit-scrollbar-thumb:hover {
-  background: var(--scrollbar-hover); /* brighter purple on hover */
-}
-::-webkit-scrollbar-thumb:active {
-  background: var(--scrollbar-active); /* lighter still while grabbed/dragging */
-}
-::-webkit-scrollbar-corner {
-  background: transparent;
-}
+   The *other* path, Chromium's own bar restyled for the boxes
+   overlay-scrollbars.ts does not initialize, is the ::-webkit-scrollbar rules
+   in base.css: they are element defaults, so they sit in the base layer where a
+   bundled dependency's own scrollbar rules outrank them. */
 /* The overlay thumb, given the palette's own scrollbar colours: the same three
    variables the native thumb above reads, so all 28 themes apply to it
    unchanged. `--os-size` is the width of the strip the thumb is drawn in, which
@@ -1376,22 +1369,11 @@ html[data-fullscreen] {
 .os-scrollbar:not(.os-scrollbar-auto-hide-hidden) {
   transition: none;
 }
-
-* {
-  box-sizing: border-box;
-}
 body {
   margin: 0;
   font: 14px/1.5 var(--font-sans);
   background: var(--bg);
   color: var(--text);
-}
-code,
-pre,
-kbd,
-samp {
-  font-family: var(--font-mono);
-  font-variant-ligatures: var(--mono-ligatures);
 }
 
 /* The app's own title bar: one strip across the top of every window, painted in
@@ -10796,16 +10778,6 @@ tr.folded td.code:not(.blank) {
   background: var(--panel2);
   color: var(--text);
 }
-h2 {
-  font-size: 13px;
-  letter-spacing: 0.05em;
-  color: var(--muted);
-  margin: 0 0 10px;
-}
-
-section {
-  margin-bottom: 28px;
-}
 /* new-request compose window */
 .compose-window {
   height: var(--app-h);
@@ -10938,20 +10910,6 @@ section {
 .draft-detail h2 {
   margin: 0;
 }
-input,
-textarea {
-  width: 100%;
-  background: var(--panel2);
-  border: 1px solid var(--control-border);
-  color: var(--text);
-  border-radius: 8px;
-  padding: 9px 11px;
-  font: inherit;
-  margin-bottom: 10px;
-}
-textarea {
-  resize: vertical;
-}
 /* One focus edge for every field in the app: the accent border thickened to 2px
    by a spread-only shadow, exactly as .comment-box:focus-within does it (see
    the comment there for why a shadow and not a second stroke). The UA ring goes
@@ -10959,27 +10917,26 @@ textarea {
    Checkboxes and range sliders opt out: they paint no border to thicken, so
    they keep the ring that is the only focus they'd show. The exclusion sits in
    :where() so this stays at plain element specificity and any field that wants
-   out (see .codebase-search-input) can still say so with one class. */
-input:where(:not([type='checkbox'], [type='range'])):focus,
-textarea:focus,
-select:focus {
+   out (see .codebase-search-input) can still say so with one class.
+
+   This rule and the two button states below are the element defaults that do
+   NOT sit in base.css with the rest (see that file's header): their
+   pseudo-class specificity is what component rules here are written against,
+   so they stay unlayered. The `.excalidraw *` exclusion, at zero specificity
+   inside :where(), keeps them off the one bundled UI that renders form
+   controls, whose own focus and disabled styling they would otherwise outrank
+   from this layer. */
+input:where(:not([type='checkbox'], [type='range'], .excalidraw *)):focus,
+textarea:where(:not(.excalidraw *)):focus,
+select:where(:not(.excalidraw *)):focus {
   outline: none;
   border-color: var(--accent);
   box-shadow: 0 0 0 1px var(--accent);
 }
-button {
-  background: var(--panel2);
-  border: 1px solid var(--control-border);
-  color: var(--text);
-  border-radius: 8px;
-  padding: 8px 14px;
-  font: inherit;
-  cursor: pointer;
-}
-button:hover:not(:disabled) {
+button:where(:not(.excalidraw *)):hover:not(:disabled) {
   border-color: var(--accent);
 }
-button:disabled {
+button:where(:not(.excalidraw *)):disabled {
   opacity: 0.5;
   cursor: default;
 }
@@ -11209,11 +11166,6 @@ html[data-loading-indicator='dot'] .task-item .dot-spinner {
 .review .soon {
   color: var(--muted);
   font-size: 12px;
-}
-code {
-  background: var(--panel2);
-  padding: 1px 5px;
-  border-radius: 5px;
 }
 
 /* Codebase tab: sidebar directory tree ------------------------------------ */

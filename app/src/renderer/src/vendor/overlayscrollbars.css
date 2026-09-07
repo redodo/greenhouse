@@ -1,0 +1,6 @@
+/* OverlayScrollbars' stylesheet (overlay-scrollbars.ts), in the vendor cascade
+   layer: the header of ../styles.css says why every third-party stylesheet
+   enters through a wrapper like this one, and why the layer order is restated
+   here. The .os-scrollbar rules in ../styles.css are the app's own thumb. */
+@layer base, vendor;
+@import url('../../../../node_modules/overlayscrollbars/styles/overlayscrollbars.css') layer(vendor);

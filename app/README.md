@@ -22,6 +22,17 @@ ships). Main ↔ orchestrator speak newline-JSON over stdio
 (`orchestrator-client.ts`); renderer ↔ main use a minimal `window.api`
 (`preload/index.ts`).
 
+The renderer's CSS is arranged in cascade layers, declared at the top of
+`src/renderer/src/styles.css`: `base` (`base.css`, the defaults for bare
+elements such as `button` and `input`), `vendor` (every third-party stylesheet,
+each imported through a wrapper in `src/renderer/src/vendor/`) and, above both,
+the unlayered rest of `styles.css`. A dependency's rules override our element
+defaults on the controls it renders; ours override the dependency's wherever a
+selector or a root-level custom property of theirs reaches an element of ours,
+whatever the specificity and whichever stylesheet loaded first. A package's CSS
+is imported through a wrapper in that directory, never from a module
+(`vendor-css.test.ts` fails otherwise); a harness page links the wrapper too.
+
 ## Prerequisites
 
 - **Bun** installed — package manager + tooling runtime (see toolchain note).

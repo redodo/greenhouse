@@ -1,0 +1,7 @@
+/* asciinema-player's stylesheet (CastPlayer.tsx), in the vendor cascade layer:
+   the header of ../styles.css says why every third-party stylesheet enters
+   through a wrapper like this one, and why the layer order is restated here.
+   The .md-cast rules in ../styles.css restyle the player's chrome; unlayered,
+   they win over the player's own whatever its specificity. */
+@layer base, vendor;
+@import url('../../../../node_modules/asciinema-player/dist/bundle/asciinema-player.css') layer(vendor);

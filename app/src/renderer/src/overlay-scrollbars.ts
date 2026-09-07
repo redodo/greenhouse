@@ -28,7 +28,7 @@
 // depends on: see clampScrollOffset below.
 
 import { ClickScrollPlugin, OverlayScrollbars, type PartialOptions } from 'overlayscrollbars';
-import 'overlayscrollbars/overlayscrollbars.css';
+import './vendor/overlayscrollbars.css';
 
 // Every scrolling box in the app, named by the selector styles.css declares its
 // `overflow` on. One list rather than a class added to each element, because the

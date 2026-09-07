@@ -644,6 +644,13 @@ Renderer (React, app/src/renderer)  ──ipcRenderer.invoke──►  Main (Ele
   repo later, and an 8-character hex id is indistinguishable from the short
   commit sha it will be mistaken for. Say what was learned instead; a commit sha
   is fine when the point is genuinely which commit changed something.
+- **Third-party CSS goes through `app/src/renderer/src/vendor/`**, one wrapper
+  per package, which imports it into the `vendor` cascade layer: below the app's
+  own rules in `styles.css` and above its bare-element defaults in `base.css`,
+  so a library's controls keep their own styling and nothing a library declares
+  can override ours (the header of `styles.css` has the arrangement,
+  `vendor-css.test.ts` fails on a module importing a package's stylesheet
+  directly). A harness page links the wrapper, not the package's file.
 - **Don't commit** a `package-lock.json` under `app/` (it uses `bun.lock`; a
   stray `package-lock.json` has been accidentally committed and reverted before
   — `orchestrator/package-lock.json` is npm's and does belong in git) or

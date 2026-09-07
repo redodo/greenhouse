@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import * as AsciinemaPlayer from 'asciinema-player';
-import 'asciinema-player/dist/bundle/asciinema-player.css';
+import './vendor/asciinema-player.css';
 
 // The player for a **terminal recording** attachment (mcp-contract.md §7): the
 // agent recorded a session with `asciinema rec`, the orchestrator copied the

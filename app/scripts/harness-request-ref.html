@@ -13,17 +13,11 @@
 <html data-theme="purple" data-mode="dark">
   <head>
     <meta charset="utf-8" />
+    <link rel="stylesheet" href="../src/renderer/src/styles.css" />
     <!-- The bundle's CSS is what the renderer's own modules import (highlight.js's
          token palette above all), built alongside the bundle by
-         screenshot-request-ref.sh. It is linked FIRST so the production
-         stylesheet has the last word on the vars they share:
-         @excalidraw/excalidraw's own :root block, pulled in through the compose
-         box, sets --sat, which the theme ramp in styles.css reads as a
-         saturation multiplier. At equal specificity the later sheet wins, so
-         linking it after painted every themed surface at a
-         `calc(68% * 0px)` saturation. -->
+         screenshot-request-ref.sh. -->
     <link rel="stylesheet" href="./harness-request-ref.bundle.css" />
-    <link rel="stylesheet" href="../src/renderer/src/styles.css" />
     <style>
       body {
         margin: 0;

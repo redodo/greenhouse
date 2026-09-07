@@ -25,8 +25,9 @@ node_modules/.bin/esbuild scripts/harness-drawing.tsx \
   --conditions=production --outfile=scripts/harness-drawing.bundle.js  # see lib/harness.sh
 
 # A static file server rooted at app/, so the harness page's own relative links
-# (../src/renderer/src/styles.css, ../node_modules/@excalidraw/…/index.css and
-# the fonts beside it) resolve exactly as they do under file://.
+# (../src/renderer/src/styles.css and vendor/excalidraw.css, the Excalidraw
+# stylesheet and fonts under ../node_modules those import) resolve exactly as
+# they do under file://.
 PORT="$PORT" node --input-type=module <<'EOF'
 import http from 'node:http';
 import fs from 'node:fs';

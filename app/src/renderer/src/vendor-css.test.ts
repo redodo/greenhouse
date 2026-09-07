@@ -1,35 +1,35 @@
-// Nothing at run time can tell styles.css that another stylesheet on the page
-// declares one of its root-level custom properties too. At equal specificity
-// the sheet attached later wins, and every token computed from that property
-// is invalid from then on: a `background: var(--bg)` whose value no longer
-// parses is treated as `unset`, so the surface goes transparent rather than
-// falling back to anything. That is how opening a drawing once emptied every
-// hue-ramp theme of its surfaces: @excalidraw/excalidraw's own `:root` block
-// declares `--sat` (its safe-area inset, a length), the name the ramp then read
-// as its saturation multiplier, and that stylesheet is attached with the lazily
-// loaded editor chunk, after styles.css.
+// Third-party CSS and the app's own share one document, and nothing at run
+// time checks the arrangement that keeps them apart. styles.css names two
+// cascade layers, `base` for its bare-element defaults (base.css) and `vendor`
+// for every stylesheet a dependency ships, and leaves the rest of itself
+// unlayered, which the cascade ranks above both. A library's rules then
+// override our element defaults on the controls it renders, and ours override
+// the library's on any element of ours that a selector or a root-level custom
+// property of theirs reaches, whatever the specificity and whichever stylesheet
+// the page attached first. That last case is the one that had to be fixed:
+// @excalidraw/excalidraw declares `--sat` on `:root`, the name the theme ramp
+// read as its saturation multiplier, and its stylesheet arrives with the lazily
+// loaded editor chunk, after ours, so the later declaration won and every
+// hue-ramp theme lost its surfaces.
 //
-// Excalidraw's stylesheet cannot simply be confined to the editor's container:
-// its tooltip is appended to `document.body` outside that container and reads
-// `--zIndex-popup` from the root, and a cascade layer would put every rule of
-// its UI under the app's own element rules. What can be done is to check, here,
-// the two ways a stylesheet reaches elements it did not render: a custom
-// property declared on an ancestor of theirs (the root, or body) under a name
-// they read, and a selector that matches them. Both fail here rather than in
-// the app when an Excalidraw upgrade adds one.
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+// The arrangement holds only if every vendor stylesheet enters through a wrapper
+// in src/renderer/src/vendor/ that imports it into the layer, so the first
+// checks read the source for that. The rest read the stylesheets themselves: a
+// custom property both sides declare at the root is wrong in both directions
+// whichever layer wins, since each side reads the other's value through its own
+// var(), and a selector of Excalidraw's that could match an element of ours
+// would style it with whatever we leave unset.
+import { readdirSync, readFileSync, existsSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
 // Under jsdom `import.meta.url` is the http URL vite served the module from, so
-// find both stylesheets from vitest's root (app/) instead. Excalidraw's is the
-// production build, the one electron-vite bundles (its `exports` names only a
-// development and a production entry, and the app builds with the latter).
-const read = (path: string): string =>
-  readFileSync(resolve(process.cwd(), path), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
-const app = read('src/renderer/src/styles.css');
-const excalidraw = read('node_modules/@excalidraw/excalidraw/dist/prod/index.css');
+// find everything from vitest's root (app/) instead.
+const RENDERER = 'src/renderer/src';
+const VENDOR = `${RENDERER}/vendor`;
+const stripComments = (css: string): string => css.replace(/\/\*[\s\S]*?\*\//g, '');
+const read = (path: string): string => stripComments(readFileSync(resolve(process.cwd(), path), 'utf8'));
 
 // Innermost blocks only, which is what the two capture groups can match: an
 // at-rule's prelude holds a `{` of its own, so it can never be group one.
@@ -38,7 +38,7 @@ const CLASS = /\.(-?[_a-zA-Z][\w-]*)/g;
 // The class Excalidraw puts on its container and on the modal roots it portals
 // to body, so a selector naming it (`.excalidraw .Island`) only ever matches
 // inside the editor. `.excalidraw-tooltip` is a different class.
-const CONTAINER = /\.excalidraw(?![\w-])/;
+const EXCALIDRAW_CONTAINER = /\.excalidraw(?![\w-])/;
 
 // The comma-separated selectors of a rule, each normalised, minus the things
 // that sit in selector position without being one: an at-rule with no nested
@@ -87,7 +87,7 @@ function reachingSelectors(css: string, appClasses: Set<string>): string[] {
   const found: string[] = [];
   for (const [, selectors, body] of css.matchAll(RULE)) {
     for (const selector of selectorsOf(selectors)) {
-      if (CONTAINER.test(selector)) continue;
+      if (EXCALIDRAW_CONTAINER.test(selector)) continue;
       const classes = [...selector.matchAll(CLASS)].map(([, name]) => name);
       if (!classes.every((name) => appClasses.has(name))) continue;
       if (isRootLevel(selector) && !/(^|;)\s*[a-z]/.test(body)) continue;
@@ -97,22 +97,81 @@ function reachingSelectors(css: string, appClasses: Set<string>): string[] {
   return found;
 }
 
-describe('theme variables', () => {
-  const ours = rootProperties(app);
-  const theirs = rootProperties(excalidraw);
+// Every renderer module (tests excluded) with the stylesheets it imports.
+function cssImports(): Array<{ module: string; target: string }> {
+  const found: Array<{ module: string; target: string }> = [];
+  for (const entry of readdirSync(resolve(process.cwd(), RENDERER), { withFileTypes: true })) {
+    if (!entry.isFile() || !/\.tsx?$/.test(entry.name) || /\.test\.tsx?$/.test(entry.name)) continue;
+    const source = readFileSync(resolve(process.cwd(), RENDERER, entry.name), 'utf8');
+    for (const [, target] of source.matchAll(/^import\s+'([^']+\.css)';/gm)) {
+      found.push({ module: entry.name, target });
+    }
+  }
+  return found;
+}
 
-  it('finds the root-level declarations of both stylesheets', () => {
-    // The parser matching nothing would pass the checks below for the wrong
-    // reason; both sheets are known to declare properties at the root.
+// The wrappers in vendor/, each with the stylesheet it imports.
+function vendorWrappers(): Array<{ wrapper: string; css: string; imports: string[] }> {
+  return readdirSync(resolve(process.cwd(), VENDOR))
+    .filter((name) => name.endsWith('.css'))
+    .map((name) => {
+      const css = read(`${VENDOR}/${name}`);
+      const imports = [...css.matchAll(/@import\s+url\('([^']+)'\)[^;]*;/g)].map(([, url]) => url);
+      return { wrapper: `${VENDOR}/${name}`, css, imports };
+    });
+}
+
+describe('vendor stylesheets', () => {
+  const wrappers = vendorWrappers();
+
+  it('names the layers first in styles.css and puts base.css in the base layer', () => {
+    const css = read(`${RENDERER}/styles.css`).trimStart();
+    expect(css.startsWith('@layer base, vendor;')).toBe(true);
+    expect(css).toContain("@import url('./base.css') layer(base);");
+  });
+
+  it('are only ever imported by a module through a wrapper in vendor/', () => {
+    const outside = cssImports().filter(
+      ({ target }) => target !== './styles.css' && !/^(\.\.\/)*(\.\/)?vendor\/[\w-]+\.css$/.test(target),
+    );
+    expect(outside).toEqual([]);
+  });
+
+  it('are each imported into the vendor layer by a wrapper that restates the order', () => {
+    expect(wrappers.length).toBeGreaterThan(0);
+    for (const { wrapper, css, imports } of wrappers) {
+      expect(css.trimStart().startsWith('@layer base, vendor;'), wrapper).toBe(true);
+      expect(imports.length, wrapper).toBeGreaterThan(0);
+      for (const [, url, tail] of css.matchAll(/@import\s+url\('([^']+)'\)([^;]*);/g)) {
+        expect(tail.trim(), `${wrapper} imports ${url}`).toBe('layer(vendor)');
+        expect(existsSync(resolve(process.cwd(), dirname(wrapper), url)), `${wrapper} imports ${url}`).toBe(true);
+      }
+    }
+  });
+
+  // The stylesheets the wrappers import, read from where the wrappers point.
+  const vendorSheets = wrappers.flatMap(({ wrapper, imports }) =>
+    imports.map((url) => ({ url, css: read(resolve(dirname(wrapper), url)) })),
+  );
+  const ours = rootProperties(read(`${RENDERER}/base.css`) + read(`${RENDERER}/styles.css`));
+  const ourClasses = classNames(read(`${RENDERER}/base.css`) + read(`${RENDERER}/styles.css`));
+  const excalidraw = vendorSheets.find(({ url }) => url.includes('@excalidraw/'));
+
+  it('finds the root-level declarations the checks below compare', () => {
+    // The parser matching nothing would pass those checks for the wrong reason;
+    // both styles.css and Excalidraw are known to declare properties at the root.
     expect(ours.size).toBeGreaterThan(0);
-    expect(theirs.size).toBeGreaterThan(0);
+    expect(excalidraw && rootProperties(excalidraw.css).size).toBeGreaterThan(0);
   });
 
-  it("declares no root-level property that Excalidraw's stylesheet declares too", () => {
-    expect([...ours].filter((name) => theirs.has(name))).toEqual([]);
+  it('declare no root-level custom property that styles.css declares too', () => {
+    const shared = vendorSheets.flatMap(({ url, css }) =>
+      [...rootProperties(css)].filter((name) => ours.has(name)).map((name) => `${name} (${url})`),
+    );
+    expect(shared).toEqual([]);
   });
 
-  it("is matched by none of Excalidraw's selectors outside its container", () => {
-    expect(reachingSelectors(excalidraw, classNames(app))).toEqual([]);
+  it("include no Excalidraw selector outside its container that could match the app's markup", () => {
+    expect(excalidraw && reachingSelectors(excalidraw.css, ourClasses)).toEqual([]);
   });
 });

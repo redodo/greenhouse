@@ -4,7 +4,7 @@ import hljs from 'highlight.js'; // full bundle: covers Dockerfile, ini/toml, ko
 // module every code surface already depends on — so no component has to remember
 // to pull it in and none silently relies on another being mounted for colours to
 // exist (harmonized code rendering, design/code-rendering-spike.md).
-import 'highlight.js/styles/base16/gruvbox-dark-hard.css';
+import './vendor/highlight.css';
 import hcl from './hcl-lang';
 import hurl from './hurl-lang';
 import markdownLang from './markdown-lang';

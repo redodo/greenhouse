@@ -7,7 +7,7 @@
 // first time a drawing is opened and cached for the rest of the session.
 import React from 'react';
 import { Excalidraw, serializeAsJSON } from '@excalidraw/excalidraw';
-import '@excalidraw/excalidraw/index.css';
+import './vendor/excalidraw.css';
 
 // Excalidraw's own API handle, narrowed to the three getters the "Copy to
 // message" button needs. Importing its real `ExcalidrawImperativeAPI` type here

@@ -1,0 +1,112 @@
+/* The base layer: the app's defaults for bare elements, and nothing else.
+
+   styles.css imports this file into the lower of the two cascade layers it
+   names (`@layer base, vendor;`, explained at the top of that file), below
+   every third-party stylesheet in vendor/. A rule here styles any element
+   nothing more specific reaches, the controls a bundled library renders
+   included, and that library's own rules then win on those controls whatever
+   their specificity and whichever stylesheet the page attached first.
+   Everything the app styles by class stays unlayered in styles.css, which the
+   cascade ranks above both layers.
+
+   Only stateless defaults belong here. The `:focus`, `:hover` and `:disabled`
+   rules for these same elements stay in styles.css: their pseudo-class
+   specificity is what component rules there are written against (a
+   `.my-button:hover:not(:disabled)` outranks the shared hover border on
+   purpose), and moving them down a layer would change which of the app's own
+   rules wins. */
+
+* {
+  box-sizing: border-box;
+}
+/* body's own font, background and color are in styles.css, beside the tokens
+   they read. */
+code,
+pre,
+kbd,
+samp {
+  font-family: var(--font-mono);
+  font-variant-ligatures: var(--mono-ligatures);
+}
+code {
+  background: var(--panel2);
+  padding: 1px 5px;
+  border-radius: 5px;
+}
+h2 {
+  font-size: 13px;
+  letter-spacing: 0.05em;
+  color: var(--muted);
+  margin: 0 0 10px;
+}
+
+section {
+  margin-bottom: 28px;
+}
+input,
+textarea {
+  width: 100%;
+  background: var(--panel2);
+  border: 1px solid var(--control-border);
+  color: var(--text);
+  border-radius: 8px;
+  padding: 9px 11px;
+  font: inherit;
+  margin-bottom: 10px;
+}
+textarea {
+  resize: vertical;
+}
+button {
+  background: var(--panel2);
+  border: 1px solid var(--control-border);
+  color: var(--text);
+  border-radius: 8px;
+  padding: 8px 14px;
+  font: inherit;
+  cursor: pointer;
+}
+
+/* Scrollbars: Chromium's own bar, restyled. Which of two kinds a box gets is
+   decided in overlay-scrollbars.ts (the Scrollbars section of styles.css):
+   almost every scrolling box in the app gets the `.os-scrollbar` thumb styled
+   there. The rules below are the *other* path, for the boxes
+   overlay-scrollbars.ts does not initialize. That is what its NATIVE_SCROLLERS
+   names (the compose field and its preview), plus anything a bundled dependency
+   scrolls inside its own markup (the emoji picker's list, the Excalidraw
+   panels), which we do not select and which would otherwise get Chromium's
+   default full-width bar.
+
+   The standard scrollbar-width/scrollbar-color properties, when set to a
+   non-auto value, OVERRIDE all ::-webkit-scrollbar-* rules in Chromium, which
+   silently kills the :hover/:active thumb states below (the thumb renders via
+   the standard path, one fixed color, no grabbed state). So gate the standard
+   properties to engines that DON'T support ::-webkit-scrollbar (Firefox); in
+   Chromium/Electron the webkit pseudo-elements win and :active applies. */
+@supports not selector(::-webkit-scrollbar) {
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--border) transparent; /* Firefox: thumb, track */
+  }
+}
+::-webkit-scrollbar {
+  width: 5px;
+  height: 5px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: var(--border);
+  border-radius: 6px;
+  border: 1px solid var(--bg); /* inset the thumb for a padded look */
+}
+::-webkit-scrollbar-thumb:hover {
+  background: var(--scrollbar-hover); /* brighter purple on hover */
+}
+::-webkit-scrollbar-thumb:active {
+  background: var(--scrollbar-active); /* lighter still while grabbed/dragging */
+}
+::-webkit-scrollbar-corner {
+  background: transparent;
+}

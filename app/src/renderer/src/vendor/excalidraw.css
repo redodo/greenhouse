@@ -1,0 +1,9 @@
+/* @excalidraw/excalidraw's stylesheet (the editor in DrawingCanvas.tsx), in the
+   vendor cascade layer: the header of ../styles.css says why every third-party
+   stylesheet enters through a wrapper like this one, and why the layer order
+   is restated here. The path is relative rather than the package's
+   `@excalidraw/excalidraw/index.css` export so that harness-drawing.html can
+   link this file over file://, where nothing resolves a bare specifier; it
+   pins the production build, which is the one Vite bundles. */
+@layer base, vendor;
+@import url('../../../../node_modules/@excalidraw/excalidraw/dist/prod/index.css') layer(vendor);

@@ -1,0 +1,7 @@
+/* highlight.js's token palette (dark; the light variant is the
+   [data-mode='light'] .hljs-* overrides in ../styles.css), in the vendor
+   cascade layer: the header of ../styles.css says why every third-party
+   stylesheet enters through a wrapper like this one, and why the layer order
+   is restated here. Imported by highlight.ts. */
+@layer base, vendor;
+@import url('../../../../node_modules/highlight.js/styles/base16/gruvbox-dark-hard.css') layer(vendor);
