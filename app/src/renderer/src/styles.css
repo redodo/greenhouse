@@ -2677,11 +2677,14 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   padding-top: 8px;
   border-top: 1px solid var(--border);
   display: flex;
-  justify-content: space-between;
   align-items: center;
+  gap: 2px;
   color: var(--muted);
   font-size: 11px;
 }
+/* First in the foot, before the "Last updated" line. The negative margin
+   cancels the button's own left padding so the glyph starts on the popover's
+   text column rather than 4px in from it. */
 .usage-refresh-btn {
   background: none;
   border: none;
@@ -2689,6 +2692,7 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   cursor: pointer;
   font-size: 13px;
   padding: 2px 4px;
+  margin-left: -4px;
   line-height: 1;
 }
 .usage-refresh-btn:hover:not(:disabled) {

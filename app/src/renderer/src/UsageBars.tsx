@@ -292,7 +292,6 @@ export default function UsageBars({ onOpenLogin }: { onOpenLogin?: () => void })
             </div>
 
             <div className="usage-popover-foot">
-              <span>{fetchedAt ? `Last updated: ${agoText(fetchedAt, Date.now())}` : 'Not yet fetched'}</span>
               <button
                 className="usage-refresh-btn"
                 title="Refresh now"
@@ -301,6 +300,7 @@ export default function UsageBars({ onOpenLogin }: { onOpenLogin?: () => void })
               >
                 {refreshing ? '…' : '⟳'}
               </button>
+              <span>{fetchedAt ? `Last updated: ${agoText(fetchedAt, Date.now())}` : 'Not yet fetched'}</span>
             </div>
           </div>,
           document.body,
