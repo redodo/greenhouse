@@ -1828,7 +1828,11 @@ export default function ReviewView({
           <div className="file-rail">
             <div className="rail-head">
               <span>Files changed</span>
-              <button className="rail-icon-btn" onClick={() => setRailCollapsed(true)} title="Collapse sidebar">
+              <button
+                className="rail-icon-btn rail-collapse-btn"
+                onClick={() => setRailCollapsed(true)}
+                title="Collapse sidebar"
+              >
                 ‹
               </button>
             </div>

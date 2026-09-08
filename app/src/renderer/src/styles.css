@@ -8863,7 +8863,8 @@ section.convo-composer {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 8px 10px;
+  height: 39px;
+  padding: 0 6px 0 10px;
   border-bottom: 1px solid var(--border);
   font-size: 11px;
   letter-spacing: 0.05em;
@@ -8886,6 +8887,16 @@ section.convo-composer {
 .rail-icon-btn:hover {
   background: var(--panel2);
   color: var(--text);
+}
+.rail-collapse-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  font-size: 21px;
+  line-height: 1;
 }
 /* slim strip shown in place of the docked rail when the user collapses it */
 .rail-expand-tab {
