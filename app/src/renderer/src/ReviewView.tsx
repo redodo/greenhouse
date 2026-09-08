@@ -2619,11 +2619,7 @@ const FileDiff = React.memo(function FileDiff({
                     ? `Comment on lines ${composing!.start}–${composing!.end}…`
                     : `Comment on line ${line}…`
                 }
-                buttonLabel={
-                  composing!.start < composing!.end
-                    ? `Comment on lines ${composing!.start}–${composing!.end}`
-                    : 'Add comment'
-                }
+                buttonLabel="Add comment"
                 onAdd={onAdd}
                 onCancel={() => setComposing(null)}
               />
