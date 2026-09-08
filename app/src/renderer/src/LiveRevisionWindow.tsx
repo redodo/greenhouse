@@ -3,6 +3,7 @@ import type { LiveRevisionPhase, LiveRevisionSource, LiveRevisionStatus } from '
 import { BuildLog } from './build-log';
 import { OpenExternalIcon } from './icons';
 import { PreviewFrame } from './preview-modal';
+import { useFrameZoom } from './frame-zoom';
 import { useSetTitleBarAction } from './titlebar-action';
 import ServerCrashBanner from './ServerCrashBanner';
 import ErrorBoundary from './ErrorBoundary';
@@ -22,6 +23,12 @@ import ErrorBoundary from './ErrorBoundary';
 // that opens it there used to be a bar of this window's own above the frame; the
 // title bar names the revision already, so that bar is gone and the button it
 // held is now in the strip (titlebar-action.ts).
+//
+// Zooming in this window zooms the revision, not Greenhouse: it frames somebody
+// else's application, and the human reading it wants that application bigger.
+// So the window's Ctrl+=/-/0 and ctrl+scroll are the frame's here, at a level of
+// the frame's own that starts at 100% whatever the app is zoomed to
+// (frame-zoom.ts, and framedZoom in the main process).
 
 // What the loader says per phase. The build is the long wait and the only one with
 // anything to read, so it gets the log box; the two short phases just say what
@@ -54,6 +61,9 @@ export default function LiveRevisionWindow({
   // every broadcast carries the whole log tail, so a subscription that arrives
   // mid-build renders what one that watched from the first line does.
   const [key, setKey] = useState<string | null>(null);
+
+  // The revision's own zoom, as the scale to frame it at (see above).
+  const frameScale = useFrameZoom();
 
   useEffect(() => {
     document.title = `Live Revision — ${label}`;
@@ -144,6 +154,7 @@ export default function LiveRevisionWindow({
         <PreviewFrame
           url={live?.url}
           label={label}
+          scale={frameScale}
           loading={
             error ? (
               <div className="live-revision-error">

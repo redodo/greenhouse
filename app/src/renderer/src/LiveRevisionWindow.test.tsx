@@ -38,6 +38,11 @@ function installApi(over: Record<string, unknown> = {}): Record<string, ReturnTy
     // What a TitleBar rendered beside the window calls (see below).
     setTitleBarColors: vi.fn(),
     onFullScreen: vi.fn(() => () => {}),
+    // The zoom the window frames the revision at: steps arrive from the main
+    // process, and the window's own factor is what they are relative to
+    // (frame-zoom.ts).
+    onFrameZoom: vi.fn(() => () => {}),
+    zoomFactor: vi.fn(() => 1),
     ...over,
   } as Record<string, ReturnType<typeof vi.fn>>;
   (window as unknown as { api: unknown }).api = api;
@@ -214,4 +219,62 @@ it('takes the button away with the window that offered it', async () => {
 
   win.unmount();
   await waitFor(() => expect(screen.queryByRole('button', { name: 'Open in browser' })).toBeNull());
+});
+
+// The revision's zoom is its own: it starts at 100% however far the app around
+// it has been zoomed, and a step moves the frame rather than the window.
+it('zooms the framed revision on a step from the main process, not the window', async () => {
+  let step: ((delta: number | null) => void) | null = null;
+  installApi({
+    onFrameZoom: vi.fn((cb) => {
+      step = cb as typeof step;
+      return () => {};
+    }),
+    // The app has been zoomed to 144%, and this window shares that zoom level
+    // because Chromium keeps one per origin.
+    zoomFactor: vi.fn(() => 1.44),
+  });
+  render(<LiveRevisionWindow source={SOURCE} label="Rename two" />);
+  await waitFor(() => expect(document.querySelector('.preview-modal-frame')).toBeTruthy());
+  const frame = (): HTMLIFrameElement => document.querySelector('.preview-modal-frame')!;
+  // What the frame is scaled by, and how wide its box was made to lay the framed
+  // page out at that scale. Nothing at all means 1:1, which is what a frame at
+  // the window's own scale is left as.
+  const scale = (): number =>
+    frame().style.transform ? Number(/scale\(([\d.]+)\)/.exec(frame().style.transform)![1]) : 1;
+  const boxWidth = (): number => (frame().style.width ? parseFloat(frame().style.width) : 100);
+
+  // 100%, in a window whose own pixels are 1.44x: the app's zoom is divided out,
+  // and the page lays out 44% wider than the frame to come back to it.
+  expect(scale()).toBeCloseTo(1 / 1.44);
+  expect(boxWidth()).toBeCloseTo(144);
+
+  // Four chords in, a chord being half a zoom level, is 1.2^2, exactly this
+  // window's own factor, so the frame is left unscaled.
+  for (let i = 0; i < 4; i++) act(() => step?.(0.5));
+  expect(scale()).toBeCloseTo(1);
+  expect(boxWidth()).toBeCloseTo(100);
+
+  // …and Ctrl+0 puts the revision back at 100%, not at the window's 144%.
+  act(() => step?.(null));
+  expect(scale()).toBeCloseTo(1 / 1.44);
+
+  // The zoom stayed the frame's throughout: nothing here asks to zoom a window.
+  const api = window.api as unknown as Record<string, ReturnType<typeof vi.fn>>;
+  expect(api.zoomBy).toBeUndefined();
+});
+
+// A zoom of the app while a revision is open moves this window's own factor
+// under the frame, and Chromium reports that as a resize.
+it('holds the revision where it is when the app around it is zoomed', async () => {
+  let factor = 1;
+  installApi({ zoomFactor: vi.fn(() => factor) });
+  render(<LiveRevisionWindow source={SOURCE} label="Rename two" />);
+  await waitFor(() => expect(document.querySelector('.preview-modal-frame')).toBeTruthy());
+  const frame = (): HTMLIFrameElement => document.querySelector('.preview-modal-frame')!;
+  expect(frame().style.transform).toBe('');
+
+  factor = 1.2;
+  act(() => void window.dispatchEvent(new Event('resize')));
+  expect(frame().style.transform).toBe(`scale(${1 / 1.2})`);
 });

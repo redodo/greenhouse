@@ -206,6 +206,51 @@ let devModeEnabled = false;
 // window drops out of it on its own.
 const pageOwnsZoom = new WeakSet<Electron.WebContents>();
 
+// Windows whose zoom belongs to a page the window *frames* rather than to the
+// window itself: a Live Revision window is a whole running application behind a
+// title strip, and a human zooming in there means that application. Its zoom is
+// its own: it starts at 100% however far the app's own zoom has been taken, and
+// stepping it leaves this window's chrome, and every other window, exactly where
+// it was (the renderer's frame-zoom.ts applies the steps sent below).
+//
+// The main process answers the gesture because the framed revision is a
+// cross-origin iframe: once the pointer and the focus are inside it, neither
+// ctrl+wheel nor Ctrl+=/- reaches the window's own document. Both still arrive
+// here: the chords in before-input-event, and ctrl+wheel as Chromium's own
+// 'zoom-changed' request, which is emitted precisely because Electron leaves
+// wheel zoom to the application.
+const framedZoom = new WeakSet<Electron.WebContents>();
+
+/** Zoom this window's framed page instead of the window itself, for good. */
+function frameOwnsZoom(win: BrowserWindow): void {
+  framedZoom.add(win.webContents);
+}
+
+// One keyboard chord, and one wheel notch on the wheel path that reports
+// direction rather than distance (zoom-changed). The renderer's own ctrl+wheel
+// handler scales a touchpad's finer deltas against the same step (zoom-wheel.ts).
+const ZOOM_STEP = 0.5;
+
+// How far any zoom may be stepped, in Chromium zoom levels (a level is a factor
+// of 1.2, so this is 23%…516%). Applied to the keyboard chords and to the wheel
+// alike, which is what keeps a held ctrl+scroll from leaving a window at a zoom
+// nothing on it is legible at.
+const ZOOM_LEVEL_MIN = -8;
+const ZOOM_LEVEL_MAX = 9;
+
+// Step a window's zoom by `delta` levels, or hand the step to the page it frames.
+function stepZoom(wc: Electron.WebContents, delta: number): void {
+  if (framedZoom.has(wc)) return wc.send('frame-zoom', delta);
+  wc.setZoomLevel(Math.max(ZOOM_LEVEL_MIN, Math.min(ZOOM_LEVEL_MAX, wc.getZoomLevel() + delta)));
+}
+
+// Ctrl+0: back to 100%, of whichever of the two this window's zoom is.
+function resetZoom(wc: Electron.WebContents): void {
+  if (framedZoom.has(wc)) wc.send('frame-zoom', null);
+  else wc.setZoomLevel(0);
+  resetPinchZoom(wc);
+}
+
 // How far a pinch may magnify a window (1 = its own pixels, 3 = three times
 // them). Despite the API's name these are page *scale* factors, not zoom levels.
 const PINCH_MAX = 3;
@@ -229,17 +274,18 @@ function enableZoom(win: BrowserWindow): void {
     if (input.type !== 'keyDown' || !(input.control || input.meta) || input.alt) return;
     // Nothing prevented: the chord goes on to the page, whose editor zooms.
     if (pageOwnsZoom.has(wc)) return;
-    if (input.key === '=' || input.key === '+') {
-      wc.setZoomLevel(wc.getZoomLevel() + 0.5);
-      event.preventDefault();
-    } else if (input.key === '-') {
-      wc.setZoomLevel(wc.getZoomLevel() - 0.5);
-      event.preventDefault();
-    } else if (input.key === '0') {
-      wc.setZoomLevel(0);
-      resetPinchZoom(wc);
-      event.preventDefault();
-    }
+    if (input.key === '=' || input.key === '+') stepZoom(wc, ZOOM_STEP);
+    else if (input.key === '-') stepZoom(wc, -ZOOM_STEP);
+    else if (input.key === '0') resetZoom(wc);
+    else return;
+    event.preventDefault();
+  });
+  // Ctrl+wheel over a page this window frames, which the renderer cannot see
+  // (framedZoom above). Chromium asks for the zoom by direction here, and a
+  // window that owns its own zoom has already had this gesture answered in the
+  // renderer, so only a framing window acts on it.
+  wc.on('zoom-changed', (_event, direction) => {
+    if (framedZoom.has(wc)) stepZoom(wc, direction === 'in' ? ZOOM_STEP : -ZOOM_STEP);
   });
   // F11 toggles fullscreen for this window.
   wc.on('before-input-event', (event, input) => {
@@ -885,6 +931,10 @@ function openLiveRevisionWindow(source: unknown, label: string): void {
     `Live Revision — ${label}`,
     `live?${new URLSearchParams({ source: key, label })}`,
   );
+  // The revision this window frames has its own zoom, starting at 100%: the
+  // window's Ctrl+=/-/0 and ctrl+scroll move that rather than Greenhouse's own
+  // chrome, here or in any other window (frameOwnsZoom above).
+  frameOwnsZoom(win);
   liveRevisionWindows.set(key, win);
   // Closing the window is what closes the Live Revision: the container's stop
   // and its image's removal are counted from here (Orchestrator#closeLiveRevision),
@@ -1124,12 +1174,10 @@ app.whenReady().then(async () => {
     }
   });
   // Ctrl+scroll zoom: the renderer detects ctrl+wheel (see zoom-wheel.ts) and
-  // reports a step here, mirroring enableZoom's Ctrl+=/- keyboard handling.
-  ipcMain.on('zoom-by', (e, delta: number) => {
-    const wc = e.sender;
-    const clamped = Math.max(-8, Math.min(9, wc.getZoomLevel() + delta));
-    wc.setZoomLevel(clamped);
-  });
+  // reports a step here, mirroring enableZoom's Ctrl+=/- keyboard handling. In a
+  // window that frames a page of its own, both go to that page instead
+  // (framedZoom above).
+  ipcMain.on('zoom-by', (e, delta: number) => stepZoom(e.sender, delta));
   // …and the other direction: the page says it is zooming something of its own
   // (an open drawing), so the window's Ctrl+=/-/0 stop firing until it says
   // otherwise — see pageOwnsZoom above.

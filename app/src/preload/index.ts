@@ -1,4 +1,4 @@
-import { contextBridge, ipcRenderer, IpcRendererEvent } from 'electron';
+import { contextBridge, ipcRenderer, IpcRendererEvent, webFrame } from 'electron';
 
 // Compose-form fields a DRAFT task accepts (autosaved via updateDraft, folded
 // in on startDraft). All optional — the form patches only what changed.
@@ -140,6 +140,20 @@ const api = {
   // zooms itself — an open Excalidraw editor (see drawing-input.ts) — and back
   // again when it closes.
   suspendZoom: (on: boolean) => ipcRenderer.send('suspend-zoom', on),
+  // The zoom of a page this window *frames*, a Live Revision's running
+  // application, which the main process owns the gesture for, because the frame
+  // takes the pointer and the keyboard before this document sees either (see
+  // framedZoom in src/main/index.ts and frame-zoom.ts here). A step in zoom
+  // levels, or null for "back to 100%".
+  onFrameZoom: (cb: (delta: number | null) => void) => {
+    const listener = (_e: IpcRendererEvent, delta: number | null) => cb(delta);
+    ipcRenderer.on('frame-zoom', listener);
+    return () => ipcRenderer.removeListener('frame-zoom', listener);
+  },
+  // This window's own zoom factor (1 = 100%). A zoom level is per-origin in
+  // Chromium, so it is shared by every Greenhouse window; a framed page divides
+  // it out to keep a zoom of its own (frame-zoom.ts).
+  zoomFactor: () => webFrame.getZoomFactor(),
   pickDirectory: () => ipcRenderer.invoke('pick-directory') as Promise<string | null>,
   // A picture for a project's icon, chosen in a native dialog that opens in that
   // project's own repository directory. Answers the file's bytes, not its path:

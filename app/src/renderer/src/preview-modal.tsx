@@ -53,10 +53,19 @@ export function PreviewFrame({
   url,
   label,
   loading,
+  scale = 1,
 }: {
   url?: string;
   label: string;
   loading?: React.ReactNode;
+  /**
+   * Render the framed page at this scale, the frame keeping the size it had.
+   * Its box is widened by the inverse, so the page lays out against a viewport
+   * that many CSS pixels wide and reflows as it would under a browser zoom
+   * rather than being magnified as a picture. A Live Revision's own zoom level
+   * arrives this way (frame-zoom.ts); the modal below frames at 1:1.
+   */
+  scale?: number;
 }): React.ReactElement {
   const iframeRef = useRef<HTMLIFrameElement>(null);
   // The URL this frames, once its origin has been forgotten. Loopback host ports
@@ -86,14 +95,21 @@ export function PreviewFrame({
   }, [framed]);
 
   return framed && framed === url ? (
-    <iframe
-      ref={iframeRef}
-      className="preview-modal-frame"
-      src={framed}
-      sandbox={IFRAME_SANDBOX}
-      title={label}
-      onLoad={() => iframeRef.current?.focus()}
-    />
+    <div className="preview-frame-box">
+      <iframe
+        ref={iframeRef}
+        className="preview-modal-frame"
+        src={framed}
+        sandbox={IFRAME_SANDBOX}
+        title={label}
+        style={
+          scale === 1
+            ? undefined
+            : { width: `${100 / scale}%`, height: `${100 / scale}%`, transform: `scale(${scale})` }
+        }
+        onLoad={() => iframeRef.current?.focus()}
+      />
+    </div>
   ) : (
     <div className="preview-modal-loading">{loading}</div>
   );

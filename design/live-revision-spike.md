@@ -612,7 +612,7 @@ application, and a modal made the app that framed it unusable for as long as it
 was up: a human comparing the running revision against the diff it came from had
 to close one to read the other.
 
-Three things follow from the window, and they are the whole of the change:
+The window carries four properties, and they are the whole of the change:
 
 - **The window runs the launch.** The button is now an availability check and a
   press; the build, the log it narrates into, the failure and the retry are all
@@ -626,6 +626,12 @@ Three things follow from the window, and they are the whole of the change:
 - **One window per revision.** Reopening one already open focuses it instead of
   spawning a second, since two windows framing one container would each start
   those countdowns under the other.
+- **The window's zoom is the revision's.** Ctrl+scroll and Ctrl+=/-/0 in this
+  window zoom the framed revision, at a level of its own that starts at 100%
+  whatever the app is zoomed to, and leave Greenhouse's own chrome alone. The
+  main process answers both gestures, because the revision is a cross-origin
+  iframe and swallows the pointer and the keyboard once the human is inside it
+  (`framedZoom` in `app/src/main/index.ts`, applied by `frame-zoom.ts`).
 
 The frame itself is unchanged, and is still `preview-modal.tsx`'s: the modal
 keeps it for an agent's live demo (`DemoCard`), which is a card in a

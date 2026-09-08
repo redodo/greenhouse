@@ -159,6 +159,11 @@ installStubApi({
   // for an effect cleanup and call.
   setTitleBarColors: () => {},
   onFullScreen: () => () => {},
+  // The window frames the revision at its own zoom, which starts at 100% and
+  // moves only on a step from the main process (frame-zoom.ts). Both answer for
+  // real here for the same reason onFullScreen does.
+  onFrameZoom: () => () => {},
+  zoomFactor: () => 1,
   openExternal: async () => true,
   // Pressing the button (or picking the row menu's first item) asks the main
   // process for a window; here it is recorded so the capture can assert that

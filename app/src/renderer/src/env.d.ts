@@ -854,6 +854,11 @@ declare global {
       openLiveRevision(source: LiveRevisionSource, label: string): void;
       zoomBy(delta: number): void;
       suspendZoom(on: boolean): void;
+      /** Steps (in zoom levels, null for 100%) for a page this window frames,
+          from the main process, which hears the gesture the frame swallows. */
+      onFrameZoom(cb: (delta: number | null) => void): () => void;
+      /** This window's own zoom factor, 1 at 100% (frame-zoom.ts). */
+      zoomFactor(): number;
       pickDirectory(): Promise<string | null>;
       /**
        * Choose a picture for this project's icon in a native file dialog that
