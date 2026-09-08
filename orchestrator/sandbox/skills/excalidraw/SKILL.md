@@ -19,7 +19,7 @@ the one looking at it. Read the type list in "Elements" before you write your
 first element, and run the validator before you hand a scene over:
 
 ```sh
-python3 ~/.claude/skills/excalidraw/validate.py /tmp/system.excalidraw
+python3 /opt/agent-skills/excalidraw/validate.py /tmp/system.excalidraw
 ```
 
 It is dependency-free and offline, and it is the only error channel this format
@@ -324,7 +324,7 @@ scene if you use more than three categories.
 ## Validate before you share it
 
 ```sh
-python3 ~/.claude/skills/excalidraw/validate.py /tmp/system.excalidraw
+python3 /opt/agent-skills/excalidraw/validate.py /tmp/system.excalidraw
 ```
 
 It checks exactly the mistakes that are invisible otherwise: unknown element
@@ -363,10 +363,10 @@ need:
 
 ```sh
 # What is in the scene they sent back?
-python3 ~/.claude/skills/excalidraw/validate.py --summary theirs.excalidraw
+python3 /opt/agent-skills/excalidraw/validate.py --summary theirs.excalidraw
 
 # What did they change about the one you sent?
-python3 ~/.claude/skills/excalidraw/validate.py --diff mine.excalidraw theirs.excalidraw
+python3 /opt/agent-skills/excalidraw/validate.py --diff mine.excalidraw theirs.excalidraw
 ```
 
 `--summary` prints one line per element (type, id, position, size, its text,
@@ -408,8 +408,8 @@ Then prove you only changed what you meant to — this is what makes the
 full-field comparison worth having:
 
 ```sh
-python3 ~/.claude/skills/excalidraw/validate.py --diff theirs.excalidraw updated.excalidraw
-python3 ~/.claude/skills/excalidraw/validate.py updated.excalidraw
+python3 /opt/agent-skills/excalidraw/validate.py --diff theirs.excalidraw updated.excalidraw
+python3 /opt/agent-skills/excalidraw/validate.py updated.excalidraw
 ```
 
 A regenerated-from-summary scene shows up immediately as a wall of

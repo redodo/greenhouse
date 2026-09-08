@@ -322,6 +322,11 @@ image seeds are portable as files, with one caveat: the Excalidraw skill's
 `SKILL.md` names `~/.claude/skills/excalidraw/validate.py` by absolute path in
 several places and needs a path that holds for both homes.
 
+**Amended as built.** That caveat shipped unfixed and a Codex task's validator
+command pointed at a file that was never there, since the entrypoint seeds
+`~/.codex/skills`. The `SKILL.md` now names `/opt/agent-skills/excalidraw/validate.py`,
+the baked-in copy both entrypoints copy from, which resolves under either home.
+
 **Memories.** Codex has a native memories feature (`[features] memories`,
 stable but off by default in this version, *verified* from `codex features
 list`). It is global to a `$CODEX_HOME`, not per project, and it is produced by

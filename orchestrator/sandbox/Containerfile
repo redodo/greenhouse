@@ -200,8 +200,11 @@ RUN if [ "$INSTALL_DOCKER" = "true" ]; then \
 
 # Global agent skills, available to EVERY project's agent (not just repos that
 # ship their own .claude/skills). Baked in here and seeded into the agent's
-# persistent HOME by the entrypoint so Claude Code discovers them regardless of
-# which repo the task is working on:
+# persistent HOME by the entrypoint so the CLI discovers them regardless of
+# which repo the task is working on: under ~/.claude/skills for a Claude task
+# and ~/.codex/skills for a Codex one, which is why a skill that names one of
+# its own files names it at /opt/agent-skills (the path both entrypoints copy
+# from, and the only one that holds for both homes):
 #   greenhouse-config — the `.greenhouse/` contract itself: what
 #                     Containerfile/lsp.json/checks.yaml mean, their exact
 #                     schemas, which ref each is read from, and the
