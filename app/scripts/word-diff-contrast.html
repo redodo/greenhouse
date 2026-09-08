@@ -5,7 +5,9 @@
 
   Renders one add row and one del row of the REAL diff markup against the real
   production stylesheet plus highlight.js's token palette — one span per hljs
-  token class, each wrapped in the word-diff span — then, for every theme x mode
+  token class, each wrapped in the word-diff span, once for the row's own
+  add/del mark and once for the wrapped mark that sits on both rows — then, for
+  every theme x mode
   the app offers, reads back the resolved colors with getComputedStyle and
   reports WCAG contrast. Nothing here is a port of the app's colors: every value
   measured is the one Chromium actually paints, including the relative-color
@@ -50,16 +52,18 @@
       ];
 
       for (const side of ['add', 'del']) {
-        const tr = document.createElement('tr');
-        tr.className = `row ${side}`;
-        tr.innerHTML =
-          `<td class="ln">1</td><td class="code"><span class="cell">` +
-          TOKENS.map(
-            (t) =>
-              `<span class="${t}"><span class="diff-word-${side}" data-probe="${side}:${t || 'plain'}">word</span></span> `,
-          ).join('') +
-          `</span></td>`;
-        document.getElementById('rows').appendChild(tr);
+        for (const mark of [side, 'wrapped']) {
+          const tr = document.createElement('tr');
+          tr.className = `row ${side}`;
+          tr.innerHTML =
+            `<td class="ln">1</td><td class="code"><span class="cell">` +
+            TOKENS.map(
+              (t) =>
+                `<span class="${t}"><span class="diff-word-${mark}" data-probe="${side}:${mark}:${t || 'plain'}">word</span></span> `,
+            ).join('') +
+            `</span></td>`;
+          document.getElementById('rows').appendChild(tr);
+        }
       }
 
       // rgb()/rgba() come back 0-255, but a color-mix()/relative-color value
@@ -108,7 +112,7 @@
         const page = parse(getComputedStyle(document.body).backgroundColor);
         const out = [];
         for (const el of document.querySelectorAll('[data-probe]')) {
-          const [side, token] = el.dataset.probe.split(':');
+          const [side, mark, token] = el.dataset.probe.split(':');
           const cell = el.closest('td');
           const table = el.closest('table');
           const surface = over(parse(getComputedStyle(table).backgroundColor), page);
@@ -120,6 +124,7 @@
             theme,
             mode,
             side,
+            mark,
             token,
             fill: hex(fill),
             row: hex(row),

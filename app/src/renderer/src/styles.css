@@ -174,6 +174,16 @@
      the wash a visible 1.12-1.38:1 step off the row it sits on. */
   --diff-word-add-bg: oklch(from var(--diff-add-bg) calc(l - 0.1) clamp(0.07, calc(c * 2 + 0.04), 0.15) h);
   --diff-word-del-bg: oklch(from var(--diff-del-bg) calc(l - 0.1) clamp(0.07, calc(c * 2 + 0.04), 0.15) h);
+  /* Text that moved to another line unchanged (.diff-word-wrapped): one blue
+     hue on both rows, so the same run reads as the same thing on the line it
+     left and the line it landed on, and never as more added or deleted code.
+     Each row's mark takes the same step down in lightness from its own wash as
+     the add/del marks do, because a step measured from the other row is no
+     step at all where the two washes differ in lightness: one blue derived from
+     the add row sat within 1.07:1 of the del row on half the themes.
+     scripts/check-word-diff-contrast.sh measures it on both rows. */
+  --diff-word-wrapped-add-bg: oklch(from var(--diff-add-bg) calc(l - 0.08) 0.09 255);
+  --diff-word-wrapped-del-bg: oklch(from var(--diff-del-bg) calc(l - 0.08) 0.09 255);
   /* Shared semantic status colors (info/error/success/warning), reused across
      shas/tool-names/checks/tags/etc. instead of each call site hardcoding its
      own near-duplicate shade — see [data-mode='light'] for why that mattered. */
@@ -797,6 +807,13 @@ html[data-fullscreen] {
      row too, which is the theme's own palette, not this wash. */
   --diff-word-add-bg: oklch(from var(--diff-add-bg) calc(l - 0.05) clamp(0.07, calc(c * 1.5 + 0.03), 0.105) h);
   --diff-word-del-bg: oklch(from var(--diff-del-bg) calc(l - 0.035) clamp(0.07, calc(c * 1.5 + 0.03), 0.105) h);
+  /* The wrapped mark's light-mode steps run the other way round from the
+     add/del marks': a blue at this chroma keeps more luminance than the red it
+     replaces, so the del row needs the bigger step to stay 1.12:1 off its wash,
+     while on the add row 0.05 already cost solarized light's plain text its
+     4.5:1. */
+  --diff-word-wrapped-add-bg: oklch(from var(--diff-add-bg) calc(l - 0.04) 0.07 255);
+  --diff-word-wrapped-del-bg: oklch(from var(--diff-del-bg) calc(l - 0.05) 0.07 255);
   --status-info: #14488f;
   --status-error: #96181e;
   --status-success: #1a5423;
@@ -9303,9 +9320,11 @@ section.convo-composer {
 .row.del td.ln {
   background: var(--diff-del-ln-bg);
 }
-/* Intra-line ("word-level") diff: the characters that actually changed on a
-   paired del/add line, emphasised over the row's add/del wash so the eye lands
-   on what changed (design/code-rendering-spike.md). Always on. */
+/* Intra-line ("word-level") diff: the tokens that actually changed in a block
+   of del/add lines, emphasised over the row's add/del wash so the eye lands on
+   what changed, and the tokens that only moved to another line when the block
+   was reflowed, in a colour of their own (word-diff.ts, design/review-view.md
+   §12). Always on. */
 .diff-word-del {
   background: var(--diff-word-del-bg);
   border-radius: 2px;
@@ -9313,6 +9332,15 @@ section.convo-composer {
 .diff-word-add {
   background: var(--diff-word-add-bg);
   border-radius: 2px;
+}
+.diff-word-wrapped {
+  border-radius: 2px;
+}
+.row.add .diff-word-wrapped {
+  background: var(--diff-word-wrapped-add-bg);
+}
+.row.del .diff-word-wrapped {
+  background: var(--diff-word-wrapped-del-bg);
 }
 /* One emphasised run that had to be split into several elements to stay
    well-nested inside the hljs token spans it crosses (highlight.ts's

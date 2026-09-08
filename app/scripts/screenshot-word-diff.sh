@@ -14,6 +14,8 @@
 #   WORD_DIFF_MODES="dark"            one mode only (default: dark light)
 #   WORD_DIFF_FIXTURE=word-diff-block the wholly-replaced-block fixture instead,
 #                                     which should carry NO emphasis at all
+#   WORD_DIFF_FIXTURE=word-diff-wrap  the reflowed-block fixture: moved text in
+#                                     the wrapped mark, the new property in add
 set -euo pipefail
 cd "$(dirname "$0")/.."
 REPO_ROOT="$(cd .. && pwd)"
@@ -45,7 +47,7 @@ await run(async (page) => {
   await page.wait(1400); // React mount + fonts
   // The block fixture's whole point is that nothing in it is a paired edit, so
   // there wait for the diff itself instead of for emphasis that must not exist.
-  await (process.env.EXPECT_EMPHASIS === 'word-diff'
+  await (process.env.EXPECT_EMPHASIS !== 'word-diff-block'
     ? page.waitFor(`!!document.querySelector('.diff-word-add')`, { what: 'the word-diff' })
     : page.waitFor(`!!document.querySelector('.file td.code')`, { what: 'the diff' }));
 

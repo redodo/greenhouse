@@ -1,5 +1,5 @@
-import { changedRanges } from './word-diff';
-import { highlightAllLines, wrapRanges } from './highlight';
+import { emphasize as emphasizeLine, wordDiff } from './word-diff';
+import { highlightAllLines } from './highlight';
 
 // Suggested changes: a fenced ```suggestion block inside a review comment is the
 // exact replacement text for the lines that comment is anchored to. Deliberately
@@ -50,15 +50,12 @@ export function appendSuggestion(draft: string, lines: string[]): string {
 
 // --- rendering one --------------------------------------------------------
 
-// Positionally-paired intra-line emphasis, exactly the review diff's rule
-// (word-diff.ts): the k-th replaced line against the k-th replacement line.
+// Intra-line emphasis, exactly the review diff's rule (word-diff.ts): the
+// commented lines as one block against the replacement as the other.
 function emphasize(base: string[], next: string[], baseHtml: string[], nextHtml: string[]): void {
-  const n = Math.min(base.length, next.length);
-  for (let k = 0; k < n; k++) {
-    const { del, add } = changedRanges(base[k], next[k]);
-    if (del.length) baseHtml[k] = wrapRanges(baseHtml[k], del, { tag: 'span', className: 'diff-word-del' });
-    if (add.length) nextHtml[k] = wrapRanges(nextHtml[k], add, { tag: 'span', className: 'diff-word-add' });
-  }
+  const marks = wordDiff(base, next);
+  marks.del.forEach((m, k) => (baseHtml[k] = emphasizeLine(baseHtml[k], m, 'del')));
+  marks.add.forEach((m, k) => (nextHtml[k] = emphasizeLine(nextHtml[k], m, 'add')));
 }
 
 function rows(html: string[], type: 'del' | 'add'): string {

@@ -95,10 +95,10 @@ describe('suggestion blocks (the convention)', () => {
     expect(html).toContain('<span class="diff-word-add">?? <span class="hljs-string">');
   });
 
-  it('emphasises every changed character, not just the first token of the run', () => {
+  it('emphasises the whole changed run, not just the first token of it', () => {
     // Prose whose replacement starts on a word hljs happens to tokenise ('You'
     // reads as a type reference): the emphasis has to run to the end of the
-    // changed characters even though it leaves that token.
+    // changed words even though it leaves that token.
     const lines = ['reports `Electron uninstall`. Once, after'];
     const html = mdToHtml('```suggestion\nreports `Electron uninstall`. You must run once, after\n```', {
       suggestBase: { lines, html: highlightAllLines(lines.join('\n'), 'markdown'), lang: 'markdown' },
@@ -107,8 +107,8 @@ describe('suggestion blocks (the convention)', () => {
       [...html.matchAll(new RegExp(`<span class="${cls}[^"]*">(.*?)</span>`, 'g'))]
         .map((m) => m[1].replace(/<[^>]*>/g, ''))
         .join('');
-    expect(emphasised('diff-word-del')).toBe('O');
-    expect(emphasised('diff-word-add')).toBe('You must run o');
+    expect(emphasised('diff-word-del')).toBe('Once');
+    expect(emphasised('diff-word-add')).toBe('You must run once');
   });
 
   it('still renders the proposed side when the commented lines are unavailable', () => {

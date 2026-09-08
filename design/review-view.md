@@ -687,7 +687,43 @@ first paint, before the read comes back.
 
 ---
 
-## 12. Open items
+## 12. Intra-line emphasis
+
+Within a changed block (a run of deleted lines and the run of added lines that
+replaces it) `word-diff.ts` emphasises what actually differs, on top of the
+row's add/del wash. Always on (`design/code-rendering-spike.md`), computed in
+the renderer from the diff text alone.
+
+The two sides are compared as one stream of tokens each, whitespace set aside,
+and aligned by a longest common subsequence weighted by token length. Three
+marks come out of the alignment:
+
+- **Changed** (`.diff-word-del`, `.diff-word-add`): tokens present on one side
+  only, and whitespace that differs between two tokens present on both (a
+  reindent's extra spaces, a space added after a comma).
+- **Wrapped** (`.diff-word-wrapped`, one blue on both rows): tokens present on
+  both sides that moved to another line. A line break inserted or removed before
+  a token starts a wrapped run; a break both sides share ends it. An object
+  literal broken over eight lines therefore shows its seven moved properties
+  wrapped and the one new property added, and joining the lines back shows the
+  same marks the other way round.
+
+Two guards keep emphasis off text the wash already explains. A block whose
+sides share under 20% of their code (identifiers and keywords, never
+indentation or punctuation) gets none; inside a block that passes, a line that
+was rewritten wholesale gets none either, unless it is a pure insertion or
+deletion, which is exactly the new line among moved ones. A block whose
+differing part exceeds the alignment table's cap (a rewrite of hundreds of
+lines) is treated as dissimilar.
+
+`scripts/check-word-diff-contrast.sh` measures every mark's wash against the
+row and against every syntax token, on both rows, for all themes and modes;
+`scripts/screenshot-word-diff.sh` captures the three harness fixtures
+(`word-diff`, `word-diff-block`, `word-diff-wrap`).
+
+---
+
+## 13. Open items
 
 - **Explicit `defer` state.** The agent may leave a comment untouched by design
   (`agent_action = NULL`). Today that's indistinguishable in the UI from "not yet

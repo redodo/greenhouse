@@ -12,7 +12,8 @@
 // `?fixture=hunk-expansion`, `?fixture=diff-search-scope`, `?fixture=sticky-hunks`,
 // `?fixture=python-docstring`,
 // `?fixture=markdown-prose`, `?fixture=latex`, `?fixture=latex-codebase`,
-// `?fixture=word-diff`, `?fixture=word-diff-block`, `?fixture=fold-gutter`,
+// `?fixture=word-diff`, `?fixture=word-diff-block`, `?fixture=word-diff-wrap`,
+// `?fixture=fold-gutter`,
 // `?fixture=fold-gutter-codebase`.
 // This used
 // to be three harness-*.tsx + three .html + three esbuild invocations that
@@ -963,6 +964,68 @@ function wordDiffBlockApi(): StubApi {
     getDiffContext: async (_source, _ref, _file, fromLine, count) =>
       stubContext(fromLine, count, (no) => `  // unchanged line ${no}`),
     lspQuery: async () => ({ status: 'no-server', ext: '.tsx' }),
+    listSideQuestions: async () => [],
+  };
+}
+
+// ---------------------------------------------------------------------------
+// word-diff-wrap — the third shape of word diff: a block reflowed over other
+// lines. One deleted line comes back as eight added ones holding the same
+// tokens with one new property among them (the shape the request was filed
+// against): the text that moved takes the wrapped mark on both sides and the
+// new property the add mark, while the one-line edit below it reads as before.
+// The last block runs the other way, four lines joined back onto one.
+// ---------------------------------------------------------------------------
+
+const WORD_DIFF_WRAP_FILES: DiffFile[] = [
+  makeFile({
+    path: 'app/src/main/github-prs.ts',
+    hunks: [
+      {
+        oldStart: 2404,
+        oldCount: 12,
+        newStart: 2404,
+        newCount: 16,
+        header: 'async function listCachedPullRequests',
+        lines: [
+          { type: 'context', oldNo: 2404, newNo: 2404, text: '  const cached = prCache.get(repo);' },
+          { type: 'context', oldNo: 2405, newNo: 2405, text: '  const refresh = opts.refresh === true;' },
+          { type: 'context', oldNo: 2406, newNo: 2406, text: '  if (!refresh && cached && cached.limit >= limit) {' },
+          {
+            type: 'del',
+            oldNo: 2407,
+            newNo: null,
+            text: '    return { prs: cached.prs, limit: cached.limit, enabled: true, error: cached.error ?? null, stale: true };',
+          },
+          { type: 'add', oldNo: null, newNo: 2407, text: '    return {' },
+          { type: 'add', oldNo: null, newNo: 2408, text: '      prs: cached.prs,' },
+          { type: 'add', oldNo: null, newNo: 2409, text: '      limit: cached.limit,' },
+          { type: 'add', oldNo: null, newNo: 2410, text: '      enabled: true,' },
+          { type: 'add', oldNo: null, newNo: 2411, text: '      error: cached.error ?? null,' },
+          { type: 'add', oldNo: null, newNo: 2412, text: '      hasMore: !!cached.hasMore,' },
+          { type: 'add', oldNo: null, newNo: 2413, text: '      stale: true,' },
+          { type: 'add', oldNo: null, newNo: 2414, text: '    };' },
+          { type: 'context', oldNo: 2408, newNo: 2415, text: '  }' },
+          { type: 'del', oldNo: 2409, newNo: null, text: '  const fresh = await listPullRequests({ repo, limit });' },
+          { type: 'add', oldNo: null, newNo: 2416, text: '  const fresh = await listPullRequests({ repo, limit, includeDrafts });' },
+          { type: 'context', oldNo: 2410, newNo: 2417, text: '  prCache.set(repo, fresh);' },
+          { type: 'del', oldNo: 2411, newNo: null, text: '  return withStatus(' },
+          { type: 'del', oldNo: 2412, newNo: null, text: '    fresh,' },
+          { type: 'del', oldNo: 2413, newNo: null, text: '    cached?.stale ?? false,' },
+          { type: 'del', oldNo: 2414, newNo: null, text: '  );' },
+          { type: 'add', oldNo: null, newNo: 2418, text: '  return withStatus(fresh, cached?.stale ?? false);' },
+          { type: 'context', oldNo: 2415, newNo: 2419, text: '}' },
+        ],
+      },
+    ],
+  }),
+];
+
+function wordDiffWrapApi(): StubApi {
+  return {
+    getDiffContext: async (_source, _ref, _file, fromLine, count) =>
+      stubContext(fromLine, count, (no) => `  // unchanged line ${no}`),
+    lspQuery: async () => ({ status: 'no-server', ext: '.ts' }),
     listSideQuestions: async () => [],
   };
 }
@@ -2311,6 +2374,13 @@ const FIXTURES: Record<string, Fixture> = {
     files: WORD_DIFF_BLOCK_FILES,
     caption: 'Files changed',
     api: wordDiffBlockApi,
+  },
+  'word-diff-wrap': {
+    task: { id: TASK_ID, title: 'diff improvements' },
+    subject: 'app: remember whether a cached PR list has more pages',
+    files: WORD_DIFF_WRAP_FILES,
+    caption: 'Files changed',
+    api: wordDiffWrapApi,
   },
   'python-docstring': {
     task: { id: TASK_ID, title: 'python diff syntax highlighting' },
