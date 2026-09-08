@@ -565,11 +565,23 @@ This one is base-image rather than per-project, unlike the language servers, bec
 nudge itself is handed to every project's agent.
 
 Because the raster path is the one that's habitual, both the guardrails
-(`orchestrator/src/prompts.ts`) and every image-bearing field's own description in
-`mcp-server/server.js` (one shared `IMAGE_ATTACH_NOTE`) say explicitly that `svg` is a supported
-type and that an SVG must **not** be rasterized to PNG: it renders directly in the review and
-stays sharp when the human zooms in (`ImageModal`). Prior wording only ever showed `.png`
-examples, and agents duly rendered SVGs they already had through a browser to screenshot them.
+(`orchestrator/src/prompts.ts`) and the attachment mechanics in `mcp-server/server.js` (one
+shared `IMAGE_ATTACH_NOTE`) say explicitly that `svg` is a supported type and that an SVG must
+**not** be rasterized to PNG: it renders directly in the review and stays sharp when the human
+zooms in (`ImageModal`). Prior wording only ever showed `.png` examples, and agents duly
+rendered SVGs they already had through a browser to screenshot them.
+
+**Where that note is stated matters, because the two CLIs deliver a tool differently.** It sits
+in `submit_for_review`'s own **tool description**, and every free-text field points there rather
+than repeating it. It was on the `reply` property until an audit of why Codex tasks attached no
+artifacts: Claude Code hands the model the MCP JSON Schema untouched, but Codex runs MCP tools in
+code mode, rendering each one as a TypeScript declaration for its `exec` sandbox with every
+property description as a `//` comment, and it drops the comments from a declaration that comes
+out too large. Measured against codex-cli 0.153.4, one property description of about 4,900
+characters is already over that limit and this note is longer, so the entire menu of artifact
+kinds reached a Claude task and no Codex task, while the turn prompt told both to attach one.
+A tool description is not rendered into that declaration and survives whole, so keep the
+mechanics there and keep each property description short.
 
 Whatever is attached is looked at in **the human's own light or dark mode**, which the agent
 otherwise has no way to know — so the guardrails name it: `Orchestrator#turnPrompt` reads

@@ -85,9 +85,10 @@ test('every image-bearing field points the agent at drawings too', async () => {
   const { result } = await rpc('tools/list', {});
   const desc = (tool: string, field: string) =>
     result.tools.find((t: { name: string; }) => t.name === tool).inputSchema.properties[field].description;
-  // Full mechanics (the link form, the round trip) on the reply field; every
-  // other field names the option and points there.
-  assert.match(desc('submit_for_review', 'reply'), /\[system\.excalidraw\]/, 'the reply field shows the link form');
+  // Full mechanics (the link form, the round trip) on the submit_for_review
+  // tool; every field names the option and points there.
+  const mechanics = result.tools.find((t: { name: string; }) => t.name === 'submit_for_review').description;
+  assert.match(mechanics, /\[system\.excalidraw\]/, 'the mechanics show the link form');
   for (const [tool, field] of [
     ['ask_human', 'context'],
     ['answer_side_question', 'answer'],
@@ -95,7 +96,7 @@ test('every image-bearing field points the agent at drawings too', async () => {
     ['dispute_comment', 'reasoning'],
   ]) {
     assert.match(desc(tool, field), /excalidraw/i, `${tool}.${field} mentions the editable-diagram option`);
-    assert.match(desc(tool, field), /submit_for_review's `reply`/, `${tool}.${field} points at the mechanics`);
+    assert.match(desc(tool, field), /`submit_for_review` tool/, `${tool}.${field} points at the mechanics`);
   }
 });
 

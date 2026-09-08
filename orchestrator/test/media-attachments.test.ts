@@ -107,9 +107,10 @@ test('every image-bearing field points the agent at clips too', async () => {
   const { result } = await rpc('tools/list', {});
   const desc = (tool: string, field: string) =>
     result.tools.find((t: { name: string; }) => t.name === tool).inputSchema.properties[field].description;
-  // Full mechanics on the reply field; the other fields name clips among the
-  // kinds and point there.
-  assert.match(desc('submit_for_review', 'reply'), /webm/i, 'the reply field spells the formats out');
+  // Full mechanics on the submit_for_review tool; the fields name clips among
+  // the kinds and point there.
+  const mechanics = result.tools.find((t: { name: string; }) => t.name === 'submit_for_review').description;
+  assert.match(mechanics, /webm/i, 'the mechanics spell the formats out');
   for (const [tool, field] of [
     ['ask_human', 'context'],
     ['answer_side_question', 'answer'],
@@ -117,7 +118,7 @@ test('every image-bearing field points the agent at clips too', async () => {
     ['dispute_comment', 'reasoning'],
   ]) {
     assert.match(desc(tool, field), /clips/, `${tool}.${field} mentions the audio/video option`);
-    assert.match(desc(tool, field), /submit_for_review's `reply`/, `${tool}.${field} points at the mechanics`);
+    assert.match(desc(tool, field), /`submit_for_review` tool/, `${tool}.${field} points at the mechanics`);
   }
 });
 

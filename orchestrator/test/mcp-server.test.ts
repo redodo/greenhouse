@@ -258,3 +258,61 @@ test('add_comment: a coarse anchor passes, a malformed one is refused', async ()
   // Only the accepted calls left a signal — a refused one never reaches the host.
   assert.deepEqual(signalTypes(), ['add_comment', 'add_comment', 'add_comment']);
 });
+
+// One tools/list against a fresh server, returning the tools as the CLI reads them.
+function listTools() {
+  return new Promise<any[]>((resolve, reject) => {
+    const p = spawn('node', [serverJs], {
+      env: { ...process.env, SIGNAL_FILE: signalFile(), TASK_ID: 'task1' },
+      stdio: ['pipe', 'pipe', 'ignore'],
+    });
+    let buf = '';
+    p.stdout!.on('data', (d: Buffer) => {
+      buf += d;
+      const lines = buf.split('\n');
+      buf = lines.pop()!;
+      for (const line of lines) {
+        const msg = JSON.parse(line);
+        if (msg.id !== 1) continue;
+        p.kill();
+        resolve(msg.result.tools);
+      }
+    });
+    p.on('error', reject);
+    p.stdin!.write(JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} }) + '\n');
+  });
+}
+
+// A property description only reaches a Codex model if it is short. Codex runs
+// MCP tools in code mode: it renders each tool as a TypeScript declaration for
+// its `exec` sandbox with every property description as a `//` comment, and it
+// drops the comments from a declaration that comes out too large. On
+// codex-cli 0.153.4 the cutoff sits just under 4,900 characters of description
+// text for one tool. Claude Code passes the schema through untouched, so an
+// over-long description reads fine in a Claude task and silently reaches no
+// Codex one: that is exactly how the attachment mechanics, then a 5,198
+// character description on submit_for_review's `reply`, came to be invisible to
+// every Codex task while the turn prompt told it to attach a review artifact.
+// Anything that long belongs in the tool's own description, which is not
+// rendered into the declaration and survives whole. The ceiling here is half
+// the measured cutoff, so a description growing toward it is caught here rather
+// than by a reviewer wondering where the screenshots went.
+test('no property description is long enough for Codex to drop the declaration', async () => {
+  const tools = await listTools();
+  const budget = 2400;
+  for (const tool of tools) {
+    let total = 0;
+    for (const [field, prop] of Object.entries<any>(tool.inputSchema.properties || {})) {
+      const len = (prop.description || '').length;
+      total += len;
+      assert.ok(
+        len <= budget,
+        `${tool.name}.${field}'s description is ${len} characters; move it to the tool description`,
+      );
+    }
+    assert.ok(
+      total <= budget,
+      `${tool.name}'s property descriptions total ${total} characters; move them to the tool description`,
+    );
+  }
+});

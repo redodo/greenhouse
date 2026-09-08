@@ -121,7 +121,7 @@ const CAST_MAX_BYTES = 2 * 1024 * 1024;
 // for why this is an attachment rather than a tool). The width is the measured
 // inner width of a conversation card, and it is the number an agent actually
 // needs before it lays anything out — so it's stated with the rest of the
-// attachment mechanics on submit_for_review's `reply`, which every other
+// attachment mechanics on the submit_for_review tool, which every other
 // attaching field points at, rather than left to be discovered by clipping.
 // Height is clamped host-side to the same range (attachments.ts), and the size
 // ceiling matches attachments.ts's widget bucket: a bundle is parsed and run
@@ -158,19 +158,32 @@ const DEMO_MAX_BYTES = DEMO_MAX_MB * 1024 * 1024;
 const GZIP_MAGIC = [0x1f, 0x8b];
 const TAR_MAGIC_OFF = 257;
 
-// The full attachment mechanics, stated ONCE, on submit_for_review's `reply`
-// (the field artifacts most often land in); every other free-text field points
-// there with ATTACH_LIKE_REPLY below. One statement instead of six because the
-// whole TOOLS array reaches the model in a single tools/list reply, where a
-// cross-reference is readable at the same moment: the wording cannot drift
-// between fields, and the list stops paying ~500 words five extra times per
-// session. The detail that keeps costing agents work when it goes missing:
+// The full attachment mechanics, stated ONCE, in submit_for_review's own tool
+// description (the tool artifacts most often land on); every other free-text
+// field points there with ATTACH_LIKE_REPLY below. One statement instead of six
+// because the whole TOOLS array reaches the model in a single tools/list reply,
+// where a cross-reference is readable at the same moment: the wording cannot
+// drift between fields, and the list stops paying ~500 words five extra times
+// per session. The detail that keeps costing agents work when it goes missing:
 // **`.svg` is a first-class attachment type**, so a diagram or any other
 // vector artwork is attached as the SVG file itself. Every field used to name
 // only `.png`, which read as "raster only" and had agents rendering an SVG
 // they already had through a browser just to attach a screenshot of it.
+//
+// It is on the TOOL and not on the `reply` property because a property
+// description this long does not reach a Codex model at all. Codex runs MCP
+// tools in code mode: it renders each one as a TypeScript declaration for its
+// `exec` sandbox, writing every property description as a `//` comment above
+// the field, and it drops the comments from any declaration that comes out too
+// large. Measured on codex-cli 0.153.4, a single property description of about
+// 4,900 characters is already over that limit, and this note is longer. Claude
+// Code passes the JSON Schema through untouched, so the note used to reach a
+// Claude task and no Codex task: Codex was told by the turn prompt to attach a
+// review artifact and had no description anywhere of how to do it. A tool
+// description is not rendered into that declaration and is never truncated, so
+// both CLIs deliver this in full from here.
 const IMAGE_ATTACH_NOTE =
-  'May include an image as a plain Markdown image pointing at an absolute path to a file in ' +
+  'The `reply` may include an image as a plain Markdown image pointing at an absolute path to a file in ' +
   'your container — `![state](/workspace/repo/.agent/state.png)` or `![state](/tmp/state.png)`; ' +
   'the orchestrator copies it out as an attachment. `png`, `jpg`, `gif` (animated gifs play), ' +
   '`webp` and `svg` are all supported: attach a diagram or other vector artwork as the `.svg` ' +
@@ -218,13 +231,21 @@ const IMAGE_ATTACH_NOTE =
   'its dependencies at build time rather than carrying them: the archive is normally a few ' +
   `kilobytes and the ceiling is ${DEMO_MAX_MB} MB. Put a \`poster.png\` (or .jpg/.webp/.svg) in ` +
   'the archive root and it becomes the picture on the card, shown before the first build and ' +
-  'if a build ever fails. Add `?path=/inbox` to open somewhere other than `/`.';
+  'if a build ever fails. Add `?path=/inbox` to open somewhere other than `/`. ' +
+  'The `reply` may also reference a Markdown doc the same way, as a plain Markdown *link* to a ' +
+  '.md file **in the repo** — normally one you just committed on the branch — by its ' +
+  'repo-relative path, `[Design notes](design/notes.md)`: it renders as a link the human clicks ' +
+  'to read the doc in a side sheet (headed by that path). That is for material that stands alone ' +
+  '(a design write-up, a plan, benchmark tables); what the human needs while reading the ' +
+  'conversation, like options you are laying out or what an attached widget shows, belongs in ' +
+  'the reply itself, not behind a link. A doc outside the checkout (e.g. /tmp) is rejected — the ' +
+  'human has to be able to find the same file in the diff.';
 
-// What every free-text field other than submit_for_review's `reply` says in
-// place of the note above.
+// What every free-text field says in place of the note above, submit_for_review's
+// `reply` included: the note is on that tool, not on any one field.
 const ATTACH_LIKE_REPLY =
   'Free-text: images, clips, terminal recordings, Excalidraw scenes, widget demos and live ' +
-  "demos all attach here exactly as described on submit_for_review's `reply` field (a plain " +
+  'demos all attach here exactly as described on the `submit_for_review` tool (a plain ' +
   'Markdown image or link at an absolute container path).';
 
 // A Markdown *document* reference travels differently from an image: the host
@@ -966,13 +987,14 @@ const TOOLS = [
     name: 'submit_for_review',
     description:
       'Hand off the branch for review. Put your sign-off message to the human in the `reply` ' +
-      'field here, along with whatever review artifact lets them judge the change in place ' +
-      '(the `reply` field description carries the full menu and mechanics); a change whose ' +
-      'interactivity is the whole point wants a live demo attached as a tar archive with the ' +
-      '`demo:` scheme. A long write-up that would bloat the reply belongs in a Markdown file in ' +
-      'the repo instead: commit it on the branch, link it (`[Design notes](design/notes.md)`), and ' +
-      'the human opens it rendered in a side sheet. Terminal: this ends your turn — stop ' +
-      'immediately after it returns, and do not call it (or any other tool) again.',
+      'field here, along with whatever review artifact lets them judge the change in place; a ' +
+      'change whose interactivity is the whole point wants a live demo attached as a tar archive ' +
+      'with the `demo:` scheme. A long write-up that would bloat the reply belongs in a Markdown ' +
+      'file in the repo instead: commit it on the branch, link it ' +
+      '(`[Design notes](design/notes.md)`), and the human opens it rendered in a side sheet. ' +
+      'Terminal: this ends your turn — stop immediately after it returns, and do not call it (or ' +
+      'any other tool) again.\n\n' +
+      IMAGE_ATTACH_NOTE,
     inputSchema: {
       type: 'object',
       required: ['base_branch', 'reason'],
@@ -984,15 +1006,9 @@ const TOOLS = [
             'the request conversation; the turn that asked you to submit says what this ' +
             'reply\'s job is. Speak to them ("I did X because Y — take a look at ' +
             'Z"); the diff and commits carry the detail, so a reply that ' +
-            'restates them spends their attention twice. ' + IMAGE_ATTACH_NOTE + ' May also reference a Markdown doc the ' +
-            'same way, as a plain Markdown *link* to a .md file **in the repo** — normally one you ' +
-            'just committed on the branch — by its repo-relative path, ' +
-            '`[Design notes](design/notes.md)`: it renders as a link the human clicks to read the ' +
-            'doc in a side sheet (headed by that path). That is for material that stands alone ' +
-            '(a design write-up, a plan, benchmark tables); what the human needs while reading ' +
-            'the conversation, like options you are laying out or what an attached widget ' +
-            'shows, belongs in the reply itself, not behind a link. A doc outside the checkout ' +
-            '(e.g. /tmp) is rejected — the human has to be able to find the same file in the diff.',
+            'restates them spends their attention twice. Free-text: images, clips, terminal ' +
+            'recordings, Excalidraw scenes, widget demos, live demos and Markdown docs all ' +
+            "attach here, exactly as this tool's own description spells out.",
         },
         base_branch: { type: 'string' },
         reason: { enum: ['initial', 'addressed_comments', 'rebased'] },

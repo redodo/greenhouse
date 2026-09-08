@@ -85,13 +85,13 @@ test('every image-bearing field says svg is supported and must not be rasterized
   const { result } = await rpc('tools/list', {});
   const desc = (tool: string, field: string) =>
     result.tools.find((t: { name: string; }) => t.name === tool).inputSchema.properties[field].description;
-  // The svg rule is stated once, on the reply field that carries the full
-  // attachment mechanics; the other §4 free-text fields point there rather
-  // than repeat it. suggest_task's request_text deliberately takes no
-  // attachments.
-  const reply = desc('submit_for_review', 'reply');
-  assert.match(reply, /`svg`/, 'the reply field names svg as a supported type');
-  assert.match(reply, /rasterize/i, 'the reply field warns against rasterizing an SVG');
+  // The svg rule is stated once, in the submit_for_review tool description that
+  // carries the full attachment mechanics; the other §4 free-text fields point
+  // there rather than repeat it. suggest_task's request_text deliberately takes
+  // no attachments.
+  const mechanics = result.tools.find((t: { name: string; }) => t.name === 'submit_for_review').description;
+  assert.match(mechanics, /`svg`/, 'the mechanics name svg as a supported type');
+  assert.match(mechanics, /rasterize/i, 'the mechanics warn against rasterizing an SVG');
   for (const [tool, field] of [
     ['ask_human', 'context'],
     ['answer_side_question', 'answer'],
@@ -99,24 +99,22 @@ test('every image-bearing field says svg is supported and must not be rasterized
     ['dispute_comment', 'reasoning'],
   ]) {
     assert.match(desc(tool, field), /images/, `${tool}.${field} says images attach here`);
-    assert.match(desc(tool, field), /submit_for_review's `reply`/, `${tool}.${field} points at the mechanics`);
+    assert.match(desc(tool, field), /`submit_for_review` tool/, `${tool}.${field} points at the mechanics`);
   }
 });
 
 // The two schemes an agent has to *write* rather than infer from an extension.
-// Pinned because the field that carries the attachment mechanics is now the only
-// place they are stated, so an omission there reads to an agent as "there is no
-// way to attach a live demo", which is how one ends up attaching a screenshot of
-// one instead.
+// Pinned because the tool description that carries the attachment mechanics is
+// now the only place they are stated, so an omission there reads to an agent as
+// "there is no way to attach a live demo", which is how one ends up attaching a
+// screenshot of one instead.
 test('the attachment mechanics explain the widget and demo schemes', async () => {
   const { result } = await rpc('tools/list', {});
-  const reply = result.tools
-    .find((t: { name: string; }) => t.name === 'submit_for_review')
-    .inputSchema.properties.reply.description;
-  assert.match(reply, /widget:/, 'it names the widget scheme');
-  assert.match(reply, /demo:/, 'it names the demo scheme');
-  assert.match(reply, /\$DEMO_PORT/, 'it says which port a demo must serve');
-  assert.match(reply, /tar czf/, 'it says how to build the archive');
+  const mechanics = result.tools.find((t: { name: string; }) => t.name === 'submit_for_review').description;
+  assert.match(mechanics, /widget:/, 'it names the widget scheme');
+  assert.match(mechanics, /demo:/, 'it names the demo scheme');
+  assert.match(mechanics, /\$DEMO_PORT/, 'it says which port a demo must serve');
+  assert.match(mechanics, /tar czf/, 'it says how to build the archive');
 });
 
 // "Never rasterize" governs what gets *attached*; an agent still has to see the

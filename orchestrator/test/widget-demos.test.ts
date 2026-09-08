@@ -162,27 +162,26 @@ test('every attaching field tells the agent the box it has to lay out for', asyn
   // same Markdown image every other artifact uses.
   assert.equal(result.tools.find((t: { name: string; }) => t.name === 'serve_widget'), undefined);
 
-  const reply = result.tools.find((t: { name: string; }) => t.name === 'submit_for_review').inputSchema.properties.reply
-    .description;
+  const mechanics = result.tools.find((t: { name: string; }) => t.name === 'submit_for_review').description;
   // The syntax, since it is the one an agent has to write rather than read.
-  assert.match(reply, /widget:\/tmp\/widget\.html/);
+  assert.match(mechanics, /widget:\/tmp\/widget\.html/);
   // The size is the thing an agent needs *before* it lays anything out, so it
-  // belongs in the field's own description rather than only in a doc it may not
+  // belongs in the tool's own description rather than only in a doc it may not
   // read — and the range in the same breath, since an agent that only reads the
   // headline would otherwise take the default for a law.
-  assert.match(reply, /about 828 CSS pixels wide/);
-  assert.match(reply, /300 tall unless you ask otherwise/);
-  assert.match(reply, /180-420/);
-  assert.match(reply, /never fullscreened and cannot ask to be/);
-  assert.match(reply, /NO network/);
-  // Every other free-text field names widget demos among what attaches and
-  // points at the reply field's note, so a widget can still be attached from a
-  // mid-review reply as readily as from a submission.
+  assert.match(mechanics, /about 828 CSS pixels wide/);
+  assert.match(mechanics, /300 tall unless you ask otherwise/);
+  assert.match(mechanics, /180-420/);
+  assert.match(mechanics, /never fullscreened and cannot ask to be/);
+  assert.match(mechanics, /NO network/);
+  // Every free-text field names widget demos among what attaches and points at
+  // that note, so a widget can still be attached from a mid-review reply as
+  // readily as from a submission.
   for (const name of ['ask_human', 'reply_to_comment', 'answer_side_question']) {
     const tool = result.tools.find((t: { name: string; }) => t.name === name);
     const field = Object.values<any>(tool.inputSchema.properties).find(
       (p) => typeof p.description === 'string' && /widget demos/.test(p.description)
-        && p.description.includes("submit_for_review's `reply`"),
+        && p.description.includes('`submit_for_review` tool'),
     );
     assert.ok(field, `${name} has no field that mentions the widget form`);
   }

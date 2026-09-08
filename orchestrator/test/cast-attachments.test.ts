@@ -112,13 +112,13 @@ test('every image-bearing field tells the agent how to record one', async () => 
   const { result } = await rpc('tools/list', {});
   const desc = (tool: string, field: string) =>
     result.tools.find((t: { name: string; }) => t.name === tool).inputSchema.properties[field].description;
-  // The mechanics are stated once, on the reply an agent submits with; every
-  // other free-text field names the option and points there. The whole TOOLS
-  // array arrives in one tools/list reply, so the cross-reference is readable
-  // at the same moment as the field that carries it.
-  const reply = desc('submit_for_review', 'reply');
-  assert.match(reply, /asciinema rec/, 'the reply field names the recorder');
-  assert.match(reply, /\.cast/, 'the reply field names the file to attach');
+  // The mechanics are stated once, on the tool an agent submits with; every
+  // free-text field names the option and points there. The whole TOOLS array
+  // arrives in one tools/list reply, so the cross-reference is readable at the
+  // same moment as the description that carries it.
+  const mechanics = result.tools.find((t: { name: string; }) => t.name === 'submit_for_review').description;
+  assert.match(mechanics, /asciinema rec/, 'the mechanics name the recorder');
+  assert.match(mechanics, /\.cast/, 'the mechanics name the file to attach');
   for (const [tool, field] of [
     ['ask_human', 'context'],
     ['answer_side_question', 'answer'],
@@ -126,7 +126,7 @@ test('every image-bearing field tells the agent how to record one', async () => 
     ['dispute_comment', 'reasoning'],
   ]) {
     assert.match(desc(tool, field), /terminal recordings/, `${tool}.${field} names the option`);
-    assert.match(desc(tool, field), /submit_for_review's `reply`/, `${tool}.${field} points at the mechanics`);
+    assert.match(desc(tool, field), /`submit_for_review` tool/, `${tool}.${field} points at the mechanics`);
   }
 });
 
