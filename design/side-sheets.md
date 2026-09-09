@@ -93,6 +93,10 @@ line (back · what this is · where it came from · close), the dimming of a cov
 sheet, Escape, and the fan-out geometry. A panel component receives its
 `SheetFrameProps` and spreads them; it never knows how any of that works.
 
+The layout is one as well: a header of one fixed height (`--sheet-head-h`, 48px)
+on `--panel2`, and under it the body on `--panel`, whatever the kind puts in
+either. A kind lays out its own body and nothing else.
+
 ![The side-sheet system: the code and text surfaces that can open a sheet, the single stack they open it on, and the three kinds of panel it holds](./side-sheets.svg)
 
 ## 2. Where a sheet can be opened from

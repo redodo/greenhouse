@@ -5487,7 +5487,6 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   margin: 0;
   padding: 12px;
   overflow: auto;
-  background: var(--panel2);
   font-family: var(--font-mono);
   font-variant-ligatures: var(--mono-ligatures);
   font-size: 11px;
@@ -12268,22 +12267,25 @@ html[data-loading-indicator='dot'] .task-item .dot-spinner {
     animation: none;
   }
 }
-/* One header line for every kind: back, what this sheet is, where it came from,
-   close. The middle is the kind's own (a peeked symbol, a file path, a check
-   name); the rest is identical everywhere, which is the point. */
+/* The one layout every sheet has: a header of one fixed height on --panel2 and,
+   under it, the body on --panel, which is what the rest of the sheet fills
+   (sheets.tsx's SheetPanel). The header holds back, what this sheet is, where
+   it came from, close; the middle is the kind's own (a peeked symbol, a file
+   path, a check name with its command), and whatever a kind puts there, the
+   header stays this tall and the body stays this colour, so a stack of
+   different kinds reads as one thing. */
+.sheet-panel {
+  --sheet-head-h: 48px;
+}
 .sheet-head {
   flex: none;
+  height: var(--sheet-head-h);
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 12px 12px 12px 16px;
+  padding: 0 12px 0 16px;
   border-bottom: 1px solid var(--border);
   background: var(--panel2);
-}
-.sheet-panel.sheet-file > .sheet-head,
-.sheet-panel.sheet-check > .sheet-head {
-  gap: 8px;
-  padding: 10px 12px;
 }
 .sheet-sym {
   flex: none;
@@ -12342,6 +12344,7 @@ html[data-loading-indicator='dot'] .task-item .dot-spinner {
   flex: 1 1 auto;
   min-height: 0;
   overflow-y: auto;
+  background: var(--panel);
 }
 .sheet-body-peek {
   padding: 12px 0 16px;
@@ -12349,7 +12352,6 @@ html[data-loading-indicator='dot'] .task-item .dot-spinner {
 }
 .sheet-body-file {
   padding: 4px 20px 24px;
-  background: var(--panel2);
 }
 .sheet-body-check {
   display: flex;
