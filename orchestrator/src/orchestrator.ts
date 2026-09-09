@@ -6397,6 +6397,16 @@ export class Orchestrator extends EventEmitter {
         fetchRemotesFor(hostRepoDir, [task.base_branch, task.tip]);
       }
       fs.mkdirSync(task.workspace_dir, { recursive: true });
+      // The nested dockerd's data root, in the workspace instead of the
+      // container's writable layer. On a host-filesystem directory the
+      // entrypoint can run dockerd with overlay2, which stores each image layer
+      // once where vfs stored a full copy per layer, and the docker data is
+      // then part of the workspace: `du` counts it, rmWorkspace removes it with
+      // the request, and `podman rm` no longer has to delete it
+      // (design/container-sandbox.md §5). Created here rather than left
+      // to podman so the directory is the host user's from the start.
+      const dockerRoot = path.join(task.workspace_dir, 'docker');
+      fs.mkdirSync(dockerRoot, { recursive: true });
       const envFile = path.join(task.workspace_dir, 'agent.env');
       // Neither CLI stores credentials in the container configuration. Each
       // process receives fresh access tokens when it starts.
@@ -6524,6 +6534,7 @@ export class Orchestrator extends EventEmitter {
         '-e', `GIT_COMMITTER_NAME=${gitName}`, '-e', `GIT_COMMITTER_EMAIL=${gitEmail}`,
         ...memoryEnv,
         '-v', `${task.workspace_dir}:/workspace:rw`,
+        '-v', `${dockerRoot}:/var/lib/docker:rw`,
         '-v', `${task.host_gitdir}:/origin.git:ro`,
         '-v', `${mcpSrc}:/opt/greenhouse-agent:ro`,
         ...ctxMounts,

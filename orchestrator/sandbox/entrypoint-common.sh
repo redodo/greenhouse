@@ -199,11 +199,23 @@ fi
 
 echo "[entrypoint] ready on branch: $(git symbolic-ref --short HEAD)"
 
-# Docker-in-Docker: start a private dockerd for this task (vfs storage; the only
-# driver that reliably works nested in rootless Podman). Runs as container-root;
-# its containers are confined to this sandbox and cannot reach the host.
+# Docker-in-Docker: start a private dockerd for this task. Runs as
+# container-root; its containers are confined to this sandbox and cannot reach
+# the host.
+#
+# The storage driver is overlay2, which stores each image layer once. It needs
+# a data root that the kernel's overlayfs accepts as an upperdir, and
+# /var/lib/docker is one: ensureContainer bind-mounts <workspace>/docker there,
+# a directory on the host filesystem, so the docker data is part of the
+# request's workspace (`du` counts it, rmWorkspace removes it with the request).
+# A directory on the container's own root would not do, because that root is
+# podman's overlay mount and overlayfs refuses an overlayfs upperdir; that is
+# why this used to run vfs, at several times the layer content
+# (design/container-sandbox.md §5). When the data root cannot take
+# overlay2, dockerd logs the reason to /var/log/dockerd.log and exits, and the
+# task's docker commands fail to connect.
 if [ "${DOCKER:-0}" = "1" ]; then
   git config --global --add safe.directory '*' 2>/dev/null || true
-  echo "[entrypoint] starting dockerd (vfs)…"
-  dockerd --storage-driver vfs >/var/log/dockerd.log 2>&1 &
+  echo "[entrypoint] starting dockerd (overlay2)…"
+  dockerd --storage-driver overlay2 >/var/log/dockerd.log 2>&1 &
 fi
