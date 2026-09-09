@@ -1671,7 +1671,7 @@ export default function ReviewView({
 
   // ---- Files changed tab ----------------------------------------------------
   return (
-    <TabBody key="files">
+    <TabBody key="files" className="tab-files">
     <div className="review-panel" ref={reviewPanelRef}>
       <div className="review-bar" ref={barRef}>
         {readOnly ? (

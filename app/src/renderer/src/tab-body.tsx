@@ -16,9 +16,17 @@
 // the content.
 import React from 'react';
 
-export function TabBody({ children }: { children: React.ReactNode }): React.ReactElement {
+export function TabBody({
+  className,
+  children,
+}: {
+  // Names the tab for the stylesheet, where one tab lays out unlike the rest
+  // (`tab-files`: the diff runs to a popout window's edges, styles.css).
+  className?: string;
+  children: React.ReactNode;
+}): React.ReactElement {
   return (
-    <div className="tab-body">
+    <div className={`tab-body${className ? ` ${className}` : ''}`}>
       <div className="head-spacer" aria-hidden />
       <div className="tab-content">{children}</div>
     </div>

@@ -4490,12 +4490,15 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
 .popout-window {
   height: var(--app-h);
   width: 100%;
-  /* The side inset .detail keeps sets the pane apart from the task list beside
-     it. A popout window holds one request or PR and nothing else, so the window
-     edge frames it already and that space only narrows the diff. Zeroing the
-     variable rather than the padding keeps the sticky header aligned with the
-     body, since the header derives its own pull-out from it. */
-  --detail-pad-x: 0px;
+}
+/* The pane keeps its side inset in a popout, as it has it beside the task list,
+   for the header and for every tab but one: Files changed is all diff, and a
+   popout is the window for one request or PR, so that tab's body alone runs to
+   the window's edges (the box already pulls out of the inset by --detail-pad-x
+   to run its scrollbar edge to edge; here it does not pad its content back in). */
+.popout-window .tab-body.tab-files {
+  padding-left: 0;
+  padding-right: 0;
 }
 /* Configuration popout window: the OS window IS the frame, so render the form
    contents directly (filling the window, scrollable) rather than a floating
