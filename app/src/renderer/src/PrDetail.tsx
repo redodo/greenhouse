@@ -6,6 +6,7 @@ import { LiveRevisionButton } from './LiveRevision';
 import { PR_STATE_COLORS } from './lifecycle';
 import { useStickyHead } from './sticky-head';
 import { HeaderChip } from './HeaderChip';
+import { DiffStat } from './diff-stat';
 
 // Where each tab of each pull request was left this session, keyed by project,
 // number and tab: the PR view's counterpart of RequestDetail's scroll memory,
@@ -30,15 +31,6 @@ const PR_TABS: { id: ReviewTab; label: string }[] = [
   { id: 'commits', label: 'Commits' },
   { id: 'files', label: 'Files changed' },
 ];
-
-function DiffStat({ additions, deletions }: { additions: number; deletions: number }): React.ReactElement {
-  return (
-    <span className="req-tabs-diffstat">
-      <span className="add">+{additions}</span>
-      <span className="del">−{deletions}</span>
-    </span>
-  );
-}
 
 export default function PrDetail({
   project,
