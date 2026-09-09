@@ -97,8 +97,28 @@ export type IndexedRequest = {
   commits: string[];
 };
 
+// The task-row columns buildRequestIndex actually reads. writeRequestIndex
+// (orchestrator.ts) runs on every turn's start path and used to hand this a
+// `SELECT *` row. That row's `activity_log` column alone measured 23 MB across
+// one project's 438 requests, read from SQLite and discarded on every turn.
+// Naming the subset it needs keeps that column (and the other bulky ones) out of
+// the query, and keeps the function honest about its inputs.
+export type IndexInputTask = Pick<
+  TaskRow,
+  | 'id'
+  | 'title'
+  | 'lifecycle'
+  | 'base_branch'
+  | 'adopted_branch'
+  | 'adopted_sha'
+  | 'adopted_base_sha'
+  | 'request_text'
+  | 'created_at'
+  | 'updated_at'
+>;
+
 export function buildRequestIndex({ tasks, summaryFor, commitsInRange, selfId, projectId }: {
-  tasks: TaskRow[];
+  tasks: IndexInputTask[];
   summaryFor?: (id: string) => string | null;
   commitsInRange?: (from: string | null, to: string) => string[];
   selfId: string;

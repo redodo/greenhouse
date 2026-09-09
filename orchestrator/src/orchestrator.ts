@@ -130,7 +130,7 @@ import {
   storeActivityImageFile,
   storedAttachmentNames,
 } from './attachments.ts';
-import { buildRequestIndex, excerpt } from './request-index.ts';
+import { buildRequestIndex, excerpt, type IndexInputTask } from './request-index.ts';
 import {
   fetchPrObjects,
   githubRepoFor,
@@ -5804,8 +5804,17 @@ export class Orchestrator extends EventEmitter {
         fs.rmSync(file, { force: true });
         return;
       }
+      // Only the columns buildRequestIndex reads (request-index.ts's
+      // IndexInputTask), never `SELECT *`. This runs on every turn's start path,
+      // and the whole-row select pulled each task's `activity_log` with it: 23 MB
+      // across this project's 438 requests, read out of SQLite and thrown away
+      // every turn, for an index that names none of it.
       const tasks = this.db
-        .prepare<TaskRow>(`SELECT * FROM task WHERE project_id=? ORDER BY created_at DESC`)
+        .prepare<IndexInputTask>(
+          `SELECT id, title, request_text, base_branch, lifecycle, adopted_branch,
+                  adopted_sha, adopted_base_sha, created_at, updated_at
+             FROM task WHERE project_id=? ORDER BY created_at DESC`,
+        )
         .all(task.project_id);
       const lastSubmission = this.db.prepare<Pick<MessageRow, 'body'>>(
         `SELECT body FROM message WHERE task_id=? AND kind='submission' ORDER BY created_at DESC LIMIT 1`,
