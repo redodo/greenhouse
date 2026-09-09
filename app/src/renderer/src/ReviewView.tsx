@@ -1681,8 +1681,12 @@ export default function ReviewView({
                 {task.lifecycle === 'MERGED' ? 'merged' : 'adopted'} → {review.adoptedBranch}
               </span>
             )}
+            {/* A pull request is read-only by what it is, so its bar says only how
+                much of it there is; an integrated request's history says why it
+                can no longer be commented on. */}
             <span className="ro-note">
-              {task ? 'Read-only history' : 'Read-only'} — {review.commits.length} commit(s)
+              {task ? 'Read-only history — ' : ''}
+              {review.commits.length} commit{review.commits.length === 1 ? '' : 's'}
             </span>
           </>
         ) : (

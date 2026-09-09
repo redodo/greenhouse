@@ -152,7 +152,6 @@ export default function PrDetail({
                   {pr.isCrossRepository ? ' (fork)' : ''}
                 </span>
               )}
-              <span className="base">read-only</span>
               {pr?.url && (
                 <button className="pr-open-github" onClick={() => window.api.openExternal(pr.url!)}>
                   Open on GitHub ↗
