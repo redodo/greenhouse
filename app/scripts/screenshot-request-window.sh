@@ -48,9 +48,10 @@ await run(async (page) => {
   const span = await page.evalJs(`(() => { const d = document.querySelector('.detail');
     const h = document.querySelector('.detail-sticky');
     const a = d.getBoundingClientRect(), b = h.getBoundingClientRect();
-    // clientWidth, not the border box: it leaves out the scrollbar column the
-    // header stops short of.
-    return JSON.stringify([b.left - a.left, b.width - d.clientWidth]); })()`);
+    // clientLeft and clientWidth, not the border box: the pane's 1px edge in
+    // the strip's colour is outside what the header spans, and the scrollbar
+    // column is what the header stops short of.
+    return JSON.stringify([b.left - a.left - d.clientLeft, b.width - d.clientWidth]); })()`);
   if (span !== '[0,0]') throw new Error('the sticky header does not span the popout pane: ' + span);
 
   const conversation = process.env.OUT_PATH.replace(/\.png$/, '-conversation.png');

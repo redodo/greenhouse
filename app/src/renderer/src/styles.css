@@ -4500,6 +4500,24 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   padding-left: 0;
   padding-right: 0;
 }
+/* Where one window ends and the one under it begins. Every window's content is
+   painted on the same surfaces, so a popout over the main window has no visible
+   edge against it. The strip's colour (--nav-rail) along the content's right and
+   bottom edges outlines each window, and a window that is nothing but content
+   (a popout, Configuration, a Live Revision) gets its left edge too; the main
+   window's left edge is the rail, already that colour, and a project window's
+   is the sidebar, a surface of its own. */
+.detail,
+.config-window,
+.live-revision-window {
+  border-right: 1px solid var(--nav-rail);
+  border-bottom: 1px solid var(--nav-rail);
+}
+.popout-window,
+.config-window,
+.live-revision-window {
+  border-left: 1px solid var(--nav-rail);
+}
 /* Configuration popout window: the OS window IS the frame, so render the form
    contents directly (filling the window, scrollable) rather than a floating
    modal card — otherwise it reads as a window inside a window. */

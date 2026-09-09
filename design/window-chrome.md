@@ -401,6 +401,16 @@ than a setting, so it is not made here.
 There is no top edge to the band because the strip is drawn to the window's top
 edge, which is the asymmetry a first look at it notices.
 
+The app draws one edge of its own, for a different reason. Every window paints
+its content on the same surfaces, so a popout over the main window has no
+visible edge against it once the Chromium band is gone: the two `--bg` areas
+meet. `styles.css` gives the content pane (`.detail`, and the Configuration and
+Live Revision windows) a 1px right and bottom border in the strip's colour
+(`--nav-rail`), and a window that is nothing but content (`.popout-window`,
+Configuration, Live Revision) a left one as well. The main window's left edge is
+the rail, already that colour, and a project window's is the sidebar, a surface
+of its own, so neither gets a left border.
+
 ## Looking at it
 
 The window's own chrome cannot be screenshotted the usual way. Capture it with
