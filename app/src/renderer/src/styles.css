@@ -1624,12 +1624,25 @@ body {
   color: var(--text);
   pointer-events: none;
 }
-/* Transparent rather than hidden: the selection highlight is still the input's,
-   and it has to fall on the characters the paint layer shows. */
+/* Transparent rather than hidden: the caret and the selection highlight are the
+   input's, and they have to fall on the characters the paint layer shows. The
+   selected run is repainted by the ::selection rule below. */
 .tbs-input {
   color: transparent;
   caret-color: var(--text);
   border-radius: 0;
+}
+/* The app-wide ::selection background is opaque and the input is stacked over
+   the paint layer, so a selection here hides the very characters it covers: the
+   `color: unset` in that rule resolves to this input's own transparent colour.
+   Give the selected run a real colour instead of changing the background, which
+   stays the one selection colour every other field uses. The qualifier accent is
+   dropped for the length of the selection, since the character the input paints
+   is what the selection background has to be legible against: --text is at worst
+   4.68:1 on the dark selection and 5.26:1 on the light one, across all 28
+   palettes. */
+.tbs-input::selection {
+  color: var(--text);
 }
 .tbs-input::placeholder {
   color: var(--muted);
