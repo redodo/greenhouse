@@ -12600,15 +12600,21 @@ html[data-loading-indicator='dot'] .task-item .dot-spinner {
 .lsp-loc-toggle {
   flex: none;
 }
-/* the path + line, together, so the click target is the whole reference */
+/* the path + line, together, so the click target is the whole reference. It
+   takes the room the row has (and the "clicked" pill after it takes its own):
+   only when the row is collapsed does the code preview beside it get a say,
+   and then the path yields to it past 60% so the preview is never squeezed out
+   by a long path. */
 .lsp-loc-open {
   display: flex;
   align-items: baseline;
   gap: 0;
-  flex: none;
+  flex: 0 1 auto;
   min-width: 0;
-  max-width: 60%;
   border-radius: 3px;
+}
+.lsp-loc-head:has(.lsp-loc-preview) .lsp-loc-open {
+  max-width: 60%;
 }
 .lsp-loc-open:hover .lsp-loc-path {
   text-decoration: underline;
