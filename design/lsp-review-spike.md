@@ -347,10 +347,11 @@ strings and any longer name containing it, which is what the note says, and a fa
 better one than a walkthrough where the results should be
 (`NoServerFallback` in `lsp-peek.tsx`).
 
-Underneath the steps, a **Have an agent set this up** button opens the compose
-window for that project pre-filled with the same errand as a request
-(`openNewRequest(projectId, prefill)`, carried in the window's hash). It files
-nothing by itself — same rule as `suggest_task`, the human sends it or doesn't.
+Underneath the steps, a **Have an agent set this up** button opens a draft for
+that project in its own window, pre-filled with the same errand as a request
+(`openDraftWindow(projectId, prefill)` in `drafts.ts`: the draft is created and
+filled, and the request window opens on it). It files nothing by itself, the
+same rule as `suggest_task`: the human sends it or doesn't.
 Good fit for an agent: two small files in a repo whose stack it can see.
 
 ![Where a review peek's language server comes from](./lsp-server-sources.svg)

@@ -2,7 +2,6 @@ import React from 'react';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import DraftDetail from './DraftDetail';
-import NewRequestWindow from './NewRequestWindow';
 import { makeConfig, makeProject, makeTask } from './test-fixtures';
 import type { Config } from './env';
 
@@ -30,7 +29,6 @@ function installApi(getConfig = vi.fn<() => Promise<Config>>().mockResolvedValue
       return () => { listeners.delete(cb); };
     }),
     emit: (name: string, data: unknown) => listeners.forEach((cb) => cb({ name, data })),
-    createTask: vi.fn().mockResolvedValue('created'),
     getProject: vi.fn().mockResolvedValue(makeProject()),
     updateDraft: vi.fn().mockResolvedValue(undefined),
     startDraft: vi.fn().mockResolvedValue(undefined),
@@ -90,20 +88,15 @@ it('ignores a config response from the discarded StrictMode effect after an acco
 });
 
 
-for (const form of ['draft', 'new window'] as const) {
-  const renderForm = () => render(form === 'draft'
-    ? <DraftDetail task={draft('opus', 'max')} />
-    : <NewRequestWindow projectId="project" initialText="Use the selected model." />);
+{
+  const renderForm = () => render(<DraftDetail task={draft('opus', 'max')} />);
   const expectSubmission = async (api: ReturnType<typeof installApi>, model: string, effort: string) => {
     fireEvent.click(screen.getByRole('button', { name: 'Submit request' }));
-    const fields = expect.objectContaining({ model, effort });
-    await waitFor(() => form === 'draft'
-      ? expect(api.startDraft).toHaveBeenCalledWith('draft', fields)
-      : expect(api.createTask).toHaveBeenCalledWith(fields));
+    await waitFor(() => expect(api.startDraft).toHaveBeenCalledWith('draft', expect.objectContaining({ model, effort })));
   };
   const codexAccounts = config.accounts.map((a) => ({ ...a, isDefault: a.id === 'codex' }));
 
-  it(`${form} updates the displayed and submitted choices when the default account changes`, async () => {
+  it('updates the displayed and submitted choices when the default account changes', async () => {
     const api = installApi();
     renderForm();
     await waitFor(() => expect(screen.getByLabelText('Model')).toHaveValue('opus'));
@@ -111,13 +104,11 @@ for (const form of ['draft', 'new window'] as const) {
     expect(document.querySelector('.toggle-group button.active')).toHaveTextContent('Default (Codex account)');
     expect(screen.getByLabelText('Model')).toHaveValue('gpt-6-astra');
     expect(screen.getByLabelText('Effort')).toHaveValue('medium');
-    if (form === 'draft') {
-      expect(api.updateDraft).toHaveBeenCalledWith('draft', { model: 'gpt-6-astra', effort: 'medium' });
-    }
+    expect(api.updateDraft).toHaveBeenCalledWith('draft', { model: 'gpt-6-astra', effort: 'medium' });
     await expectSubmission(api, 'gpt-6-astra', 'medium');
   });
 
-  it(`${form} preserves a compatible explicit choice when another account becomes the default`, async () => {
+  it('preserves a compatible explicit choice when another account becomes the default', async () => {
     const api = installApi();
     renderForm();
     await screen.findByRole('button', { name: 'Claude account' });
@@ -129,7 +120,7 @@ for (const form of ['draft', 'new window'] as const) {
     await expectSubmission(api, 'sonnet', 'high');
   });
 
-  it.each(['accounts:updated', 'config:updated'])(`${form} keeps a %s event that arrives before startup finishes`, async (event) => {
+  it.each(['accounts:updated', 'config:updated'])('keeps a %s event that arrives before startup finishes', async (event) => {
     let finish!: (c: Config) => void;
     const api = installApi(vi.fn<() => Promise<Config>>().mockImplementation(() => new Promise((resolve) => { finish = resolve; })));
     renderForm();
@@ -140,7 +131,7 @@ for (const form of ['draft', 'new window'] as const) {
     await expectSubmission(api, 'gpt-6-astra', 'medium');
   });
 
-  it(`${form} corrects an effort that the newly selected model does not accept`, async () => {
+  it('corrects an effort that the newly selected model does not accept', async () => {
     const api = installApi();
     renderForm();
     await screen.findByRole('button', { name: 'Codex account' });
@@ -155,7 +146,7 @@ for (const form of ['draft', 'new window'] as const) {
     await expectSubmission(api, 'gpt-limited', 'low');
   });
 
-  it(`${form} ignores incompatible defaults stored on an account`, async () => {
+  it('ignores incompatible defaults stored on an account', async () => {
     const invalidDefaults = { ...config, accounts: config.accounts.map((a) => ({ ...a, defaultModel: 'gpt-6-astra', defaultEffort: 'invalid' })) };
     const api = installApi(vi.fn<() => Promise<Config>>().mockResolvedValue(invalidDefaults));
     renderForm();

@@ -2,8 +2,8 @@
 # Headless capture of the folder picker adding a context directory outright,
 # the same Xvfb + Electron + CDP way scripts/screenshot-composer-draft.sh
 # captures the composer: esbuild-bundle harness-context-dir.tsx (the REAL
-# NewRequestWindow on a stubbed IPC layer), then click the folder button the
-# way a human would.
+# request window on a draft, on a stubbed IPC layer), then click the folder
+# button the way a human would.
 #
 # What the capture cannot do is click the OS folder chooser: it is a native
 # dialog owned by the main process, a window of its own that the DevTools

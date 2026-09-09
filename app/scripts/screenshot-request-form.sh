@@ -1,15 +1,14 @@
 #!/usr/bin/env bash
 # Headless capture of the branch fields at the top of the request form, the same
 # Xvfb + Electron + CDP way scripts/screenshot-context-dir.sh drives a harness
-# page. The form exists twice — the detached New request window
-# (NewRequestWindow) and the draft pane inside the main window (DraftDetail) —
-# so this captures both, from the harnesses that already mount each one on a
-# stubbed IPC layer, and clips to the Title row and the Base branch / Tip row
-# under it.
+# page. The form is the draft's (DraftDetail), which is the one compose form a
+# new request has, in the pane and in its own window alike; this captures it in
+# both places, from the harnesses that already mount each on a stubbed IPC
+# layer, and clips to the Title row and the Base branch / Tip row under it.
 #
 # Writes two PNGs:
-#   <out>          the detached New request window
-#   <out>-draft.png  the same fields in the draft pane, which is narrower
+#   <out>          the form in the window a new request opens in
+#   <out>-draft.png  the same fields in the main window's pane, which is narrower
 #
 # Usage: scripts/screenshot-request-form.sh [output.png]   (needs `bun install`)
 set -euo pipefail
@@ -53,6 +52,6 @@ EOF
   ELECTRON_PID=
 }
 
-shoot scripts/harness-context-dir.html .compose-window 720 "$OUT"
+shoot scripts/harness-context-dir.html .popout-window 720 "$OUT"
 shoot scripts/harness-account-visibility.html .draft-detail 1400 "$DRAFT_OUT"
 echo "wrote $OUT and $DRAFT_OUT"

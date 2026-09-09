@@ -21,7 +21,6 @@ import './styles.css';
 // could paint its inbox.
 const App = React.lazy(() => import('./App'));
 const RequestWindow = React.lazy(() => import('./RequestWindow'));
-const NewRequestWindow = React.lazy(() => import('./NewRequestWindow'));
 const ConfigWindow = React.lazy(() => import('./ConfigSettings').then((m) => ({ default: m.ConfigWindow })));
 const PrWindow = React.lazy(() => import('./PrWindow'));
 const LiveRevisionWindow = React.lazy(() => import('./LiveRevisionWindow'));
@@ -79,9 +78,9 @@ window.api.onEvent(({ name, data }) => {
   }
 });
 
-// Window routing by URL hash: #new(?project=<id>[&title=…&text=…]) = compose
-// window (title/text pre-fill it — see openNewRequestWindow in the main
-// process), #config = configuration popout, #task=<id> = task popout,
+// Window routing by URL hash: #config = configuration popout, #task=<id> = task
+// popout (a DRAFT task there is the compose window: a new request is a draft
+// opened in its own window, see openDraftWindow in drafts.ts),
 // #pr=<projectId>:<number> = GitHub-PR popout, #live?source=…&label=… = a Live
 // Revision building and running in its own window, #project=<id> = the main app
 // scoped to one project (no nav rail), otherwise the main app (rail + sidebar +
@@ -89,10 +88,8 @@ window.api.onEvent(({ name, data }) => {
 const hash = window.location.hash.replace(/^#/, '');
 const taskMatch = hash.match(/^task=([\w-]+)$/);
 const prMatch = hash.match(/^pr=([\w-]+):(\d+)$/);
-const newMatch = hash.match(/^new(?:\?(.*))?$/);
 const liveMatch = hash.match(/^live(?:\?(.*))?$/);
 const projectMatch = hash.match(/^project=([\w-]+)$/);
-const newParams = new URLSearchParams(newMatch?.[1] ?? '');
 const liveParams = new URLSearchParams(liveMatch?.[1] ?? '');
 // The live-revision source rides through as JSON rather than as one param per
 // field, so the three kinds it can be (env.d.ts's LiveRevisionSource) stay taken
@@ -110,14 +107,8 @@ const liveSource = ((): LiveRevisionSource | null => {
 // through to once every popout's hash has been ruled out. It is the one route
 // that has anywhere to go back to, so it is the one whose title bar gets the
 // back/forward buttons (nav-history.ts).
-const appWindow = !newMatch && hash !== 'config' && !taskMatch && !prMatch && !liveMatch;
-const root = newMatch ? (
-  <NewRequestWindow
-    projectId={newParams.get('project') ?? ''}
-    initialTitle={newParams.get('title') ?? ''}
-    initialText={newParams.get('text') ?? ''}
-  />
-) : hash === 'config' ? (
+const appWindow = hash !== 'config' && !taskMatch && !prMatch && !liveMatch;
+const root = hash === 'config' ? (
   <ConfigWindow />
 ) : taskMatch ? (
   <RequestWindow taskId={taskMatch[1]} />

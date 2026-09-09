@@ -86,8 +86,8 @@ CREATE INDEX idx_metric_event_project_name_ts ON metric_event(project_id, name, 
   that flags an anomaly — deliberately not real anomaly detection for v1; see
   open items.
 - Each flagged anomaly (or any manually-selected time range) has a **"Draft
-  request"** action that opens the existing new-request flow
-  (`NewRequestWindow.tsx`) with `request_text` pre-filled: the metric name,
+  request"** action that opens the existing new-request flow (a draft in
+  its own window, `DraftDetail.tsx`) with `request_text` pre-filled: the metric name,
   the window, the delta, and a handful of representative `properties` blobs —
   the human still reviews and submits it like any other Request. This
   deliberately mirrors `Codebase`'s not-yet-built "inspect the codebase, ask

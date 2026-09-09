@@ -87,7 +87,7 @@ describe('identifierAt', () => {
 });
 
 // Generic in `overrides` so a test that stubs an extra api method (getTask,
-// openNewRequest, …) gets it back typed rather than having to cast at the use
+// createDraft, …) gets it back typed rather than having to cast at the use
 // site.
 function installApi<T extends Record<string, unknown>>(overrides: T = {} as T) {
   const api = {
@@ -552,12 +552,15 @@ describe('peek sheet', () => {
   });
 
   it('hands the same fix to an agent, pre-filled, from the peek', async () => {
-    // The button is the alternative to doing it by hand: it opens the compose
-    // window for the peeked task's *project* (a peek only knows its task) with
-    // the request text already in it. It files nothing by itself.
+    // The button is the alternative to doing it by hand: it opens a draft for
+    // the peeked task's *project* (a peek only knows its task) in the window a
+    // new request is composed in, with the request text already in it
+    // (drafts.ts's openDraftWindow). It files nothing by itself.
     const api = installApi({
       getTask: vi.fn().mockResolvedValue({ id: 't1', project_id: 'p9' }),
-      openNewRequest: vi.fn(),
+      createDraft: vi.fn().mockResolvedValue('d1'),
+      updateDraft: vi.fn().mockResolvedValue(undefined),
+      openTaskWindow: vi.fn(),
     });
     api.lspQuery.mockResolvedValue({ status: 'no-server', ext: '.zig' } as LspResult);
     render(<SheetStack
@@ -567,12 +570,13 @@ describe('peek sheet', () => {
       />);
     await userEvent.click(await screen.findByRole('button', { name: 'Set one up' }));
     await userEvent.click(await screen.findByRole('button', { name: 'Have an agent set this up' }));
-    await waitFor(() => expect(api.openNewRequest).toHaveBeenCalledTimes(1));
-    const [projectId, prefill] = api.openNewRequest.mock.calls[0];
-    expect(projectId).toBe('p9');
+    await waitFor(() => expect(api.openTaskWindow).toHaveBeenCalledWith('d1', { form: true }));
+    expect(api.createDraft).toHaveBeenCalledWith('p9');
+    const [draftId, prefill] = api.updateDraft.mock.calls[0];
+    expect(draftId).toBe('d1');
     expect(prefill.title).toBe('Add .zig language server support');
-    expect(prefill.text).toMatch(/\.greenhouse\/Containerfile/);
-    expect(prefill.text).toMatch(/\.greenhouse\/lsp\.json/);
+    expect(prefill.requestText).toMatch(/\.greenhouse\/Containerfile/);
+    expect(prefill.requestText).toMatch(/\.greenhouse\/lsp\.json/);
   });
 
   it('falls back to the plain message when the lookup failed rather than went unconfigured', async () => {

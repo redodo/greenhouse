@@ -843,10 +843,12 @@ declare global {
       // everything between here and SQLite. null = nothing drawn on it.
       getChalkboard(projectId: string): Promise<string | null>;
       saveChalkboard(projectId: string, data: string | null): Promise<void>;
-      openTaskWindow(taskId: string): void;
+      /** A request in a window of its own. `form` is the window a draft is
+          composed in: sized to the form, centred over the main window, and
+          remembered apart from the popouts of requests under way. */
+      openTaskWindow(taskId: string, opts?: { form?: boolean }): void;
       openPrWindow(projectId: string, number: number): void;
       openProjectWindow(projectId: string, name: string): void;
-      openNewRequest(projectId: string, prefill?: { title?: string; text?: string }): void;
       openConfigWindow(): void;
       /** A Live Revision of `source` in its own window (LiveRevisionWindow.tsx),
           titled with `label`. The window runs the launch, so the surface that

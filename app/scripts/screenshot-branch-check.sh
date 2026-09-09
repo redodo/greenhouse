@@ -2,8 +2,8 @@
 # Headless capture of the new-request form refusing a base branch the repository
 # does not have, the same Xvfb + Electron + CDP way
 # scripts/screenshot-context-dir.sh captures the folder picker: esbuild-bundle
-# harness-branch-check.tsx (the REAL NewRequestWindow on a stubbed IPC layer),
-# type a branch into a field and move the focus off it.
+# harness-branch-check.tsx (the REAL request window on a draft, on a stubbed IPC
+# layer), type a branch into a field and move the focus off it.
 #
 # What the capture cannot do is run an orchestrator: there is no server process
 # and no repository behind this window, so `checkRef` (the call the field makes
@@ -35,7 +35,7 @@ await run(async (page) => {
   await page.setViewport({ width: 760, height: 900, deviceScaleFactor: 2 });
   await page.wait(900); // React mount + the stubbed config/project round trips
   await page.setTheme();
-  await page.waitFor(`!!document.querySelector('.compose-window .grid-branches')`, {
+  await page.waitFor(`!!document.querySelector('.draft-detail .grid-branches')`, {
     what: 'the request form',
   });
 
@@ -60,16 +60,17 @@ await run(async (page) => {
     await page.wait(400); // the suggestion list closes 120ms after the blur
   };
 
-  // The form is as wide as the window but only as tall as its last row, so the
-  // clip takes its width from the window and its bottom from the actions.
+  // The form is as wide as the pane but only as tall as its last row, so the
+  // clip takes its width from the form plus the pane's inset on both sides and
+  // its bottom from the actions plus the same inset.
   const shot = async (file) => {
-    const win = await page.rectOf('.compose-window');
+    const form = await page.rectOf('.draft-detail');
     const actions = await page.rectOf('.compose-actions');
     await page.shot(file, {
       clip: {
         x: 0, y: 0,
-        width: Math.ceil(win.x * 2 + win.w),
-        height: Math.ceil(actions.y + actions.h + win.x),
+        width: Math.ceil(form.x * 2 + form.w),
+        height: Math.ceil(actions.y + actions.h + form.x),
         scale: 2,
       },
     });

@@ -88,16 +88,16 @@ await run(async (page) => {
   await page.shot(`${process.env.OUT}-menu.png`, { clip: { x: 0, y: 0, width: 460, height: 320, scale: 2 } });
   await page.wait(900);
 
-  // n — Add new request, on the project the menu was opened on. The compose
-  // form it opens is a window of its own (main's `openNewRequestWindow`), so
+  // n: Add new request, on the project the menu was opened on. The draft it
+  // opens is composed in a window of its own (drafts.ts's openDraftWindow), so
   // what the app shows here is the menu closing; the harness records which
-  // project was asked for, which is the part worth reading back.
+  // project the draft was created in, which is the part worth reading back.
   await say('n — Add new request');
   await page.wait(600);
   await page.press('n', 'KeyN', 78);
   await page.waitFor(`!document.querySelector('.ctx-menu-pop')`, { what: 'the menu to close' });
-  console.log('compose window for:', await page.evalJs(`JSON.stringify(window.__newRequestCalls)`));
-  await say('…a compose window, in its own window');
+  console.log('draft created for:', await page.evalJs(`JSON.stringify(window.__newRequestCalls)`));
+  await say('…a draft, in its own window');
   await page.wait(1200);
   await openMenu('Greenhouse');
 

@@ -2,14 +2,14 @@ import React from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import NewRequestWindow from './NewRequestWindow';
-import { makeConfig, makeProject } from './test-fixtures';
+import DraftDetail from './DraftDetail';
+import { makeConfig, makeProject, makeTask } from './test-fixtures';
 
 // The compose form's branch fields check what they hold against the project's
 // repository when they lose focus (branch-field.tsx), so a base branch or tip
 // that resolves to nothing is reported at the field rather than by the
 // orchestrator refusing the request afterwards. Rendered through the real
-// NewRequestWindow, since where the message goes is half the point.
+// DraftDetail, since where the message goes is half the point.
 
 const BRANCHES = ['main', 'origin/main'];
 
@@ -20,7 +20,8 @@ function installApi() {
     getProject: vi
       .fn()
       .mockResolvedValue(makeProject({ host_gitdir: '/repo/.git', last_used_branch: 'main' })),
-    createTask: vi.fn().mockResolvedValue('t1'),
+    updateDraft: vi.fn().mockResolvedValue(undefined),
+    startDraft: vi.fn().mockResolvedValue('t1'),
     listBranches: vi.fn().mockResolvedValue(BRANCHES),
     listDirs: vi.fn().mockResolvedValue([]),
     checkRef: vi.fn(async (_dir: string, ref: string) => ({ valid: BRANCHES.includes(ref) })),
@@ -35,7 +36,7 @@ const tipField = (): HTMLInputElement => screen.getByPlaceholderText('Fork off t
 
 async function mounted() {
   const api = installApi();
-  render(<NewRequestWindow projectId="p1" />);
+  render(<DraftDetail task={makeTask({ id: 'd1', lifecycle: 'DRAFT', title: '', request_text: '', base_branch: 'main' })} />);
   await screen.findByText('/repo/.git');
   return api;
 }
@@ -85,12 +86,12 @@ describe('the compose form’s branch fields', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Submit request' }));
 
     await screen.findByText('✕ no such branch in this repository');
-    expect(api.createTask).not.toHaveBeenCalled();
+    expect(api.startDraft).not.toHaveBeenCalled();
 
     // An empty tip is not an error: it means "fork off the base branch".
     await userEvent.clear(tipField());
     await userEvent.click(screen.getByRole('button', { name: 'Submit request' }));
-    await waitFor(() => expect(api.createTask).toHaveBeenCalled());
-    expect(api.createTask.mock.calls[0][0].baseBranch).toBe('main');
+    await waitFor(() => expect(api.startDraft).toHaveBeenCalled());
+    expect(api.startDraft.mock.calls[0][1].baseBranch).toBe('main');
   });
 });

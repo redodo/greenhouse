@@ -8,6 +8,7 @@ import { SearchIcon } from './icons';
 import SearchResults from './search-results';
 import AddToRequest from './snippet-request';
 import { treeFor } from './source-tree';
+import { openDraftWindow } from './drafts';
 import {
   SheetPanel,
   useCodeSheets,
@@ -1228,12 +1229,13 @@ function requestFor(ext: string): { title: string; text: string } {
 function LspSetupHelp({ file, source }: { file: string; source: LspSource }): React.ReactElement {
   const ext = extensionOf(file);
   const askAgent = async (): Promise<void> => {
-    // The compose window is scoped to a project, and a peek on a task knows only
-    // its task — so whether that's a lookup or already to hand is the tree's own
-    // business (source-tree.ts). One call, on click.
+    // A draft belongs to a project, and a peek on a task knows only its task,
+    // so whether that's a lookup or already to hand is the tree's own business
+    // (source-tree.ts). One call, on click: the draft opens in its own window
+    // with the errand written in (drafts.ts).
     const projectId = await treeFor(source).projectId();
     if (!projectId) return;
-    window.api.openNewRequest(projectId, requestFor(ext));
+    await openDraftWindow(projectId, requestFor(ext));
   };
   return (
     <div className="lsp-setup">

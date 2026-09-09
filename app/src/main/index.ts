@@ -854,8 +854,35 @@ function spawnWindow(
 }
 
 // Slack-style popout: a standalone window showing just one task (no sidebar).
-function openTaskWindow(taskId: string): void {
-  spawnWindow('other', 920, 800, 'Request', `task=${taskId}`);
+//
+// `form` is the same window opened on a draft to compose it in (the renderer's
+// openDraftWindow): sized to fit the request form without scrollbars (its rows
+// at the pane's own insets, with one account and no context directory added:
+// the pane needs 683px, and spawnWindow adds the title bar strip on top),
+// centred over the main window, and remembered apart from the popouts of
+// requests under way, since a form is narrow and fixed in what it has to fit
+// where a diff is wide. Sized as content size, so OS window-frame chrome
+// doesn't eat into it.
+// The base size fits the form at zoom level 0; scale it by the current zoom
+// factor (shared across windows via Electron's per-origin zoom) so a zoomed-in
+// user doesn't get a window too small for its own (zoomed) content. Both the
+// content sizing and the zoom scaling apply only until the human resizes a form
+// window: after that spawnWindow opens the next one at the outer size they
+// picked, zoom included, since they chose it at their own zoom level.
+function openTaskWindow(taskId: string, form = false): void {
+  if (!form) {
+    spawnWindow('other', 920, 800, 'Request', `task=${taskId}`);
+    return;
+  }
+  const zoomFactor = (BrowserWindow.getFocusedWindow() ?? mainWin)?.webContents.getZoomFactor() ?? 1;
+  spawnWindow(
+    'request-form',
+    Math.round(640 * zoomFactor),
+    Math.round(690 * zoomFactor),
+    'New request',
+    `task=${taskId}`,
+    { centerOnMain: true, contentSize: true },
+  );
 }
 
 // The same popout for a GitHub pull request, off the PRs list's rows. Wider than
@@ -869,34 +896,6 @@ function openPrWindow(projectId: string, number: number): void {
 // main window, minus the rail it doesn't have.
 function openProjectWindow(projectId: string, name: string): void {
   spawnWindow('other', 1020, 780, name || 'Project', `project=${projectId}`);
-}
-
-// Compose a new request in its own window, scoped to the given project (the
-// request inherits that project's repository — see NewRequestWindow). Sized
-// (as content size, so OS window-frame chrome doesn't eat into it) to fit the
-// request form without scrollbars, and centered over the main window. The
-// base size fits the form at zoom level 0; scale it by the current zoom
-// factor (shared across windows via Electron's per-origin zoom) so a zoomed-in
-// user doesn't get a window too small for its own (zoomed) content. Both the
-// content sizing and the zoom scaling apply only until the human resizes a
-// compose window: after that spawnWindow opens the next one at the outer size
-// they picked, zoom included, since they chose it at their own zoom level.
-// `prefill` fills the form's title/text in — what the review's "ask an agent to
-// set this up" affordances open with (the peek's language-server help). It rides
-// in the hash so the compose window stays one route with no extra IPC.
-function openNewRequestWindow(projectId: string, prefill?: { title?: string; text?: string }): void {
-  const zoomFactor = (BrowserWindow.getFocusedWindow() ?? mainWin)?.webContents.getZoomFactor() ?? 1;
-  const q = new URLSearchParams({ project: projectId });
-  if (prefill?.title) q.set('title', prefill.title);
-  if (prefill?.text) q.set('text', prefill.text);
-  spawnWindow(
-    'request-form',
-    Math.round(640 * zoomFactor),
-    Math.round(620 * zoomFactor),
-    'New request',
-    `new?${q}`,
-    { centerOnMain: true, contentSize: true },
-  );
 }
 
 // Configuration modal, popped out into its own window (ctrl/middle-click on
@@ -1147,12 +1146,11 @@ app.whenReady().then(async () => {
     });
 
   ipcMain.handle('orchestrator:cmd', (_e, cmd: string, args: unknown) => client!.request(cmd, args));
-  ipcMain.on('open-task-window', (_e, taskId: string) => openTaskWindow(taskId));
+  ipcMain.on('open-task-window', (_e, taskId: string, opts?: { form?: boolean }) =>
+    openTaskWindow(taskId, !!opts?.form),
+  );
   ipcMain.on('open-pr-window', (_e, projectId: string, number: number) => openPrWindow(projectId, number));
   ipcMain.on('open-project-window', (_e, projectId: string, name: string) => openProjectWindow(projectId, name));
-  ipcMain.on('open-new-request', (_e, projectId: string, prefill?: { title?: string; text?: string }) =>
-    openNewRequestWindow(projectId, prefill),
-  );
   ipcMain.on('open-config-window', () => openConfigWindow());
   ipcMain.on('open-live-revision', (_e, source: unknown, label: string) =>
     openLiveRevisionWindow(source, label),

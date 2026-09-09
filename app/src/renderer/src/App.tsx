@@ -18,7 +18,7 @@ import ErrorBoundary from './ErrorBoundary';
 import { isAbandoned, isResolved, LIFECYCLE_COLORS } from './lifecycle';
 import { withUsage } from './task-usage';
 import { mergeTaskUpdate } from './task-merge';
-import { isDraft, isEmptyDraft } from './drafts';
+import { isDraft, isEmptyDraft, openDraftWindow } from './drafts';
 import { DEFAULT_METRIC, type MetricId } from './codebase-metrics';
 import { isTypingTarget } from './typing-target';
 import { overlayHoldsKeyboard } from './overlay-escape';
@@ -452,15 +452,15 @@ function projectMenuItems(
 ): ContextMenuItem[] {
   const items: ContextMenuItem[] = [
     {
-      // Straight into its own compose window rather than through the sidebar's
-      // New request button, which files against the *selected* project: what
-      // this menu is for is acting on the project under the pointer, and a
-      // popped-out form is the only way to compose for one without switching to
-      // it first.
+      // A draft in its own window rather than through the sidebar's New request
+      // button, which files against the *selected* project: what this menu is
+      // for is acting on the project under the pointer, and a popped-out form is
+      // the only way to compose for one without switching to it first. The same
+      // window Ctrl/⌘-click on that button opens (requestNewTaskWindow).
       title: 'Add new request',
       icon: <PlusIcon size={15} />,
       accel: 'n',
-      onClick: () => window.api.openNewRequest(p.id),
+      onClick: () => void openDraftWindow(p.id),
     },
   ];
   if (freeze.pause.length)
@@ -1584,7 +1584,7 @@ export default function App({ projectId }: { projectId?: string }): React.ReactE
   // The draft still lands in the sidebar's Draft section via the broadcast.
   const requestNewTaskWindow = () => {
     if (!selectedProject) return;
-    window.api.createDraft(selectedProject).then((id) => window.api.openTaskWindow(id));
+    void openDraftWindow(selectedProject);
   };
 
   // Stable identities so memoized RequestRow children below only re-render for

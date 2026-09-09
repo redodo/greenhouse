@@ -9,14 +9,16 @@
 # screenshot, click its thumbnail to enlarge it, press Escape (the lightbox
 # closes, the caret goes back to the compose box, and the form is untouched —
 # before this, the same press also reached the window's own Escape handler and
-# raised "Discard this request?"), then press Escape again (which now reaches
-# it, as the way out of one layer at a time), and once more (the discard dialog
-# is a backdrop of its own, so it dismisses itself and leaves the form alone).
+# raised "Discard this request?"), press Escape again (the compose box steps
+# out of itself and nothing behind it hears the key, richtext.tsx), again (which
+# now reaches the form, as the way out of one layer at a time, and raises the
+# discard dialog), and once more (the discard dialog is a backdrop of its own,
+# so it dismisses itself and leaves the form alone).
 #
 # It reports, off the live DOM after each press, whether the lightbox and the
 # discard dialog are up **and who holds the focus** — the mechanism itself — so
 # the run states the result instead of leaving the gif as the only evidence, and
-# fails if any of the four is wrong.
+# fails if any of the five is wrong.
 #
 # Output ending in .gif is the whole sequence (needs ffmpeg); otherwise a single
 # PNG of the state after the first Escape. Always also writes <out>-enlarged.png,
@@ -43,8 +45,9 @@ import fs from 'node:fs';
 import { run } from './scripts/lib/cdp.mjs';
 
 await run(async (page) => {
-  // The form is `height: 100vh` and its compose box is a shrinkable flex child,
-  // so give the page a window tall enough to lay the whole request out.
+  // The window's pane is the window's height and the form's compose box is a
+  // flex child of it, so give the page a window tall enough to lay the whole
+  // request out.
   await page.setViewport({ width: 1000, height: 820 });
   await page.wait(800); // React mount + the stubbed config/project resolving
   const hold = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -68,9 +71,9 @@ await run(async (page) => {
     return s;
   };
 
-  // The compose box is a shrinkable flex child of a `height: 100vh` form: too
-  // short a window and it collapses under its own overflow: hidden, which would
-  // make the capture look like a layout bug rather than showing one.
+  // The compose box is a flex child of a form in a pane of the window's height:
+  // too short a window and it collapses under its own overflow: hidden, which
+  // would make the capture look like a layout bug rather than showing one.
   const boxH = Number(
     await page.evalJs(`document.querySelector('.comment-box').getBoundingClientRect().height`),
   );
@@ -97,17 +100,24 @@ await run(async (page) => {
   await hold(900);
   const first = await state('after Escape');
 
+  // The caret is back in the compose box, and a compose box claims Escape for
+  // itself: this press steps out of the field, and nothing behind it hears the
+  // key (richtext.tsx).
+  await page.pressEscape();
+  await hold(500);
+  const left = await state('after Escape 2');
+
   await page.pressEscape();
   const tSecond = Date.now();
   await hold(900);
-  const second = await state('after Escape 2');
+  const second = await state('after Escape 3');
 
-  // A third press: the discard dialog is a backdrop of its own now, so it
+  // A further press: the discard dialog is a backdrop of its own now, so it
   // answers for itself — the dialog goes, the form stays, the window is not
   // closed (backdrop.tsx).
   await page.pressEscape();
   await hold(700);
-  const third = await state('after Escape 3');
+  const third = await state('after Escape 4');
   const closes = Number(await page.evalJs('window.closeCount()'));
   console.log(`${'window.close()'.padEnd(14)} called ${closes} times`);
 
@@ -136,12 +146,14 @@ await run(async (page) => {
 
   if (first.lightbox || first.discard)
     throw new Error('first Escape should close the lightbox and nothing else');
-  if (!second.discard) throw new Error('second Escape should reach the window behind');
+  if (left.discard || left.lightbox || left.focus.includes('rich-input'))
+    throw new Error('the press in the compose box should step out of it and nothing else');
+  if (!second.discard) throw new Error('the Escape after leaving the compose box should reach the form behind');
   if (!open_.focus.includes('img-modal-backdrop'))
     throw new Error(`the open lightbox should hold the focus, not ${open_.focus}`);
   if (!first.focus.includes('rich-input'))
     throw new Error(`closing should give the caret back to the compose box, not ${first.focus}`);
-  if (third.discard) throw new Error('the third Escape should dismiss the discard dialog');
+  if (third.discard) throw new Error('the Escape after that should dismiss the discard dialog');
   if (closes) throw new Error('dismissing the discard dialog should not close the window');
 });
 EOF

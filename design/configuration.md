@@ -50,7 +50,7 @@ Code's own layering (which has the identical team-vs-developer split:
 | **Global** | this install, every project | `~/.greenhouse/settings.json`, `accounts.json` (`orchestrator/src/settings.ts`, `accounts.ts`) | set by the human running the app; developer-specific |
 | **Project — team** | one repo, shared by everyone | committed `.greenhouse/` at the **base tip** (`Containerfile`, `checks.yaml`; `orchestrator/src/git.ts`, `checks.ts`) | changes only via review→Adopt/Merge — the agent can't self-modify mid-task |
 | **Project — developer** | one repo, *this developer's* overrides | an uncommitted `.greenhouse/` overlay at `~/.greenhouse/projects/<id>/greenhouse/` (`orchestrator/src/project-config.ts`) — one file per committed counterpart (`Containerfile`, `lsp.json`, `checks.yaml`), whole-file override, never a merge | set by the human in the app (Project settings → Local configuration); **not committed**, private to their install, never mounted into a container |
-| **Request** | one task | `task` row from the new-request form (`orchestrator/src/db.ts`, `NewRequestWindow.tsx`) | set by the human at file time |
+| **Request** | one task | `task` row from the new-request form (`orchestrator/src/db.ts`, `DraftDetail.tsx`) | set by the human at file time |
 
 The two project layers answer different questions: **team** is "how does anyone's
 agent work this repo" (travels with the code, review-gated); **developer** is "how

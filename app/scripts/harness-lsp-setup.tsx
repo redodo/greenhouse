@@ -21,7 +21,9 @@
 import React from 'react';
 import { createRoot } from 'react-dom/client';
 import SheetStack from '../src/renderer/src/sheet-stack';
-import NewRequestWindow from '../src/renderer/src/NewRequestWindow';
+import RequestWindow from '../src/renderer/src/RequestWindow';
+import { makeTask } from '../src/renderer/src/test-fixtures';
+import type { Task } from '../src/renderer/src/env';
 import { renderSheetMarkdown } from '../src/renderer/src/markdown';
 import type { SheetEntry } from '../src/renderer/src/sheets';
 import type { CodebaseSearchResponse } from '../src/renderer/src/env';
@@ -114,20 +116,41 @@ const RECORDED_SEARCH: CodebaseSearchResponse = {
 
 let current: Case = 'unmapped';
 // Spawning a real window is the main process's job, which a harness page has no
-// business doing — so the button's `openNewRequest(projectId, prefill)` lands
-// here instead and the harness renders the REAL compose form with exactly those
-// values, the same way main.tsx does with the ones it reads back off the hash.
-let onNewRequest: (projectId: string, prefill: { title?: string; text?: string }) => void = () => {};
+// business doing, so the draft the button creates and fills (drafts.ts's
+// openDraftWindow: createDraft, updateDraft, openTaskWindow) is kept here, and
+// the harness renders the REAL request window on it, the same RequestWindow
+// main.tsx mounts for a #task= hash, which shows a DRAFT as the compose form.
+let draft: Task | null = null;
+let onOpenDraft: (taskId: string) => void = () => {};
 
 (window as unknown as { api: Record<string, unknown> }).api = {
   onEvent: () => () => {},
   lspQuery: async () => RECORDED[current],
   // The fallback's search, over the tree the peek was opened against.
   searchSource: async () => RECORDED_SEARCH,
-  // The button resolves the peeked task's project before opening the form.
-  getTask: async () => ({ id: 'clone', project_id: 'p1' }),
-  openNewRequest: (projectId: string, prefill: { title?: string; text?: string } = {}) =>
-    onNewRequest(projectId, prefill),
+  // The button resolves the peeked task's project before creating the draft;
+  // the request window then reads the draft row back by its id.
+  getTask: async (id: string) => (id === draft?.id ? draft : { id, project_id: 'p1' }),
+  createDraft: async (projectId: string) => {
+    draft = makeTask({
+      id: 'draft1',
+      project_id: projectId,
+      lifecycle: 'DRAFT',
+      title: '',
+      request_text: '',
+      base_branch: 'main',
+      draft_saved: 0,
+    });
+    return draft.id;
+  },
+  updateDraft: async (_id: string, patch: { title?: string; requestText?: string }) => {
+    if (!draft) return;
+    draft = { ...draft, title: patch.title ?? draft.title, request_text: patch.requestText ?? draft.request_text };
+  },
+  openTaskWindow: (taskId: string) => onOpenDraft(taskId),
+  // The request window asks whether the orchestrator has died before it shows
+  // anything (ServerCrashBanner); here it never has.
+  serverExitInfo: async () => null,
   getConfig: async () => ({ settings: {}, accounts: [], models: ['opus', 'sonnet'], efforts: ['low', 'medium', 'high'] }),
   getProject: async (id: string) => ({ id, name: 'greenhouse', host_gitdir: '/home/you/code/greenhouse/.git', last_used_branch: 'main' }),
   listBranches: async () => ['main'],
@@ -137,25 +160,16 @@ let onNewRequest: (projectId: string, prefill: { title?: string; text?: string }
 
 function Harness(): React.ReactElement {
   const [kase, setCase] = React.useState<Case>(current);
-  const [compose, setCompose] = React.useState<{ projectId: string; title: string; text: string } | null>(null);
+  const [compose, setCompose] = React.useState<string | null>(null);
   React.useEffect(() => {
-    onNewRequest = (projectId, prefill) =>
-      setCompose({ projectId, title: prefill.title ?? '', text: prefill.text ?? '' });
+    onOpenDraft = (taskId) => setCompose(taskId);
     (window as unknown as { harnessSetCase: (c: Case) => void }).harnessSetCase = (c) => {
       current = c;
       setCompose(null);
       setCase(c);
     };
   }, []);
-  if (compose) {
-    return (
-      <NewRequestWindow
-        projectId={compose.projectId}
-        initialTitle={compose.title}
-        initialText={compose.text}
-      />
-    );
-  }
+  if (compose) return <RequestWindow taskId={compose} />;
   const initial: SheetEntry = {
     kind: 'peek',
     source: { kind: 'task', taskId: `clone-${kase}` },

@@ -10393,10 +10393,10 @@ tr.folded td.code:not(.blank) {
 }
 /* The request form's Description: no maximum, so the field is as tall as the
    text however long that gets and the form scrolls as a whole (comment-box.tsx's
-   `unbounded`). `flex: none` because .compose-window is a flex column of a
-   window's height, where an item that may shrink is shrunk to fit instead of
-   overflowing, and this box hides its own overflow, so it would be clipped
-   rather than scrolled. */
+   `unbounded`). `flex: none` because the form (.draft-detail) is a flex column
+   inside a pane of the window's height, where an item that may shrink is shrunk
+   to fit instead of overflowing, and this box hides its own overflow, so it
+   would be clipped rather than scrolled. */
 .cb-unbounded {
   --cb-max: none;
   flex: none;
@@ -11086,21 +11086,7 @@ tr.folded td.code:not(.blank) {
   background: var(--panel2);
   color: var(--text);
 }
-/* new-request compose window */
-.compose-window {
-  height: var(--app-h);
-  overflow-y: auto;
-  padding: 20px;
-  display: flex;
-  flex-direction: column;
-}
-.compose-window .title-with-badge {
-  margin: 0 0 12px;
-}
-.compose-window h2 {
-  margin: 0;
-}
-.compose-window .grid,
+/* the request form's rows (the draft compose form, Configuration, the modals) */
 .config-window .grid,
 .draft-detail .grid,
 .modal .grid {
@@ -11110,7 +11096,6 @@ tr.folded td.code:not(.blank) {
   margin-bottom: 10px;
 }
 /* Title row: the title is prose and gets the full width of the form. */
-.compose-window .grid-title,
 .draft-detail .grid-title {
   grid-template-columns: 1fr;
 }
@@ -11119,7 +11104,6 @@ tr.folded td.code:not(.blank) {
    github-integration-spike.md §4) share the row under it, half each. Only Tip
    has a hint in its label, so the two labels are of different heights, and
    aligning both fields to the end of the row keeps their inputs on one line. */
-.compose-window .grid-branches,
 .draft-detail .grid-branches {
   grid-template-columns: 1fr 1fr;
   align-items: end;
@@ -11128,7 +11112,6 @@ tr.folded td.code:not(.blank) {
    is under the field it is about. Inside the field it would have lifted that
    input out of line with the other, which `align-items: end` above bottom-aligns
    the two labels to keep. */
-.compose-window .branch-errors,
 .draft-detail .branch-errors {
   margin: -6px 0 10px;
 }
@@ -11202,10 +11185,10 @@ tr.folded td.code:not(.blank) {
   margin-right: auto; /* push the destructive action away from Submit request */
 }
 
-/* In-pane draft compose form (DraftDetail). The .detail pane already scrolls
-   and pads the sides, so this just spaces the form from the top and caps its
-   width for readability — no full-height/own-scroll like the popout
-   .compose-window needed. */
+/* The draft compose form (DraftDetail), in the pane and in the window a new
+   request opens in alike. The .detail pane already scrolls and pads the sides,
+   so this just spaces the form from the top and caps its width for readability;
+   it needs no height or scrolling of its own. */
 .draft-detail {
   display: flex;
   flex-direction: column;

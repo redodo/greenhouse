@@ -1021,7 +1021,7 @@ the commit this document was written at.
   `prompts/injected_message.njk`.
 - **App text:** `ClaudeLogin.tsx`, `ConfigSettings.tsx` section labels,
   `App.tsx` banner and tooltip (2136, 2429), `WelcomeScreen.tsx` (23),
-  `NewRequestWindow.tsx` and `DraftDetail.tsx` account labels,
+  `DraftDetail.tsx` account labels,
   `ProjectSettingsModal.tsx` (229), `ProjectMemoriesModal.tsx` (13, 105),
   `ConversationComposer.tsx`'s context tooltip, `icons.tsx` comments,
   `styles.css`'s `.claude-update` family.

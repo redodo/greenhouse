@@ -47,3 +47,24 @@ export function isTouchedDraft(t: Task, project?: Project | null): boolean {
 export function isEmptyDraft(t: Task, project?: Project | null): boolean {
   return isDraft(t) && t.draft_saved !== 1 && !isTouchedDraft(t, project);
 }
+
+// A new request composed in a window of its own: the draft is created here, in
+// the project it is for, and a window opens on it (RequestWindow.tsx shows a
+// DRAFT row as the compose form, DraftDetail.tsx). Every way of composing a
+// request outside the pane takes this route: Ctrl/⌘- or middle-click on New
+// request, a project's Add new request, and the review peek's "Have an agent
+// set this up", which arrives with a title and text already written, so a
+// draft is the one form a request is composed in, wherever that happens.
+// Resolves to the draft's id once the window has been asked for.
+export async function openDraftWindow(
+  projectId: string,
+  prefill?: { title?: string; text?: string },
+): Promise<string> {
+  const id = await window.api.createDraft(projectId);
+  const patch: { title?: string; requestText?: string } = {};
+  if (prefill?.title) patch.title = prefill.title;
+  if (prefill?.text) patch.requestText = prefill.text;
+  if (Object.keys(patch).length) await window.api.updateDraft(id, patch);
+  window.api.openTaskWindow(id, { form: true });
+  return id;
+}

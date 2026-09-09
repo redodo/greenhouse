@@ -961,7 +961,7 @@ export default function RequestDetail({
   const buildLog = useImageBuildLog(task.id, building);
   const { messages, suggestions, loading: conversationLoading } = useConversation(task.id);
   // Fetched once for the "account: X" badge below — same config the compose
-  // forms (DraftDetail/NewRequestWindow) use to resolve account_id to a label,
+  // form (DraftDetail) uses to resolve account_id to a label,
   // and the same rule for when the account is worth naming at all.
   const [accounts, setAccounts] = useState<Account[]>([]);
   useEffect(() => {

@@ -7,7 +7,7 @@
 # Four stills, walking the whole path: <out> is the fallback a language the
 # project configures no server for gets, which is the text matches for the clicked
 # word with the note pinned under them; <out>-setup.png the walkthrough that
-# note's button expands; <out>-request.png the compose form the walkthrough's own "Have
+# note's button expands; <out>-request.png the draft the walkthrough's own "Have
 # an agent set this up" button opens pre-filled, and <out>-not-installed.png a
 # configured server the image lacks — a failure, so it stays a one-liner.
 #

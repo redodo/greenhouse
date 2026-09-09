@@ -119,7 +119,8 @@ const api = {
     ipcRenderer.invoke('orchestrator:cmd', 'savePrListScroll', { projectId, scrollTop }),
   saveLastSelectedPage: (projectId: string, page: string) =>
     ipcRenderer.invoke('orchestrator:cmd', 'saveLastSelectedPage', { projectId, page }),
-  openTaskWindow: (taskId: string) => ipcRenderer.send('open-task-window', taskId),
+  openTaskWindow: (taskId: string, opts?: { form?: boolean }) =>
+    ipcRenderer.send('open-task-window', taskId, opts),
   openPrWindow: (projectId: string, number: number) => ipcRenderer.send('open-pr-window', projectId, number),
   // A project in its own window (sidebar + content, no nav rail). `name` is
   // only the window's initial title — the page retitles itself once loaded.
@@ -127,8 +128,6 @@ const api = {
     ipcRenderer.send('open-project-window', projectId, name),
   // `prefill` opens the compose form with its title/request text already filled
   // in (the review peek's "set this up for me" button).
-  openNewRequest: (projectId: string, prefill?: { title?: string; text?: string }) =>
-    ipcRenderer.send('open-new-request', projectId, prefill),
   openConfigWindow: () => ipcRenderer.send('open-config-window'),
   // A Live Revision of `source` in its own window, which is where it builds,
   // narrates itself and finally runs (LiveRevisionWindow.tsx). `label` is what

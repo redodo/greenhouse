@@ -50,7 +50,7 @@ function installApi(tasks: Task[], opts: { liveRevision?: boolean } = {}) {
   const openTaskWindow = vi.fn();
   const renameTask = vi.fn().mockResolvedValue(undefined);
   const openProjectWindow = vi.fn();
-  const openNewRequest = vi.fn();
+  const createDraft = vi.fn().mockResolvedValue('d2');
   const openProjectFolder = vi.fn().mockResolvedValue(true);
   const openProjectTerminal = vi.fn().mockResolvedValue(true);
   const openLiveRevision = vi.fn();
@@ -81,7 +81,7 @@ function installApi(tasks: Task[], opts: { liveRevision?: boolean } = {}) {
     openTaskWindow,
     renameTask,
     openProjectWindow,
-    openNewRequest,
+    createDraft,
     openProjectFolder,
     openProjectTerminal,
     openLiveRevision,
@@ -106,7 +106,7 @@ function installApi(tasks: Task[], opts: { liveRevision?: boolean } = {}) {
     openTaskWindow,
     renameTask,
     openProjectWindow,
-    openNewRequest,
+    createDraft,
     openProjectFolder,
     openProjectTerminal,
     openLiveRevision,
@@ -527,10 +527,10 @@ describe('request row context menu', () => {
   // Filing against the project under the pointer, which needn't be the selected
   // one — the sidebar's own New request button can only ever file against the
   // selected project, so this is the item that composes for another one without
-  // switching to it. 'n' reaches it, and what opens is a compose window rather
-  // than a draft in the pane.
-  it('opens a compose window for the project that was right-clicked', async () => {
-    const { openNewRequest } = installApi([
+  // switching to it. 'n' reaches it, and what opens is a draft in a window of its
+  // own (drafts.ts's openDraftWindow) rather than a draft in the pane.
+  it('opens a draft in its own window for the project that was right-clicked', async () => {
+    const { createDraft, openTaskWindow } = installApi([
       makeTask({ id: 't1', project_id: 'p1', title: 'Fix the thing', unread: 0 }),
     ]);
     render(<App />);
@@ -540,7 +540,8 @@ describe('request row context menu', () => {
     act(() => {
       fireEvent.keyDown(window, { key: 'n' });
     });
-    expect(openNewRequest).toHaveBeenCalledWith('p2');
+    expect(createDraft).toHaveBeenCalledWith('p2');
+    await waitFor(() => expect(openTaskWindow).toHaveBeenCalledWith('d2', { form: true }));
     expect(screen.queryByRole('menu')).toBeNull();
   });
 

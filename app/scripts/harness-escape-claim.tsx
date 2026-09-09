@@ -3,24 +3,49 @@
 // on — an enlarged image inside the new-request window, where one Escape used to
 // close the lightbox AND trip the window's own Cancel behind it.
 //
-// Everything on screen is production code: the REAL NewRequestWindow
-// (src/renderer/src/NewRequestWindow.tsx), its REAL CommentBox + attachment
-// strip, and the REAL ImageModal the strip's thumbnail opens. Only `window.api`
-// is played by the shared stand-in (lib/stub-api.ts) — the form asks it for the
-// project and the config, nothing else — and `window.close`, which the discard
-// dialog's other button calls and which would take the capture's own window with
-// it.
+// Everything on screen is production code: the REAL RequestWindow
+// (src/renderer/src/RequestWindow.tsx) on a draft, which is the window a new
+// request is composed in, its REAL compose form (DraftDetail.tsx) with its REAL
+// CommentBox + attachment strip, and the REAL ImageModal the strip's thumbnail
+// opens. Only `window.api` is played by the shared stand-in (lib/stub-api.ts):
+// the window asks it for the draft row, the project and the config, and the
+// discard dialog's other button asks it to delete the draft, which is what would
+// close the capture's own window (the task:deleted that follows).
 //
 // `seedAttachment` pastes a PNG into the composer the way a human does (a real
 // paste event carrying a File), rather than reaching into the strip's state, so
 // the thumbnail is the one the app makes.
 import React from 'react';
 import { createRoot } from 'react-dom/client';
-import NewRequestWindow from '../src/renderer/src/NewRequestWindow';
+import RequestWindow from '../src/renderer/src/RequestWindow';
 import { installStubApi } from './lib/stub-api';
-import { makeConfig, makeProject } from '../src/renderer/src/test-fixtures';
+import { makeConfig, makeProject, makeTask } from '../src/renderer/src/test-fixtures';
+
+// The draft, with the reported bug written into it.
+const DRAFT = makeTask({
+  id: 'draft1',
+  project_id: 'p1',
+  lifecycle: 'DRAFT',
+  title: 'Pressing escape on enlarged image',
+  request_text: 'Escape on an enlarged image also cancels the request behind it.',
+  base_branch: 'origin/main',
+  draft_saved: 0,
+});
+
+// The capture drives the real "Discard this request?" dialog, whose danger
+// button really does delete the draft, which, in the app, closes the window
+// being recorded. Counted rather than ignored, so the run can assert that
+// dismissing the dialog with Escape doesn't take the whole request with it.
+let closes = 0;
+(window as unknown as { closeCount: () => number }).closeCount = () => closes;
 
 installStubApi({
+  getTask: async () => DRAFT,
+  onEvent: () => () => {},
+  deleteTask: async () => {
+    closes += 1;
+    return true;
+  },
   getConfig: async () =>
     makeConfig({
       models: ['claude-opus', 'claude-sonnet'],
@@ -31,16 +56,6 @@ installStubApi({
   listBranches: async () => ['origin/main', 'origin/master'],
   listDirs: async () => [],
 });
-
-// The capture drives the real "Discard this request?" dialog, whose danger
-// button really does close the window — which here is the one being recorded.
-// Counted rather than ignored, so the run can assert that dismissing the dialog
-// with Escape doesn't take the whole request with it.
-let closes = 0;
-window.close = () => {
-  closes += 1;
-};
-(window as unknown as { closeCount: () => number }).closeCount = () => closes;
 
 // A stand-in screenshot to attach: a data: PNG, drawn once on a canvas so the
 // paste below carries real image bytes (the strip re-encodes what it's given).
@@ -63,7 +78,7 @@ async function screenshotFile(): Promise<File> {
 // clipboardData holds the file, dispatched at the textarea so React's own
 // onPaste handler is what picks it up.
 async function seedAttachment(): Promise<void> {
-  const box = document.querySelector('.compose-window .rich-input') as HTMLElement | null;
+  const box = document.querySelector('.draft-detail .rich-input') as HTMLElement | null;
   if (!box) throw new Error('no compose box');
   const dt = new DataTransfer();
   dt.items.add(await screenshotFile());
@@ -75,10 +90,6 @@ const root = document.getElementById('root');
 if (!root) throw new Error('#root missing');
 createRoot(root).render(
   <React.StrictMode>
-    <NewRequestWindow
-      projectId="p1"
-      initialTitle="Pressing escape on enlarged image"
-      initialText="Escape on an enlarged image also cancels the request behind it."
-    />
+    <RequestWindow taskId={DRAFT.id} />
   </React.StrictMode>,
 );

@@ -118,11 +118,14 @@ await run(async (page) => {
   await wait(2600);
   is('Configuration reopens at the dragged size', size(winId('^Configuration$')), dragged);
 
-  // The compose form keeps a size of its own, so it is still at its default.
+  // The request form (a draft in its own window) keeps a size of its own, so it
+  // is still at its default.
   const pid = await page.evalJs(`(async () => (await window.api.listProjects())[0].id)()`);
-  await page.evalJs(`window.api.openNewRequest(${JSON.stringify(pid)})`);
+  const draftId = await page.evalJs(`window.api.createDraft(${JSON.stringify(pid)})`);
+  await page.evalJs(`window.api.openTaskWindow(${JSON.stringify(draftId)}, { form: true })`);
   await wait(3000);
-  is('New request keeps its own default', size(winId('^New request$')), '640x620');
+  // 690 of form plus the 34px title bar strip spawnWindow adds to a content size.
+  is('New request keeps its own default', size(winId('^New request$')), '640x724');
 
   const file = path.join(process.env.TMPHOME, '.config', 'Greenhouse', 'window-state.json');
   console.log('window-state.json:', fs.readFileSync(file, 'utf-8'));
