@@ -32,6 +32,7 @@ import type { LiveRevisionStatus } from '../src/live-revision.ts';
 const ctl = {
   argv: [] as string[][],
   psJson: '[]', // what `podman ps` answers with, for the container overview
+  images: '', // what `podman images` answers with, for the boot-time collection
   buildInput: null as Buffer | string | null, // what was piped to `podman build -`, i.e. a demo's archive
   serving: true, // does the published port answer once the container is up?
   buildCode: 0,
@@ -39,6 +40,7 @@ const ctl = {
   reset() {
     this.argv = [];
     this.psJson = '[]';
+    this.images = '';
     this.buildInput = null;
     this.serving = true;
     this.buildCode = 0;
@@ -58,6 +60,7 @@ mock.module(podmanUrl, {
         return { code: ctl.buildCode, out: '', err: ctl.buildCode ? 'boom' : '' };
       }
       if (args[0] === 'ps') return { code: 0, out: ctl.psJson, err: '' };
+      if (args[0] === 'images') return { code: 0, out: ctl.images, err: '' };
       if (args[0] === 'logs' && args.includes('-f')) {
         // What a start script says while it seeds its data, as `podman logs -f`
         // streams it. The caller kills this child rather than waiting for it.
@@ -492,6 +495,40 @@ test('a demo still launches once the request has been integrated', async () => {
   assert.equal(
     orch.liveRevisionAvailability({ kind: 'demo', url: 'attachment://demo/../../etc/passwd' }).available,
     false,
+  );
+  orch.stop().catch(() => {});
+});
+
+test('boot collects the images a previous run left past their retention', async () => {
+  // The reap timers die with the process, so an image whose retention had not run
+  // out at quit used to stay for good. Boot asks podman for our images older than
+  // that retention and removes them by name; a name that is not ours on the same
+  // image is left alone.
+  const orch = makeOrch();
+  ctl.reset();
+  ctl.images = [
+    'localhost/greenhouse-live-revision:0123456789ab',
+    'localhost/greenhouse-demo:abcdef012345',
+    'docker.io/library/node:22-slim', // the human's own tag on an image that matched
+    '',
+  ].join('\n');
+
+  const before = Date.now();
+  assert.equal(await orch.liveRevisions.reapLeftovers(2 * 3600_000), 2);
+
+  const images = ctl.argv.find((a) => a[0] === 'images') ?? [];
+  assert.ok(images.includes('reference=localhost/greenhouse-live-revision'), images.join(' '));
+  assert.ok(images.includes('reference=localhost/greenhouse-demo'), images.join(' '));
+  const until = Number(images.find((a) => a.startsWith('until='))?.slice('until='.length));
+  // Built before now minus the retention, as unix seconds.
+  const expected = Math.floor((before - 2 * 3600_000) / 1000);
+  assert.ok(Math.abs(until - expected) <= 2, `until=${until}, expected about ${expected}`);
+  assert.deepEqual(
+    ctl.argv.filter((a) => a[0] === 'rmi'),
+    [
+      ['rmi', '-f', 'localhost/greenhouse-live-revision:0123456789ab'],
+      ['rmi', '-f', 'localhost/greenhouse-demo:abcdef012345'],
+    ],
   );
   orch.stop().catch(() => {});
 });

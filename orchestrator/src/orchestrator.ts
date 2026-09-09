@@ -1088,10 +1088,13 @@ export class Orchestrator extends EventEmitter {
     await this.unpauseSystemPaused();
     this.reconcile(); // recover orphaned turns from a previous run (orchestrator.md §9)
     this.resumeContainerIdleStops(); // ...and bound the containers it left behind
-    // ...and finish the teardowns a previous run did not: disk work nothing at
-    // boot waits on.
+    // ...finish the teardowns a previous run did not, and collect the Live
+    // Revision images it left. Both are disk work nothing at boot waits on.
     this.finishInterruptedTeardowns().catch((e) => {
       process.stderr.write(`[teardown] boot sweep failed: ${e?.stack || e}\n`);
+    });
+    this.liveRevisions.reapLeftovers(this.liveRevisionImageTimeoutMs()).catch((e) => {
+      process.stderr.write(`[live-revision] boot sweep failed: ${e?.stack || e}\n`);
     });
     await this.pruneEmptyDrafts(); // and the invisible drafts it left behind
     this.watcher.start();
@@ -1194,7 +1197,9 @@ export class Orchestrator extends EventEmitter {
     await this.lsp.closeAll({ keepCache: true }).catch(() => {});
     // Same argument for a Live Revision's container: it holds nothing of ours and
     // nothing would reach it again, so it goes rather than outliving the app. Its
-    // image stays — that is what makes relaunching it after a restart cheap.
+    // image stays for now, which is what makes relaunching it after a restart
+    // cheap; the next boot collects it once its retention has run out
+    // (LiveRevisionManager#reapLeftovers), the same bound a close gives it.
     await this.liveRevisions.stopAll().catch(() => {});
 
     const containers = this.db

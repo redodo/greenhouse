@@ -196,6 +196,12 @@ function tagFor(key: string) {
   return crypto.createHash('sha256').update(key).digest('hex').slice(0, 12);
 }
 
+// The two image repositories this manager builds into, one per kind. podman
+// stores an unqualified build tag under `localhost/`, which is how `images`
+// lists them back (reapLeftovers).
+const LIVE_REVISION_IMAGE = 'greenhouse-live-revision';
+const DEMO_IMAGE = 'greenhouse-demo';
+
 // Owns every container launched *for a human to click through* this session:
 // their images, and the two countdowns that reclaim each after the human closes
 // one.
@@ -361,8 +367,8 @@ export class LiveRevisionManager {
     // moves when the agent commits again — that is what the `prev.image` check
     // below is guarding.
     const image = src.archive
-      ? `greenhouse-demo:${tagFor(src.archive)}`
-      : `greenhouse-live-revision:${tagFor(`${src.projectId} ${src.sha}`)}`;
+      ? `${DEMO_IMAGE}:${tagFor(src.archive)}`
+      : `${LIVE_REVISION_IMAGE}:${tagFor(`${src.projectId} ${src.sha}`)}`;
     const container = `greenhouse-${src.archive ? 'demo' : 'lr'}-${tagFor(src.key)}`;
     const url = `http://127.0.0.1:${src.hostPort}${src.path || '/'}`;
 
@@ -595,6 +601,41 @@ export class LiveRevisionManager {
     if (st?.image && !shared) await run(['rmi', '-f', st.image]);
     this.release(key);
     return true;
+  }
+
+  // Images a previous run left behind. reap() is what bounds the disk a session
+  // of reviewing costs, but its timers die with the process: an image whose
+  // retention had not run out when the app quit was never collected, and the
+  // `prev.image` check in _launch reads this process's `live` map, so nothing
+  // found it later either. One install had 37 such images holding 22 GB that no
+  // container or request referenced (design/container-disk-usage.md).
+  //
+  // Called at boot with the same retention a close gives an image (`imageMs`):
+  // what is collected is every image of ours built longer ago than that, which
+  // is the bound the timers would have applied had the process lived, read off
+  // the build time since the close time did not survive. A younger one stays,
+  // so quitting and reopening the same revision is still the cached rebuild.
+  // Nothing of ours is running at boot (stopAll ran at the previous shutdown; a
+  // container that outlived a crash is an orphan nothing reaches), so `rmi -f`
+  // taking an exited container along with its image is the intended effect.
+  // Removed by name rather than ID: an ID can also carry a tag that is not
+  // ours, which removing our name leaves in place. Returns how many it removed.
+  async reapLeftovers(imageMs: number) {
+    const until = Math.floor((Date.now() - imageMs) / 1000);
+    const { code, out } = await run([
+      'images', '--format', '{{.Repository}}:{{.Tag}}',
+      '--filter', `reference=localhost/${LIVE_REVISION_IMAGE}`,
+      '--filter', `reference=localhost/${DEMO_IMAGE}`,
+      '--filter', `until=${until}`,
+    ]);
+    if (code !== 0) return 0;
+    // An image matched through one of our names lists every name it has, so the
+    // human's own tag on the same image is filtered back out here.
+    const ours = out
+      .split('\n')
+      .filter((n) => n.startsWith(`localhost/${LIVE_REVISION_IMAGE}:`) || n.startsWith(`localhost/${DEMO_IMAGE}:`));
+    for (const name of ours) await run(['rmi', '-f', name]);
+    return ours.length;
   }
 
   // Every container this manager started, gone. Called when the orchestrator
