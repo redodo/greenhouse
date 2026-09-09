@@ -66,7 +66,13 @@ mock.module(podmanUrl, {
       ctl.running = true;
       return { ok: true };
     },
-    rm: async () => {},
+    // podman.ts's rm() runs `podman rm -f` and then collects the image the
+    // container was the last thing holding; recorded as the removal it stands
+    // for, which is all the manager under test can observe.
+    rm: async (c: string) => {
+      ctl.argv.push(['rm', '-f', c]);
+      ctl.calls.push('rm -f');
+    },
     rmWorkspace: async () => {},
     execRepo: async () => '',
     spawnPodman: () => {

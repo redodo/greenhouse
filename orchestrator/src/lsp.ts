@@ -37,7 +37,7 @@ import type { ChildProcess } from 'node:child_process';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
-import { spawnPodman, run, ensureImage, isRunning } from './podman.ts';
+import { spawnPodman, run, rm, ensureImage, isRunning } from './podman.ts';
 import { readSettings } from './settings.ts';
 import { errorMessage } from './errors.ts';
 
@@ -1041,7 +1041,10 @@ export class LspManager {
         attempt,
         error: lastErr || undefined,
       });
-      await run(['rm', '-f', name]).catch(() => {});
+      // podman.ts's rm(), not a bare `podman rm`, so that a container left over
+      // from a build this project has since superseded takes that image with it:
+      // the build's own collection was refused while this container held it.
+      await rm(name).catch(() => {});
       const { code, err } = await run([
         'run', '-d', '--name', name,
         ...(source.labels ?? []),
@@ -1831,7 +1834,7 @@ export class LspManager {
       // idle teardown or an app restart used to skip this branch (no in-memory
       // containerOps entry) and leak its container and cache volume for good.
       // Both removals are cheap no-ops when nothing exists under the name.
-      await run(['rm', '-f', source.containerName]).catch(() => {});
+      await rm(source.containerName).catch(() => {});
       if (!keepCache) await run(['volume', 'rm', source.cacheVol]).catch(() => {});
     }
     this.sources.delete(source.key);

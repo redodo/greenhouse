@@ -197,8 +197,32 @@ export async function isPaused(container: string) {
   return out === 'paused';
 }
 
+// Remove a container, and with it the image it was the last thing holding.
+//
+// `-f` stops a running container first, so a removal that fails is one where
+// podman could not delete the writable layer, and the container stays on disk
+// while the request reads as finished. That throws rather than resolving, which
+// is what makes destroyTask's `catch` write it to stderr instead of being
+// unreachable code. A container that does not exist is not a failure:
+// `podman rm -f` exits 0 for it.
+//
+// The image goes when nothing else names or uses it (collectUnnamedImage). A
+// build cannot collect an image one of these containers was created from, so a
+// container's removal is the next moment anything can. Its ID is read first
+// because the container record is where it is written down.
 export async function rm(container: string) {
-  await run(['rm', '-f', container]);
+  const image = await containerImageId(container);
+  const { code, err } = await run(['rm', '-f', container]);
+  if (code !== 0) throw new Error(err || `exit ${code}`);
+  await collectUnnamedImage(image);
+}
+
+// The image ID a container was created from, or '' when there is no such
+// container. `container inspect` rather than a plain `inspect`, which would
+// answer about an image of the same name if one existed.
+async function containerImageId(container: string) {
+  const { code, out } = await run(['container', 'inspect', '-f', '{{.Image}}', container]);
+  return code === 0 ? out.trim() : '';
 }
 
 // Every task runs Docker-in-Docker (orchestrator.ts's ensureContainer), so a
@@ -229,6 +253,52 @@ export async function rmWorkspace(dir: string) {
 
 export async function imageExists(image: string) {
   return (await run(['image', 'exists', image])).code === 0;
+}
+
+// The image ID a name resolves to right now, or '' when nothing does. Read on
+// either side of a build so the build can tell what it superseded: a tag is a
+// pointer, and `podman build -t` moves it.
+async function imageId(image: string) {
+  const { code, out } = await run(['image', 'inspect', '-f', '{{.Id}}', image]);
+  return code === 0 ? out.trim() : '';
+}
+
+// Remove `id` when it is an image nothing names any more, which is what a tag
+// that has moved on to a new build leaves behind. Podman never prunes unasked,
+// so without this they accumulate for good, one image per agent version pin and
+// one per edit to a project's `.greenhouse/Containerfile`.
+//
+// Two guards, and in both cases leaving the image is the correct outcome:
+//
+//   - **A name still resolves to it.** Podman removes a multi-tagged image by ID
+//     without complaint, untagging every name it has, and two projects whose
+//     Containerfile, dependency manifests and base image all match do share one
+//     image under both their `…-project-<12 hex>` tags. `RepoTags` empty is what
+//     says the tag that moved was its last name.
+//   - **A container still uses it.** Deliberately no `-f`, so podman refuses and
+//     the container keeps the image it will resume in. rm() asks again when that
+//     container is removed.
+//
+// Podman deletes the intermediate build-cache images that only the removed one
+// referenced and keeps the ones the new image still shares, so a rebuild gives
+// back the layers it invalidated and nothing else.
+async function collectUnnamedImage(id: string) {
+  if (!id) return;
+  const { code, out } = await run(['image', 'inspect', '-f', '{{len .RepoTags}}', id]);
+  if (code !== 0 || out.trim() !== '0') return;
+  // Result ignored on purpose: a refusal is the outcome this wants, and every
+  // other failure costs disk rather than correctness. Nothing downstream of a
+  // finished build or a finished request should fail because an old image
+  // outlived it.
+  await run(['rmi', id]);
+}
+
+// The image a build just took the tag away from. Removing it here, in the build
+// that superseded it, keeps the cost of a changed agent pin or an edited
+// `.greenhouse/Containerfile` to one image rather than one per rebuild, without
+// touching the human's own images the way a prune of the whole podman would.
+async function collectSuperseded(previousId: string, currentId: string) {
+  if (previousId !== currentId) await collectUnnamedImage(previousId);
 }
 
 // The Claude Code version actually baked into `image` right now, read back by
@@ -269,6 +339,8 @@ export async function getInstalledClaudeVersion(image: string) {
 // no cache key of our own (this used to hash the sources and compare a label to
 // skip the build, which could only agree with podman or be wrong — see
 // container-sandbox.md §3.1 for the argument and the ~0.7s-per-launch price).
+// A build that produces a new image collects the one it superseded
+// (collectSuperseded), so a changed pin costs one image rather than two.
 //
 // claudeVersion is the CLI version to install (settings' claudeCodeVersion,
 // resolved by Orchestrator#claudeCodeVersion); empty installs an unpinned
@@ -303,6 +375,7 @@ export async function ensureImage(
     target === 'claude' ? ['--build-arg', `CLAUDE_CODE_VERSION=${claudeVersion}`]
     : target === 'codex' ? ['--build-arg', `CODEX_VERSION=${codexVersion}`]
     : [];
+  const previousId = await imageId(image);
   const { code, err } = await run([
     'build',
     '--target', target,
@@ -315,6 +388,9 @@ export async function ensureImage(
     // arrives, which is the order the build printed them.
   ], { onLine: onLog || undefined, onErrLine: onLog || undefined });
   if (code !== 0) throw new Error(`podman build failed (image ${image}): ${err}`);
+  // A failed build leaves the tag on the image it already named, so this is only
+  // reached when there is a new image to have superseded the old one.
+  await collectSuperseded(previousId, await imageId(image));
 }
 
 // A project's Containerfile extension (`.greenhouse/Containerfile`, or
@@ -385,7 +461,8 @@ export function renderProjectContainerfile(baseImage: string, containerfileBody:
 // Always builds, same as ensureImage, because every input caches correctly on its
 // own: `FROM <baseImage>` resolves to the base's current ID (so a rebuilt base
 // invalidates everything here), the body is instruction text, and podman keys a
-// project's `COPY` layer on the staged files' content.
+// project's `COPY` layer on the staged files' content. And same as ensureImage, a
+// build that produces a new image collects the one it superseded.
 //
 // `tagKey` only *names* the image (`…:real-project-<12 hex>`) and has no effect on
 // caching whatsoever: the layer cache is keyed on the build's own inputs, so the
@@ -411,6 +488,7 @@ export async function ensureProjectImage(
   const name = crypto.createHash('sha256').update(tagKey).digest('hex').slice(0, 12);
   const projectImage = `${repo}:${tag}-project-${name}`;
 
+  const previousId = await imageId(projectImage);
   const buildDir = fs.mkdtempSync(path.join(os.tmpdir(), 'greenhouse-project-image-'));
   try {
     const contextDir = path.join(buildDir, 'context');
@@ -433,6 +511,10 @@ export async function ensureProjectImage(
     ], { onLine: onLog || undefined, onErrLine: onLog || undefined });
     if (code !== 0) throw new Error(`podman build failed (project image ${projectImage}): ${err}`);
     const id = out.trim().split('\n').pop() || '';
+    // With or without `-q` the ID podman prints is the bare digest `{{.Id}}`
+    // reads back, so it doubles as the "what does the tag point at now?" the
+    // collection compares against, with no second inspect for it.
+    await collectSuperseded(previousId, id.replace(/^sha256:/, ''));
     return /^(sha256:)?[0-9a-f]{12,}$/.test(id) ? id : projectImage;
   } finally {
     fs.rmSync(buildDir, { recursive: true, force: true });

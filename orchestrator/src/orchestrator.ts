@@ -7066,7 +7066,9 @@ export class Orchestrator extends EventEmitter {
     // A removal that fails leaves the container's whole writable layer on disk
     // (design/container-disk-usage.md), so it is at least said, where it used to
     // be dropped silently. The workspace still goes: nothing below depends on
-    // the container being gone.
+    // the container being gone. rm() also collects the image this container was
+    // the last thing holding, which is how a base image superseded while the
+    // request was open finally goes.
     if (task.container) {
       await rm(task.container).catch((e) => {
         process.stderr.write(`[destroyTask ${taskId}] podman rm ${task.container} failed: ${e?.message || e}\n`);

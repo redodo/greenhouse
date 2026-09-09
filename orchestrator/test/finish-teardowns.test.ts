@@ -107,7 +107,13 @@ test('a finished request whose workspace is still on disk is destroyed at boot',
   ctl.containers = [merged.container, adopted.container];
 
   assert.equal(await orch.finishInterruptedTeardowns(), 2);
-  assert.deepEqual(ctl.rm.sort(), [adopted.container, merged.container].sort());
+  // Two containers per request: destroyTask closes the language-server one
+  // first (lsp.close) and removes the agent's second, both through podman.ts's
+  // rm(), which is also what collects an image either was the last to hold.
+  assert.deepEqual(ctl.rm.sort(), [
+    adopted.container, `greenhouse-lsp-${adopted.id}`,
+    merged.container, `greenhouse-lsp-${merged.id}`,
+  ].sort());
   assert.deepEqual(ctl.rmWorkspace.sort(), [adopted.dir, merged.dir].sort());
   assert.equal(fs.existsSync(merged.dir), false);
   // destroyTask keeps the rows: the request stays in the sidebar as history.
@@ -126,7 +132,7 @@ test('a container left behind without its workspace is enough to retry', async (
   ctl.containers = ['greenhouse-someone-else', merged.container];
 
   assert.equal(await orch.finishInterruptedTeardowns(), 1);
-  assert.deepEqual(ctl.rm, [merged.container]);
+  assert.deepEqual(ctl.rm, [`greenhouse-lsp-${merged.id}`, merged.container]);
   orch.stop().catch(() => {});
 });
 

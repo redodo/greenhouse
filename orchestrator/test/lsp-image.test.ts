@@ -44,6 +44,13 @@ mock.module(podmanUrl, {
       if (args[0] === 'rm') ctl.live.delete(args[2]); // ['rm','-f',<name>]
       return { code: 0, out: '', err: '' };
     },
+    // podman.ts's rm() runs `podman rm -f` and then collects the image the
+    // container was the last thing holding; recorded as the argv it stands for,
+    // so a test reads one list of podman calls however the manager removed it.
+    rm: async (name: string) => {
+      ctl.calls.push(['rm', '-f', name]);
+      ctl.live.delete(name);
+    },
     isRunning: async (name: string) => ctl.live.has(name),
     // Stand in for `podman exec -i -w /workspace/repo <container> <cmd…>` by
     // running the command host-side: the argv the manager built is what matters.
