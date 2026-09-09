@@ -91,15 +91,31 @@ bun run build
 # harnesses) and the typecheck config have no business in a shipped app.
 # The extra orchestrator/ level is deliberate — see electron-builder.yml's
 # extraResources note.
+#
+# The lockfile is the workspace root's, so the production install runs in a
+# scratch copy of the workspace manifests, filtered to the orchestrator and
+# with the hoisted linker: the default isolated linker keeps every package
+# under node_modules/.bun and symlinks to it, which a copied tree loses. The
+# hoisted layout is one plain directory that ships as is, minus the workspace
+# link bun adds for the orchestrator package itself.
 echo "== orchestrator stage"
 STAGE=.orchestrator-stage/orchestrator
 rm -rf .orchestrator-stage
 mkdir -p "$STAGE"
 cp -R "$REPO_ROOT/orchestrator/bin" "$REPO_ROOT/orchestrator/src" \
   "$REPO_ROOT/orchestrator/prompts" "$REPO_ROOT/orchestrator/sandbox" \
-  "$REPO_ROOT/orchestrator/package.json" "$REPO_ROOT/orchestrator/package-lock.json" \
+  "$REPO_ROOT/orchestrator/package.json" \
   "$STAGE/"
-(cd "$STAGE" && npm ci --omit=dev --no-audit --no-fund --loglevel=error)
+DEPS="$(mktemp -d)"
+mkdir -p "$DEPS/app" "$DEPS/orchestrator"
+cp "$REPO_ROOT/package.json" "$REPO_ROOT/bun.lock" "$DEPS/"
+cp "$REPO_ROOT/app/package.json" "$DEPS/app/"
+cp "$REPO_ROOT/orchestrator/package.json" "$DEPS/orchestrator/"
+(cd "$DEPS" && bun install --production --frozen-lockfile --ignore-scripts \
+  --filter greenhouse-orchestrator --linker hoisted)
+rm -rf "$DEPS/node_modules/greenhouse-orchestrator" "$DEPS/node_modules/.bin"
+mv "$DEPS/node_modules" "$STAGE/node_modules"
+rm -rf "$DEPS"
 
 VERSION="$(node -p "require('./package.json').version")"
 EB=(node_modules/.bin/electron-builder --publish never)

@@ -6,6 +6,7 @@
 # file is for: sending a built tree makes the build slower and the image bigger
 # while the image builds its own.
 .git
+node_modules
 app/node_modules
 app/out
 orchestrator/node_modules

@@ -39,8 +39,10 @@ launch commands, and first-run instructions consistent with the implementation.
 
 ## Layout
 
-The repository contains two projects that form one application. Each project
-has its own package manifest and lockfile; there is no root package manifest.
+The repository contains two projects that form one application. They are the
+two packages of one Bun workspace: the root `package.json` lists them, the root
+`bun.lock` pins both, and the root `dev` script starts the app. `bun install`
+and `bun run dev` run from the repository root.
 
 - **`orchestrator/`** implements task lifecycle, scheduling, SQLite persistence,
   Podman operations, git operations, and the agent interface. Node 22.18 or
@@ -58,12 +60,12 @@ has its own package manifest and lockfile; there is no root package manifest.
 
 ## Commands
 
-The app uses Bun, as recorded by `app/bun.lock`:
+Both projects use Bun, as recorded by the root `bun.lock`:
 
 ```sh
-cd app
 bun install          # installs app and orchestrator dependencies
 bun run dev
+cd app
 bun run build
 bun run preview
 bun run test
@@ -73,16 +75,16 @@ bash scripts/release.sh
 
 Vitest and the build tools transpile TypeScript without checking it. `bun run
 typecheck` is the command that checks application code, tests, and capture
-scripts. A new task clone has no `app/node_modules`, so run `bun install` before
-the first app check. The project image has a warm Bun cache, so this normally
-does not need network access. If Electron reports that it is not installed after
-an install that skipped lifecycle scripts, run
-`node node_modules/electron/install.js`. See [`app/README.md`](./app/README.md)
-for the toolchain and capture details.
+scripts. A new task clone has no `node_modules`, so run `bun install` before the
+first check. The project image has a warm Bun cache, so this normally does not
+need network access. If Electron reports that it is not installed after an
+install that skipped lifecycle scripts, run `node node_modules/electron/install.js`
+in `app/`. See [`app/README.md`](./app/README.md) for the toolchain and capture
+details.
 
-The app's `postinstall` runs `npm ci` for the orchestrator using
-`orchestrator/package-lock.json`. Run the orchestrator commands from its own
-directory after the app install:
+The same install places the orchestrator's dependencies under
+`orchestrator/node_modules`. Run the orchestrator commands from its own
+directory:
 
 ```sh
 cd orchestrator
@@ -237,8 +239,8 @@ artifact without attaching it does not show it to the reviewer.
 - Import third-party CSS through one wrapper per package in
   `app/src/renderer/src/vendor/`. Do not import package CSS directly into an app
   module or harness.
-- Do not commit `app/package-lock.json`; the app uses `bun.lock`.
-  `orchestrator/package-lock.json` belongs in the repository.
+- Do not commit a `package-lock.json` anywhere; the root `bun.lock` pins both
+  projects.
 - Do not commit task runtime state from `.agent/`, `~/.greenhouse`, or
   `~/.adoption`.
 - Mark code that is deprecated but cannot yet be removed with one line next to

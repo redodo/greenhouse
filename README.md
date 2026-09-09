@@ -90,18 +90,20 @@ that same range.
 
 ```sh
 git clone <this-repo-url> greenhouse
-cd greenhouse/app
+cd greenhouse
 bun install          # app + orchestrator dependencies
 bun run dev          # launches the Electron window
 ```
 
-Run `bun run dev` **from `app/`**: the main process resolves the orchestrator at
-`../orchestrator/bin/server.ts` relative to the working directory. The app's
-`postinstall` also runs `npm ci` against `orchestrator/package-lock.json`, so the
-one `bun install` prepares both parts of Greenhouse. It also downloads
+`app/` and `orchestrator/` are the two packages of one Bun workspace, pinned by
+the single `bun.lock` at the repository root, so the one `bun install` prepares
+both parts of Greenhouse. Running it inside `app/` installs the same workspace.
+The root `dev` script runs `bun run dev` in `app/`, which must be the working
+directory: the main process resolves the orchestrator at
+`../orchestrator/bin/server.ts` relative to it. The app's `postinstall` downloads
 Electron's ~120MB platform binary because electron 42.0.0 dropped its own
-`postinstall` script. If you install with `--ignore-scripts`, neither step runs;
-run a normal `bun install` before starting the app.
+`postinstall` script. If you install with `--ignore-scripts`, that step does not
+run; run a normal `bun install` before starting the app.
 
 ### 3. First run
 

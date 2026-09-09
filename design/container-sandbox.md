@@ -212,8 +212,11 @@ in the repo. This repo's own extension ends with:
 
 ```
 ENV BUN_INSTALL_CACHE_DIR=/opt/bun-cache
-COPY app/package.json app/bun.lock /opt/app-deps/
-RUN cd /opt/app-deps && bun install --frozen-lockfile && rm -rf node_modules
+COPY package.json bun.lock /opt/app-deps/
+COPY app/package.json /opt/app-deps/app/
+COPY orchestrator/package.json /opt/app-deps/orchestrator/
+RUN cd /opt/app-deps && bun install --frozen-lockfile \
+    && rm -rf node_modules app/node_modules orchestrator/node_modules
 ```
 
 ![What a derived project image is built from, and what invalidates it](./project-image-inputs.svg)

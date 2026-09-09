@@ -39,7 +39,7 @@ RUN curl -fsSL https://bun.sh/install | bash
 # it was fixed (measured: 0 files in the cache dir). It is app/package.json's
 # own `postinstall` that consumes what this leaves behind, for the same reason.
 #
-# Pinned to the exact resolved version in app/bun.lock (not the `^43.4.1`
+# Pinned to the exact resolved version in bun.lock (not the `^43.4.1`
 # package.json range) — if that version bumps, this just goes stale and
 # silently falls back to a normal download until the pin here is updated to
 # match, no breakage either way.
@@ -209,10 +209,12 @@ RUN printf 'node:1:999\nnode:1001:64536\n' > /etc/subuid \
     && chown node:node /home/node/.config/containers/storage.conf
 
 # The app and orchestrator dependencies, installed here so that every task does
-# not download the same packages into its own clone. `bun install` in the clone
-# still has to run because /workspace is a bind mount created at container
-# start, so no node_modules baked into this image would be visible there. The
-# install resolves from the warmed Bun and npm caches instead.
+# not download the same packages into its own clone. They are one Bun workspace
+# with one lockfile at the repository root, so one install covers both.
+# `bun install` in the clone still has to run because /workspace is a bind
+# mount created at container start, so no node_modules baked into this image
+# would be visible there. The install resolves from the warmed Bun cache
+# instead.
 #
 # **Last on purpose.** This is the only step that reads a file whose content
 # changes on a normal working day, and podman rebuilds a COPY layer and
@@ -228,7 +230,8 @@ RUN printf 'node:1:999\nnode:1001:64536\n' > /etc/subuid \
 # layer: ~390MB, unusable from the clone's bind mount, and its only job here was
 # to populate the package cache.
 ENV BUN_INSTALL_CACHE_DIR=/opt/bun-cache
-COPY app/package.json app/bun.lock /opt/app-deps/
-COPY orchestrator/package.json orchestrator/package-lock.json /opt/orchestrator/
+COPY package.json bun.lock /opt/app-deps/
+COPY app/package.json /opt/app-deps/app/
+COPY orchestrator/package.json /opt/app-deps/orchestrator/
 RUN cd /opt/app-deps && bun install --frozen-lockfile \
-    && rm -rf node_modules /opt/orchestrator/node_modules
+    && rm -rf node_modules app/node_modules orchestrator/node_modules

@@ -28,7 +28,7 @@
 
   <rect x="30" y="196" width="300" height="84" rx="8" fill="#f7f9fb" stroke="#5b6472" stroke-width="1.6"/>
   <text x="44" y="218" class="who">Dependency manifests</text>
-  <text x="44" y="237" class="mono">app/package.json · app/bun.lock · uv.lock · …</text>
+  <text x="44" y="237" class="mono">package.json · bun.lock · uv.lock · …</text>
   <text x="44" y="256" class="where">every one committed in the tree, minus vendored dirs;</text>
   <text x="44" y="270" class="where">staged as files into the build context</text>
 
@@ -67,7 +67,7 @@
   <text x="742" y="256" class="where">e.g. a language server, ffmpeg, a package manager</text>
 
   <rect x="728" y="280" width="406" height="66" rx="8" fill="#ffffff" stroke="#5b6472" stroke-width="1.6"/>
-  <text x="742" y="300" class="mono">COPY app/bun.lock … + RUN install</text>
+  <text x="742" y="300" class="mono">COPY bun.lock … + RUN install</text>
   <text x="742" y="318" class="where">the project's own COPY, from the context — kept last,</text>
   <text x="742" y="332" class="where">so a bumped dependency re-runs only this</text>
 

@@ -53,6 +53,9 @@ bun install        # installs app + orchestrator deps and Electron's binary
 bun run dev        # launches the Electron window
 ```
 
+This directory is one package of the Bun workspace rooted at the repository
+root, whose `bun.lock` pins it. Both commands also work from the root.
+
 `dev` runs `electron-vite dev --watch`, which watches **all three** bundles, each
 reloading as much as it has to and no more:
 
@@ -146,11 +149,10 @@ The gesture is reviewable headlessly, real bundle and all, with
   removed the `postinstall` script** that used to do it (replaced by an
   `install-electron` bin — upstream now expects the consumer to invoke it). So
   `package.json` invokes `node node_modules/electron/install.js` from its own
-  `postinstall` script. The same script runs `npm ci` for `../orchestrator`, so
-  the one `bun install` prepares both parts of Greenhouse. Bun runs a root
-  package's lifecycle scripts unconditionally, so this needs no
-  `trustedDependencies` entry. The one that used to be there for electron's own
-  script is obsolete because the dependency no longer has that script.
+  `postinstall` script. Bun runs the lifecycle scripts of workspace packages
+  unconditionally, so this needs no `trustedDependencies` entry. The one that
+  used to be there for electron's own script is obsolete because the dependency
+  no longer has that script.
 
   Without that hook nothing populates `node_modules/electron/dist`, and
   electron-vite's `getElectronPath` throws **`Error: Electron uninstall`** —
@@ -161,7 +163,8 @@ The gesture is reviewable headlessly, real bundle and all, with
   `$electron_config_cache` with the zip (which is what
   [`.greenhouse/Containerfile`](../.greenhouse/Containerfile) does for task
   containers: extracting from a warmed cache takes 0.66s with no network at
-  all).
+  all). The orchestrator's `nunjucks` dependency arrives with the same
+  install, since `../orchestrator` is the other package of the workspace.
 
   Historical note, in case it resurfaces: under Node ≥26 the *old* extractor
   (`extract-zip`/yauzl) silently unpacked only part of the zip and exited 0,

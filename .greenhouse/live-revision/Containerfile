@@ -110,16 +110,17 @@ RUN curl -fsSL https://bun.sh/install | bash
 # machine's instead.
 RUN npm install -g @anthropic-ai/claude-code @openai/codex
 
-# Dependencies BEFORE the source, keyed on the lockfiles alone, so editing a
-# source file leaves both installs cached and rebuilds the app alone.
-COPY orchestrator/package.json orchestrator/package-lock.json /src/orchestrator/
-COPY app/package.json app/bun.lock /src/app/
-RUN cd /src/app && bun install --frozen-lockfile
-RUN cd /src/orchestrator && npm prune --omit=dev
+# Dependencies BEFORE the source, keyed on the manifests and lockfile alone, so
+# editing a source file leaves the install cached and rebuilds the app alone.
+# The app and orchestrator are one Bun workspace, so one install covers both.
+COPY package.json bun.lock /src/
+COPY app/package.json /src/app/
+COPY orchestrator/package.json /src/orchestrator/
+RUN cd /src && bun install --frozen-lockfile
 # The revision itself. The build context IS the tree at the requested revision,
 # so a plain `COPY .` is the whole source. This is the one thing that makes the
 # image *of* a revision rather than of a checkout somebody arranged by hand.
-# `COPY` merges into /src, so `app/node_modules` from the install above is still
+# `COPY` merges into /src, so the node_modules from the install above are still
 # there and the build is all that is left to do.
 COPY . /src
 RUN cd /src/app && bun run build

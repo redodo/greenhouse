@@ -1,0 +1,12 @@
+{
+  "name": "greenhouse",
+  "private": true,
+  "description": "Workspace root: one `bun install` installs app/ and orchestrator/, and `bun run dev` starts the app.",
+  "workspaces": [
+    "app",
+    "orchestrator"
+  ],
+  "scripts": {
+    "dev": "cd app && bun run dev"
+  }
+}

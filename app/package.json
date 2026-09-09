@@ -7,7 +7,7 @@
   "desktopName": "greenhouse",
   "main": "./out/main/index.js",
   "scripts": {
-    "postinstall": "node node_modules/electron/install.js && npm ci --prefix ../orchestrator --no-audit --no-fund --loglevel=error",
+    "postinstall": "node node_modules/electron/install.js",
     "dev": "electron-vite dev --watch",
     "build": "electron-vite build",
     "preview": "electron-vite preview",
