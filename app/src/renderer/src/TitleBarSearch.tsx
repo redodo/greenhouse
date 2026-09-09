@@ -98,6 +98,9 @@ export default function TitleBarSearch(): React.ReactElement | null {
   // Where the caret goes once the field has been re-rendered with a new query:
   // an offset, or -1 for the end of it. Null when nothing is pending.
   const caretPending = useRef<number | null>(null);
+  // Where the window stood when it, rather than the caret, lost the focus (see
+  // onBlur below). Null while the window has the focus.
+  const windowLeftAt = useRef<{ x: number; y: number } | null>(null);
 
   // At rest the box holds nothing, so the strip reads as a prompt rather than as
   // a query nobody is running. Switching project drops whatever was typed for
@@ -151,7 +154,26 @@ export default function TitleBarSearch(): React.ReactElement | null {
   // value is what decides, rather than the state behind it, because this also
   // runs for the focus the chord below takes, where the query has already been
   // written and refilling it would be wrong.
+  //
+  // It also runs when the window gets the focus back, since Chromium then
+  // refocuses the element that had it. A press on the title bar is the usual
+  // way the window loses it (the window manager takes the keyboard for the
+  // move and gives it back on release), and the box is kept through that
+  // (onBlur below), so this is where a press is told apart from a drag: the
+  // window moved, so the box stays as it was; it did not, so the press was a
+  // click on the strip and the box is dismissed, which is what a click beside
+  // an open box does anywhere else in the window.
   const engage = useCallback(() => {
+    const left = windowLeftAt.current;
+    windowLeftAt.current = null;
+    if (left) {
+      if (left.x === window.screenX && left.y === window.screenY) {
+        setOpen(false);
+        setQuery('');
+        inputRef.current?.blur();
+      }
+      return;
+    }
     setOpen(true);
     if (inputRef.current?.value === '') {
       setQuery(defaultQuery(project));
@@ -312,7 +334,18 @@ export default function TitleBarSearch(): React.ReactElement | null {
           }}
           onSelect={(e) => setCaret(e.currentTarget.selectionStart ?? 0)}
           onFocus={engage}
-          onBlur={() => {
+          onBlur={(e) => {
+            // The focus moving elsewhere in the page leaves the box behind.
+            // The *window* losing it does not: a press on the title bar does
+            // that on some desktops, and until the press ends nothing has been
+            // decided (engage above decides it). The two are told apart by
+            // where the document's focus is: on a window blur the field is
+            // still the active element; a move within the page has already
+            // taken that away by the time the event is dispatched.
+            if (document.activeElement === e.currentTarget) {
+              windowLeftAt.current = { x: window.screenX, y: window.screenY };
+              return;
+            }
             setOpen(false);
             setQuery('');
           }}

@@ -121,8 +121,61 @@ describe('the title bar search box', () => {
     await waitFor(() => expect(box().value).toBe('project:"Greenhouse" '));
 
     type('project:"Greenhouse" search');
-    fireEvent.blur(box());
+    // Left the way a click elsewhere in the page leaves it: the focus moves off
+    // the field (a bare blur event with the field still active is what the
+    // window losing the focus looks like, which is the case further down).
+    box().blur();
     await waitFor(() => expect(box().value).toBe(''));
+  });
+
+  // A press on the title bar takes the focus off the whole window on some
+  // desktops (the window manager holds the keyboard for the move) and gives it
+  // back on release. The box is kept through that, and what the release means
+  // is read off the window: it moved, so it was a drag and the box stays; it
+  // did not, so it was a click on the strip and the box is dismissed.
+  it('keeps the query while the window itself has lost the focus', async () => {
+    renderWindow();
+    await waitFor(() => expect(screen.getByText('Highlight the query')).toBeTruthy());
+    pressChord();
+    type('project:"Greenhouse" search');
+    expect(rows()).toEqual(['Search box in the title bar']);
+
+    // A window blur leaves the field as the document's active element; only the
+    // focus moving elsewhere in the page takes that away first.
+    box().focus();
+    fireEvent.blur(box());
+    expect(box().value).toBe('project:"Greenhouse" search');
+    expect(rows()).toEqual(['Search box in the title bar']);
+  });
+
+  it('is dismissed when the focus comes back without the window having moved', async () => {
+    renderWindow();
+    await waitFor(() => expect(screen.getByText('Highlight the query')).toBeTruthy());
+    pressChord();
+    box().focus();
+    fireEvent.blur(box());
+    fireEvent.focus(box());
+    await waitFor(() => expect(box().value).toBe(''));
+    expect(document.querySelector('.tbs-results')).toBeNull();
+  });
+
+  it('stays open when the focus comes back after the window was dragged', async () => {
+    renderWindow();
+    await waitFor(() => expect(screen.getByText('Highlight the query')).toBeTruthy());
+    pressChord();
+    type('project:"Greenhouse" search');
+    box().focus();
+    fireEvent.blur(box());
+    const screenX = Object.getOwnPropertyDescriptor(window, 'screenX');
+    Object.defineProperty(window, 'screenX', { value: 160, configurable: true });
+    try {
+      fireEvent.focus(box());
+      expect(box().value).toBe('project:"Greenhouse" search');
+      expect(rows()).toEqual(['Search box in the title bar']);
+    } finally {
+      if (screenX) Object.defineProperty(window, 'screenX', screenX);
+      else delete (window as { screenX?: number }).screenX;
+    }
   });
 
   it('paints the qualifier and its value apart, and marks one nobody filters on', async () => {
