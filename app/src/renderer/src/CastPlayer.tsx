@@ -29,6 +29,25 @@ const POSTER_AT_THE_END = 'npt:9:59:59';
 // Our own palette, declared in styles.css as `.asciinema-theme-greenhouse`.
 const THEME = 'greenhouse';
 
+// The row height a terminal would give this font, as a multiple of the font
+// size: the font's own ascent plus descent, which is what `line-height: normal`
+// resolves to. A recording was composed for a terminal, whose cells are exactly
+// that tall, so a program that draws with block characters expects its rows to
+// touch and a program that prints text expects every glyph to fit. The player's
+// own default (1.33) opens gaps between the block rows, and a flat 1 is shorter
+// than most monospace fonts' glyph box, which the player clips each row to, so
+// descenders would be cut off. Undefined, for the player's default, where
+// nothing can be measured (a document with no layout).
+function naturalLineHeight(host: HTMLElement): number | undefined {
+  const probe = document.createElement('span');
+  probe.textContent = 'M';
+  probe.style.cssText = 'position:absolute;visibility:hidden;line-height:normal;font-size:100px;font-family:inherit';
+  host.appendChild(probe);
+  const ratio = probe.getBoundingClientRect().height / 100;
+  probe.remove();
+  return ratio > 0 ? ratio : undefined;
+}
+
 export default function CastPlayer({
   url,
   label,
@@ -82,9 +101,7 @@ export default function CastPlayer({
           controls: true,
           theme: THEME,
           terminalFontFamily: getComputedStyle(host).fontFamily,
-          // A terminal's own leading: a recording was composed for one, and a
-          // program that draws with block characters expects its rows to touch.
-          terminalLineHeight: 1,
+          terminalLineHeight: naturalLineHeight(host),
         },
       );
     } catch (e) {

@@ -65,7 +65,28 @@ describe('the player', () => {
     expect(String(opts?.poster)).toMatch(/^npt:/);
     // The app's mono, read off the element it is created into (styles.css).
     expect(String(opts?.terminalFontFamily)).toContain('monospace');
+    // jsdom lays nothing out, so the font's line height cannot be measured here
+    // and the player is left to its own default rather than handed a zero.
+    expect(opts?.terminalLineHeight).toBeUndefined();
     expect(screen.getByText('the run')).toBeInTheDocument();
+  });
+
+  it('sizes the rows to the mono font\'s own line height', async () => {
+    // What `line-height: normal` measures for the font: 132px at 100px, the
+    // ascent plus descent of a typical monospace face. A row exactly that tall
+    // neither clips a descender nor opens a gap between two rows of block
+    // characters, which is the cell height a terminal gives the same font.
+    const rect = vi
+      .spyOn(HTMLElement.prototype, 'getBoundingClientRect')
+      .mockReturnValue({ height: 132 } as DOMRect);
+    try {
+      render(<CastPlayer url="attachment://cast/x.cast" readText={vi.fn().mockResolvedValue(CAST)} />);
+      await waitFor(() => expect(created).toHaveBeenCalled());
+      const [, , opts] = created.mock.calls[0];
+      expect(opts?.terminalLineHeight).toBeCloseTo(1.32, 5);
+    } finally {
+      rect.mockRestore();
+    }
   });
 
   it('says why a file it cannot read is not playing', async () => {
