@@ -5391,6 +5391,15 @@ export class Orchestrator extends EventEmitter {
           case 'cost':
             if (ev.usd > 0) addUsage(0, 0, 0, 0, ev.usd, null);
             return;
+          case 'thinking':
+            // The reasoning phase is live state, not a step: nothing persists
+            // it (the feed has no row for it, and activity.jsonl is the feed),
+            // and a window opened mid-thought picks it up from the next
+            // estimate, which is at most a second away. Stamped with the turn
+            // as a step is, so the peek box can draw this turn's connector
+            // before any step has named it.
+            this.emit('agent:thinking', { taskId: task.id, turn: turn.id, tokens: ev.tokens });
+            return;
           case 'activity':
             for (const base of ev.items) {
               const item = { ...base, ts: now(), turn: turn.id };

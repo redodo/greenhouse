@@ -48,6 +48,17 @@ export type AgentEvent =
   | { kind: 'usage'; input: number; output: number; cacheRead: number; cacheWrite: number; context: number | null }
   // Money, where the CLI reports any (Claude Code does; Codex reports none).
   | { kind: 'cost'; usd: number }
+  // The model is reasoning before its next step, and this is how far it has
+  // got. Reasoning is the one phase of a turn the activity feed has no row for
+  // (activity.ts drops thinking blocks, codexActivity drops reasoning items), so
+  // a turn that spends a minute reading its context before its first tool call
+  // showed nothing at all. `tokens` is the CLI's running estimate of the tokens
+  // thought so far on this step (Claude Code's `system`/`thinking_tokens`
+  // events, one every 50 to 100 tokens), or null from a CLI that reports the
+  // phase but not its size (Codex's `reasoning` item). Nothing reports the
+  // phase over: the step it produces follows as activity, and that is what
+  // replaces it.
+  | { kind: 'thinking'; tokens: number | null }
   // Activity-feed rows distilled from the stream (activity.ts's shape).
   | { kind: 'activity'; items: ActivityItem[] };
 

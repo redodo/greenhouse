@@ -197,6 +197,15 @@ export class ClaudeSession implements AgentSession {
     if (ev.type === 'system' && ev.subtype === 'init' && ev.model) {
       this._emit({ kind: 'model', id: ev.model, name: null });
     }
+    // The reasoning phase, which is otherwise invisible: the CLI prints a
+    // running token estimate every 50 to 100 tokens while the model thinks,
+    // and the `assistant` event holding the thinking block only once it is
+    // done. The block itself arrives with its text empty (a signature and
+    // nothing else), so the count is the whole of what the stream says about
+    // the phase.
+    if (ev.type === 'system' && ev.subtype === 'thinking_tokens') {
+      this._emit({ kind: 'thinking', tokens: typeof ev.estimated_tokens === 'number' ? ev.estimated_tokens : null });
+    }
     if (ev.type === 'assistant' && ev.message?.id && !this._countedMsgs.has(ev.message.id)) {
       this._countedMsgs.add(ev.message.id);
       const u = ev.message.usage || {};

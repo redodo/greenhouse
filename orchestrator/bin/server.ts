@@ -61,6 +61,7 @@ for (const ev of [
   'message:added',
   'message:updated',
   'agent:activity',
+  'agent:thinking',
   'live_revision:status',
   'task_suggestion:added',
   'task_suggestion:updated',

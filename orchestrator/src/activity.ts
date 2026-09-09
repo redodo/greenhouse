@@ -1,6 +1,9 @@
 // Distill Claude Code stream-json events into a compact, human-readable
 // activity feed for the UI (what the agent is doing right now): assistant text,
-// tool calls, tool results, and the final result.
+// tool calls, tool results, and the final result. Thinking blocks are dropped:
+// the reasoning phase is reported as live status instead (ClaudeSession's
+// `thinking` AgentEvent, off the `system`/`thinking_tokens` events), because a
+// feed row per thought would put the model's scratch work in the human's log.
 
 function truncate(value: unknown, n: number): string {
   const s = String(value ?? '').replace(/\s+/g, ' ').trim();

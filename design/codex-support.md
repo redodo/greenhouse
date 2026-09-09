@@ -687,7 +687,7 @@ and the timeline unchanged:
 | `item/completed` with `fileChange` | `tool` named `Edit`, text is the changed paths |
 | `item/started` / `item/completed` with `mcpToolCall` | `tool` named `mcp__<server>__<tool>`, then `result` from `result` or `error` |
 | `item/completed` with `webSearch` | `tool` named `WebSearch`, text is the query |
-| `item/completed` with `reasoning` | dropped, as Claude's thinking is today |
+| `item/started` with `reasoning` | no item, as Claude's thinking blocks produce none; the driver reports the phase as a `thinking` AgentEvent with no size, which the app shows as a pending "Thinking…" row at the tail of the peek box until the next item lands, as it shows Claude's `thinking_tokens` estimates with their count |
 | `turn/completed` | `done`, error when `turn.status` is `failed` |
 
 Two Claude-specific features need their own answer. The **visual image read**

@@ -96,6 +96,11 @@ export const EVENT_BEHAVIOR: Record<string, EventBehavior> = {
   'checks:updated': { key: (d?: EventPayload) => d?.taskId, scope: (d?: EventPayload) => d?.taskId },
   'checks:output': { key: (d?: EventPayload) => `${d?.taskId}/${d?.checkId}`, scope: (d?: EventPayload) => d?.taskId, droppable: true },
   'agent:activity': { scope: (d?: EventPayload) => d?.taskId, droppable: true },
+  // The reasoning phase's running token estimate, one to two a second while
+  // the model thinks: only the newest is worth delivering, and one shed under
+  // congestion is replaced by the next before anyone reads it (or by the step
+  // that ends the phase, which the app treats as its end).
+  'agent:thinking': { key: (d?: EventPayload) => d?.taskId, scope: (d?: EventPayload) => d?.taskId, droppable: true },
   'message:added': { scope: (d?: EventPayload) => d?.taskId },
   'message:updated': { key: (d?: EventPayload) => d?.message?.id, scope: (d?: EventPayload) => d?.taskId },
   'preview:added': { scope: (d?: EventPayload) => d?.taskId },

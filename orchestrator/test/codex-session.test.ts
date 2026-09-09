@@ -123,6 +123,33 @@ test('a clean turn reports started, model, usage deltas and activity, and persis
   session.kill();
 });
 
+test('a reasoning item is reported as the thinking phase, with no size, and no step', async () => {
+  const events: AgentEvent[] = [];
+  let server: ReturnType<typeof fakeAppServer>;
+  server = fakeAppServer({
+    onTurnStart: (turnId) => {
+      const s = server.send;
+      // The shapes a real stream has: a reasoning item opens with no summary
+      // and closes seconds later, and the app-server prints no size for it.
+      s({ method: 'item/started', params: { item: { type: 'reasoning', id: 'rs1', summary: [], content: [] } } });
+      s({ method: 'item/completed', params: { item: { type: 'reasoning', id: 'rs1', summary: [], content: [] } } });
+      s({ method: 'item/started', params: { item: { type: 'commandExecution', id: 'c1', command: 'git status' } } });
+      s({ method: 'item/completed', params: { item: { type: 'commandExecution', id: 'c1', command: 'git status', aggregatedOutput: 'clean', exitCode: 0 } } });
+      s({ method: 'turn/completed', params: { threadId: 'th-1', turn: { id: turnId, status: 'completed', items: [] } } });
+    },
+  });
+  const session = new CodexSession(server.p, { credential, onThreadId: () => {} });
+  await session.runTurn('do it', { onEvent: (e) => events.push(e), logFile: '' });
+
+  const thinking = events.filter((e) => e.kind === 'thinking') as Extract<AgentEvent, { kind: 'thinking' }>[];
+  assert.deepEqual(thinking.map((e) => e.tokens), [null], 'reported once, at the start, with no size');
+  // The phase precedes the step it produced, and the item itself is no step.
+  assert.ok(events.findIndex((e) => e.kind === 'thinking') < events.findIndex((e) => e.kind === 'activity'));
+  const items = events.filter((e) => e.kind === 'activity').flatMap((e) => (e as Extract<AgentEvent, { kind: 'activity' }>).items);
+  assert.deepEqual(items.map((it) => it.kind), ['tool', 'result', 'done']);
+  session.kill();
+});
+
 test('a usage-limit failure is classified as a rate limit for the orchestrator to requeue', async () => {
   let server: ReturnType<typeof fakeAppServer>;
   server = fakeAppServer({

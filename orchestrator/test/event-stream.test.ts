@@ -76,6 +76,24 @@ test('congested: a snapshot event coalesces per key, the newest payload wins', (
   assert.deepEqual(stats(), { blocked: false, queued: 0, bytes: 0, dropped: 0 });
 });
 
+test('congested: a thinking estimate coalesces per task, the newest wins', () => {
+  const s = fakeStream();
+  const { send, stats } = createEventWriter(s);
+  s.congest();
+  send({ type: 'ready' });
+  // One to two a second while the model thinks: only the latest count is worth
+  // delivering.
+  for (let i = 1; i <= 40; i++) send(ev('agent:thinking', { taskId: 't1', tokens: i * 50 }));
+  for (let i = 1; i <= 40; i++) send(ev('agent:thinking', { taskId: 't2', tokens: i * 50 }));
+  assert.equal(stats().queued, 2); // one per task, not 80
+  s.drain();
+  const out = s.parsed().slice(1);
+  assert.deepEqual(out.map((m) => m.data), [
+    { taskId: 't1', tokens: 2000 },
+    { taskId: 't2', tokens: 2000 },
+  ]);
+});
+
 test('congested: coalescing a partial row merges it — the fat field is not lost', () => {
   const s = fakeStream();
   const { send, stats } = createEventWriter(s);

@@ -18,6 +18,9 @@ export type UsageEvent = StreamEvent & {
   // On the `system`/`init` event: which model this session resolved to.
   subtype?: string;
   model?: string;
+  // On a `system`/`thinking_tokens` event: the CLI's running estimate of the
+  // tokens the model has thought so far on the step it is reasoning about.
+  estimated_tokens?: number;
   // On the terminal `result` event: what the whole turn cost, cumulatively.
   total_cost_usd?: number;
   session_id?: string;

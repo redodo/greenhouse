@@ -248,6 +248,10 @@ export class CodexSession implements AgentSession {
       case 'item/completed': {
         const items = codexActivity(method, params.item);
         if (items.length) this._emit({ kind: 'activity', items });
+        // The reasoning phase, which no item shows (codexActivity drops the
+        // item itself). The app-server reports that it started and nothing of
+        // its size, so the count stays null; the item that follows ends it.
+        if (method === 'item/started' && params.item?.type === 'reasoning') this._emit({ kind: 'thinking', tokens: null });
         if (method === 'item/completed' && params.item?.type === 'imageView') this._reportPicture(params.item.path);
         // The agent's closing summary, for the turn's `done` step (_onTurnCompleted).
         // A Codex agent message carries a `phase`: mid-turn ones are `commentary`,
@@ -583,7 +587,8 @@ function truncate(value: unknown, n: number): string {
 
 // One Codex app-server item notification → the activity-feed rows the app
 // already renders (activity.ts's ActivityItem), the same four kinds Claude's
-// stream distills to. Reasoning items are dropped, as Claude's thinking is.
+// stream distills to. Reasoning items are dropped, as Claude's thinking is;
+// the driver reports that phase as a `thinking` AgentEvent instead.
 export function codexActivity(method: 'item/started' | 'item/completed', item: any): ActivityItem[] {
   if (!item || typeof item !== 'object') return [];
   const started = method === 'item/started';
