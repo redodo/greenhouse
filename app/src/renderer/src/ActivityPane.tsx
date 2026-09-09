@@ -8,7 +8,7 @@ import {
   type Pt,
   type Route,
 } from './connector-path';
-import type { ActivityItem, TaskImageBuild } from './env';
+import type { ActivityItem, AgentThinking, TaskImageBuild } from './env';
 import { Markdown } from './markdown';
 import {
   ThoughtIcon,
@@ -202,6 +202,35 @@ export function useImageBuildLog(taskId: string, building: boolean): string {
   return log;
 }
 
+// The reasoning phase the running turn is in: `tokens` is how many the model
+// has thought so far on the step it is about to take, or null from a CLI that
+// reports the phase but not its size (Codex). `turn` is the turn it belongs
+// to, as an activity item's is: what the peek box seeds the turn's connector
+// from before any step has named it.
+export type Thinking = { turn: string; tokens: number | null };
+
+// The reasoning phase the running turn is in, while it is in one, or null.
+// Fed by 'agent:thinking' events (the orchestrator's runTurn), which nothing
+// persists: a request opened mid-thought shows the phase from the next
+// estimate on, at most a second later. The step the thought produces ends it,
+// the same step that replaces the pending row in the feed (ThinkingRow), and
+// so does the turn ending, which covers a process that died mid-thought.
+export function useThinking(taskId: string, running: boolean): Thinking | null {
+  const [thinking, setThinking] = useState<Thinking | null>(null);
+  useEffect(() => {
+    setThinking(null);
+    if (!running) return;
+    return window.api.onEvent(({ name, data }) => {
+      if (data?.taskId !== taskId) return;
+      if (name === 'agent:thinking') {
+        const { turn, tokens } = data as AgentThinking;
+        setThinking({ turn, tokens });
+      } else if (name === 'agent:activity') setThinking(null);
+    });
+  }, [taskId, running]);
+  return thinking;
+}
+
 // What each picture turned out to measure, learned from the first <img> that
 // loaded it and kept for every later hover of it (the tip's placement depends on
 // the shape, and re-deciding it a frame late once per app run is enough). The
@@ -279,6 +308,29 @@ export function ActItem({
         )}
       </div>
       {it.ts ? <span className="act-time">{fmtTime(it.ts)}</span> : null}
+    </div>
+  );
+}
+
+// The tail of a live feed while the model reasons before its next step: the
+// row that step does not have yet, with the running size of the thought right
+// after the word (none from a CLI that reports the phase but not its size). A
+// row in the feed rather than a change of the status above it: the row above
+// keeps saying the agent is working, which it is, and the feed shows what the
+// work is at this moment, as it does for a step. It stays until the step the
+// thought produces lands, which is what replaces it (useThinking).
+export function ThinkingRow({ thinking }: { thinking: Thinking }): React.ReactElement {
+  return (
+    <div className="act thinking">
+      <span className="act-icon">
+        <ThoughtIcon />
+      </span>
+      <div className="act-body">
+        <span className="act-text">Thinking…</span>
+        {thinking.tokens !== null && (
+          <span className="act-thinking-count">{thinking.tokens.toLocaleString()} tokens</span>
+        )}
+      </div>
     </div>
   );
 }
@@ -771,6 +823,7 @@ export function ActivityPeek({
   items,
   status,
   spin,
+  thinking = null,
   building = false,
   buildLog = '',
   tokens = 0,
@@ -786,6 +839,9 @@ export function ActivityPeek({
   items: ActivityItem[];
   status: string;
   spin: boolean;
+  // The reasoning phase the turn is in, if it is in one (useThinking): the
+  // box's tail row, for the step there is not a row for yet (ThinkingRow).
+  thinking?: Thinking | null;
   // Whether that turn is waiting on `podman build` rather than on the agent
   // (agent-status.ts's buildingImage) — which is the whole of what the build's
   // own loader and its own connector line key off (BuildCog, BUILD_ROUTE).
@@ -836,13 +892,17 @@ export function ActivityPeek({
   }, [items.length, settled]);
   const onDotDone = (id: number): void => setDots((d) => d.filter((x) => x !== id));
 
-  // The connector's route, generated for this turn (see connectorPath) — the last
-  // step that named a turn is this one's. Keying the connector on it remounts the
-  // line when the agent starts working again, which is what replays the draw-on
-  // with the newly generated shape (and resets its dot gate). Memoised so an
-  // unrelated re-render doesn't re-run the generator for a route it already has.
+  // The connector's route, generated for this turn (see connectorPath): the last
+  // step that named a turn is this one's, and before any step has, the thought
+  // under way names it (the same stamp), so the line the box comes up with is
+  // this turn's own and the first step lands on it rather than replacing it.
+  // Keying the connector on it remounts the line when the agent starts working
+  // again, which is what replays the draw-on with the newly generated shape
+  // (and resets its dot gate). Memoised so an unrelated re-render doesn't
+  // re-run the generator for a route it already has.
   let turn: string | undefined;
   for (let i = items.length - 1; i >= 0 && !turn; i--) turn = items[i].turn;
+  turn ??= thinking?.turn;
   const route = useMemo(() => connectorPath(turn), [turn]);
 
   // Whether a box coming up in *this* render is the box appearing — a step
@@ -896,9 +956,10 @@ export function ActivityPeek({
           <BuildLog text={buildLog} className="activity-build-log" label="Container image build log" />
         </>
       )}
-      {/* Only shown once there are steps to peek at — states with no activity
-          (building the image, launching, paused) show just the row above. */}
-      {(lastThoughtIdx >= 0 || tail.length > 0) && (
+      {/* Only shown once there are steps to peek at, or a thought under way that
+          will become one. States with no activity (building the image,
+          launching, paused) show just the row above. */}
+      {(lastThoughtIdx >= 0 || tail.length > 0 || thinking) && (
         <>
           <ActivityConnector
             key={route.d}
@@ -909,11 +970,12 @@ export function ActivityPeek({
           />
           <button className="activity-peek-box" onClick={onOpen}>
             {lastThoughtIdx >= 0 && <ElevatedThought it={items[lastThoughtIdx]} id={lastThoughtIdx} />}
-            {tail.length > 0 && (
+            {(tail.length > 0 || thinking) && (
               <div className={`peek-body ${settled ? '' : 'no-anim'}`}>
                 {tail.map(({ it, i }) => (
                   <ActItem key={i} it={it} />
                 ))}
+                {thinking && <ThinkingRow thinking={thinking} />}
               </div>
             )}
           </button>
@@ -1074,10 +1136,14 @@ export function ActivitySheet({
   items,
   activityKey,
   head,
+  thinking = null,
   onClose,
 }: {
   items: ActivityItem[];
   activityKey: string;
+  // The reasoning phase the live turn is in, if it is in one: the feed's tail
+  // row, as in the peek box this expanded from (ThinkingRow).
+  thinking?: Thinking | null;
   // Mirrors the collapsed row's own content (see TurnActivity/ActivityPeek
   // above) so the expanded head reads as literally the same text, relocated —
   // same label and the same tokens/cost/step-count readout. No spinner in the
@@ -1577,7 +1643,7 @@ export function ActivitySheet({
     if (el && atBottomRef.current) {
       el.scrollTop = el.scrollHeight;
     }
-  }, [items.length]);
+  }, [items.length, thinking]);
 
   // Freeze the main content: block wheel/touch scroll anywhere except inside
   // the activity feed, so only the opened detail scrolls — the scrim already
@@ -1702,6 +1768,7 @@ export function ActivitySheet({
               {items.map((it, i) => (
                 <ActItem key={i} it={it} history={i < history.current} />
               ))}
+              {thinking && <ThinkingRow thinking={thinking} />}
             </div>
           </div>
         </div>

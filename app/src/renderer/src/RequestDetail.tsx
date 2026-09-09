@@ -14,6 +14,7 @@ import ErrorBoundary from './ErrorBoundary';
 import {
   useActivity,
   useImageBuildLog,
+  useThinking,
   ActivityPeek,
   ActivitySheet,
   TurnActivity,
@@ -932,6 +933,8 @@ export default function RequestDetail({
   // it's that build's output so far (shown under the live row below).
   const building = buildingImage(task);
   const buildLog = useImageBuildLog(task.id, building);
+  // The reasoning phase the running turn is in, for the live box's tail row.
+  const thinking = useThinking(task.id, task.run_state === 'running');
   const { messages, suggestions, loading: conversationLoading } = useConversation(task.id);
   // Fetched once for the "account: X" badge below — same config the compose
   // form (DraftDetail) uses to resolve account_id to a label,
@@ -1364,7 +1367,7 @@ export default function RequestDetail({
     sheetKey === null
       ? null
       : sheetKey === 'live'
-        ? looseActivity.length > 0
+        ? looseActivity.length > 0 || thinking
           ? looseActivity
           : null
         : openEntry && openEntry.type === 'activity'
@@ -1660,6 +1663,7 @@ export default function RequestDetail({
           items={sheetItems}
           activityKey={sheetKey}
           head={sheetHead}
+          thinking={sheetKey === 'live' ? thinking : null}
           onClose={() => setSheetKey(null)}
         />
       )}
@@ -1754,6 +1758,7 @@ export default function RequestDetail({
                         items={looseActivity}
                         status={status.label}
                         spin={status.spin}
+                        thinking={thinking}
                         building={building}
                         buildLog={buildLog}
                         tokens={task.current_turn_tokens_used ?? 0}

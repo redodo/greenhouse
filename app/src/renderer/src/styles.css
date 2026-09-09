@@ -7155,6 +7155,18 @@ section.convo-composer {
 .act.done .act-text {
   color: var(--status-success);
 }
+/* the feed's tail while the model reasons before its next step (ThinkingRow):
+   a step row's chrome in the quiet mono tone the tool rows read in, with the
+   running size of the thought right after the word, in tabular digits so the
+   count ticking up does not shift the row */
+.act.thinking .act-text,
+.act.thinking .act-thinking-count {
+  color: var(--activity-mono-text);
+}
+.act-thinking-count {
+  margin-left: 8px;
+  font-variant-numeric: tabular-nums;
+}
 /* Markdown inside a compact activity line: normal wrapping, tight spacing,
    inherit the 12px activity font size rather than the .md defaults. */
 .act-md {

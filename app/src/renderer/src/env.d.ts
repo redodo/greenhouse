@@ -606,6 +606,14 @@ export type TaskUsage = { taskId: string } & Pick<
 // arrived last; an empty `log` means the build is over.
 export type TaskImageBuild = { taskId: string; log: string };
 
+// Payload of the 'agent:thinking' event: the running turn's model is reasoning
+// before its next step, and has thought `tokens` so far on it as the CLI
+// estimates it (null from a CLI that reports the phase but not its size).
+// `turn` is the turn it belongs to, the stamp an activity item has. Nothing
+// persists it, and nothing reports it over: the step it produces is what ends
+// it (the orchestrator's runTurn, ActivityPane's useThinking).
+export type AgentThinking = { taskId: string; turn: string; tokens: number | null };
+
 export type CodebaseFile = {
   path: string;
   size: number;

@@ -177,9 +177,11 @@ harness_start_titlebar() {
 # of (a form of pale input fields, at the end of a walk spent on dark panels)
 # come out speckled with stray pixels, while the rest of the gif looks right.
 harness_gif() {
-  local framedir="$1" out="$2" fps="${3:-24}" width="${4:-900}" dither="${5:-}"
+  local framedir="$1" out="$2" fps="${3:-24}" width="${4:-900}" dither="${5:-}" crop="${6:-}"
   command -v ffmpeg >/dev/null || { echo "ffmpeg required for .gif output" >&2; exit 1; }
-  local scale="scale=$width:-1:flags=lanczos"
+  # `crop` is an ffmpeg crop spec (w:h:x:y) applied before the scale, for a
+  # clip whose subject is one band of the window rather than the whole of it.
+  local scale="${crop:+crop=$crop,}scale=$width:-1:flags=lanczos"
   # Beside the frames (the `%05d.png` pattern can't match it) so the framedir's
   # own cleanup takes it away with them.
   local palette="$framedir/palette.png"
