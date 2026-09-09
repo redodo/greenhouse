@@ -818,6 +818,11 @@ APP SHUTDOWN     → podman pause task-<id>         # on every still-running con
 APP STARTUP      → podman unpause task-<id>       # only containers the app itself
                    paused on the previous shutdown, before reconcile() replays
                    any in-flight turn
+                   podman rm -f task-<id> && rm -rf ~/.greenhouse/tasks/<id>
+                                                   # for every ADOPTED/MERGED task whose
+                   container or workspace is still there: the destroy above is
+                   deferred and runs once, so a run that ended under it left
+                   both behind (Orchestrator#finishInterruptedTeardowns)
 ```
 
 - **Freeze = pause when a warm session survives, stop otherwise.** `podman pause`
@@ -852,7 +857,10 @@ APP STARTUP      → podman unpause task-<id>       # only containers the app it
   die with the orchestrator, so the first turn after the restart respawns and
   `--resume`s — see [`orchestrator.md`](./orchestrator.md) §9.
 - **Adopt destroys** the container *and* the workspace dir — the only consuming
-  path.
+  path. It is deferred off the human's critical path and not retried, so the
+  next boot finishes any it left unfinished (`finishInterruptedTeardowns`): one
+  install had 39 finished requests still holding 70 GB this way
+  ([`container-disk-usage.md`](./container-disk-usage.md) §3).
 - **Abandon** keeps the workspace dir (and its `signals.jsonl` audit log) until
   the human manually prunes.
 - **A human's terminal is the one other thing that thaws a container.** The

@@ -1088,6 +1088,11 @@ export class Orchestrator extends EventEmitter {
     await this.unpauseSystemPaused();
     this.reconcile(); // recover orphaned turns from a previous run (orchestrator.md §9)
     this.resumeContainerIdleStops(); // ...and bound the containers it left behind
+    // ...and finish the teardowns a previous run did not: disk work nothing at
+    // boot waits on.
+    this.finishInterruptedTeardowns().catch((e) => {
+      process.stderr.write(`[teardown] boot sweep failed: ${e?.stack || e}\n`);
+    });
     await this.pruneEmptyDrafts(); // and the invisible drafts it left behind
     this.watcher.start();
     // wake periodically so blocked tasks get requeued when their backoff elapses
@@ -7053,12 +7058,55 @@ export class Orchestrator extends EventEmitter {
     this.clearContainerIdleStop(taskId);
     await this.lsp.close(this.taskLspNames(task)).catch(() => {}); // stop LSP server + drop its index volume
     this.killSession(taskId); // drop the long-lived claude process before its container goes
-    if (task.container) await rm(task.container).catch(() => {});
+    // A removal that fails leaves the container's whole writable layer on disk
+    // (design/container-disk-usage.md), so it is at least said, where it used to
+    // be dropped silently. The workspace still goes: nothing below depends on
+    // the container being gone.
+    if (task.container) {
+      await rm(task.container).catch((e) => {
+        process.stderr.write(`[destroyTask ${taskId}] podman rm ${task.container} failed: ${e?.message || e}\n`);
+      });
+    }
     await rmWorkspace(task.workspace_dir);
     // Drop any materialized done-task LSP tree. Nothing to remove at Adopt/Merge
     // (it's built lazily on the first post-adopt review peek); this cleans it up
     // when the task is finally deleted.
     this.removeTaskRevision(task);
+  }
+
+  // Adopt, Merge and Force-apply hand their teardown to deferDestroyTask, which
+  // runs it once and never again. A teardown the process did not finish (the app
+  // quit while `podman rm` was still deleting a writable layer, podman waiting on
+  // a lock another command held) leaves the request's container and clone on
+  // disk for good while the request reads as finished: one install had 39 of its
+  // 572 finished requests in that state, 70 GB between them
+  // (design/container-disk-usage.md). A finished request's clone and container
+  // hold nothing the app reads (the work is in the host repo, the activity feed
+  // was snapshotted at integration), so what deferDestroyTask promised is
+  // finished here on the next boot. Sequential, not parallel: each `podman rm`
+  // deletes a whole writable layer, and podman serializes them on its storage
+  // lock anyway, so running them together would only hold the boot's other
+  // podman calls behind all of them at once. Returns how many it retried.
+  async finishInterruptedTeardowns() {
+    const finished = this.db
+      .prepare<Pick<TaskRow, 'id' | 'container' | 'workspace_dir'>>(
+        `SELECT id, container, workspace_dir FROM task WHERE lifecycle IN ('ADOPTED','MERGED')`,
+      )
+      .all();
+    // One `podman ps` for every container name at once rather than a probe per
+    // finished request. When podman cannot answer, the workspace test decides
+    // alone.
+    const { code, out } = await run(['ps', '-a', '--format', '{{.Names}}']);
+    const containers = new Set(code === 0 ? out.split('\n') : []);
+    const pending = finished.filter(
+      (t) => fs.existsSync(t.workspace_dir) || (t.container != null && containers.has(t.container)),
+    );
+    for (const { id } of pending) {
+      await this.destroyTask(id).catch((e) => {
+        process.stderr.write(`[destroyTask ${id}] teardown retry failed: ${e?.stack || e}\n`);
+      });
+    }
+    return pending.length;
   }
 
   // Which files in the attachments store this request's own rows name. Read
