@@ -363,6 +363,7 @@ podman run -d \
   --network greenhouse-egress \                     # egress-restricted net (§8)
   --cpus 2 --memory 4g \                          # per-task resource cap
   -v ~/.greenhouse/tasks/<id>:/workspace:rw,Z \     # G1: clone + session state (HOST BIND MOUNT)
+  -v ~/.greenhouse/tasks/<id>/docker:/var/lib/docker:rw,Z \  # nested dockerd's data root (see §5)
   -v /abs/path/to/hostrepo/.git:/origin.git:ro,Z \  # G2: host .git, READ-ONLY
   --env-file /run/secrets/task-<id>.env \         # G7: OAuth token, identity, task id
   greenhouse-agent:base
@@ -536,6 +537,8 @@ are the host's own repos, never something a task branch should commit into.
     .git/              # clone's own object store (writes land here)
     .agent/signals.jsonl   # MCP signal channel (mcp-contract.md §3)
   /workspace/.home     # HOME: Claude Code session + config (persists across restarts)
+  /workspace/docker    # the nested dockerd's data root; also mounted at /var/lib/docker
+/var/lib/docker        # bind mount of /workspace/docker (same host directory)
 /opt/greenhouse-agent    # MCP server — bind-mounted RO from the orchestrator's
                        #   mcp-server/ sources (NOT baked into the image), so an
                        #   edited server.js reaches a new container without a rebuild
@@ -546,6 +549,49 @@ are the host's own repos, never something a task branch should commit into.
 
 Session state on the bind mount is what makes `claude -r <session_id>` work after
 the container is stopped and restarted (freeze/thaw, §9).
+
+**The nested dockerd's storage.** Every task container runs a private dockerd
+(`DOCKER=1`, started by `entrypoint-common.sh`). Its data root,
+`/var/lib/docker`, is a second bind mount of `<workspace>/docker`, not a
+directory on the container's root filesystem. That placement decides the
+storage driver: the container's root is podman's overlay mount, and overlayfs
+refuses an overlayfs directory as an `upperdir`, so a data root there can only
+run `vfs`, which stores every image layer as a full copy. On the host
+filesystem the entrypoint starts dockerd with `overlay2`, which stores each
+layer once. There is no fallback: when the data root cannot take overlay2,
+dockerd logs the reason to `/var/log/dockerd.log` and exits, and the task's
+docker commands fail to connect. That is the case for a container created
+before this mount existed (its `/var/lib/docker` is still on the overlay root;
+recreate the container) and possibly for the macOS podman machine, which shares
+the workspace over virtiofs and where overlay2 is unverified. The docker data
+is part of the workspace: `du` over `~/.greenhouse/tasks/<id>` counts it
+(under `podman unshare` when a nested container created directories the host
+user cannot read, such as a database's 0700 data directory owned by a subuid),
+`rmWorkspace` removes it with the request, and `podman rm` of the container no
+longer has to delete it. On the host nothing is mounted: the workspace and its
+`docker/` subdirectory are plain directories, and both bind mounts exist only
+in the container's mount namespace. Under `vfs` the data root holds several
+times the layer content, and the multiple grows with the number of layers an
+image stacks on its base; under `overlay2` it holds the layer content once.
+
+Security-wise the two drivers differ in one respect: overlay2 mounts the
+kernel's overlayfs for every nested container, from inside the task container's
+user namespace, where vfs made no mounts at all. That is not a capability the
+driver adds. The task container is `--privileged` (full capability set inside
+the user namespace, no seccomp profile), so the agent could already run
+`mount -t overlay` itself; what changes is that overlayfs code now runs
+routinely, with the agent's images as its lower and upper directories. An
+overlayfs kernel bug reachable from a user namespace is the escalation path
+this exposes, the same class the privileged container already accepts. The
+mounts use `userxattr`, which the kernel pairs with `redirect_dir=nofollow`
+and `metacopy=off`, so a `user.overlay.*` attribute written into an upper
+directory cannot redirect a lookup outside the layer. The data root's host
+placement changes nothing about ownership: under vfs the same files sat in
+podman's storage under the host user's home, with the same uid mapping
+(container root is the host user; other container uids are their subuids).
+The bind mount is `private`, so the overlay mounts dockerd creates under
+`/var/lib/docker` stay in the container's mount namespace and the host sees
+plain directories, whiteout device nodes (character device 0:0) included.
 
 ---
 
