@@ -7,6 +7,7 @@ import { installOverlayScrollbars } from './overlay-scrollbars';
 import { installTouchpadScroll } from './touchpad-scroll';
 import { installZoomWheel } from './zoom-wheel';
 import { installSelectAllGuard } from './select-all-guard';
+import { installLinkStatus } from './link-status';
 import { installSounds } from './sounds';
 import { THEME_KEYS } from './themes';
 import { resolveMainFont, resolveMonoFont } from './fonts';
@@ -33,6 +34,8 @@ installTouchpadScroll();
 installZoomWheel();
 // Ctrl/⌘-A "select all" only makes sense inside text fields.
 installSelectAllGuard();
+// A hovered web link shows its URL at the foot of the window, as in a browser.
+installLinkStatus();
 // Caches the per-action sound settings for this window (Configuration → Sounds),
 // so playing one at the moment of the action is a synchronous call.
 installSounds();

@@ -2527,6 +2527,38 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   background: var(--text);
   color: var(--bg);
 }
+/* The URL of the web link under the pointer (link-status.ts), in the window's
+   bottom-left corner where a browser shows it, or the bottom-right one when the
+   link is under that corner. It is the same chip as .hover-tip, one line long
+   and cut off with an ellipsis. Above every other layer, the title bar search's
+   results (9999) included: it takes no pointer, so covering something never
+   stops it from being clicked. */
+.link-status {
+  position: fixed;
+  left: 4px;
+  bottom: 4px;
+  z-index: 10000;
+  pointer-events: none;
+  max-width: min(640px, calc(100vw - 8px));
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  background: var(--surface-hover);
+  border-radius: 6px;
+  padding: 4px 8px;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--text);
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.35);
+}
+.link-status.right {
+  left: auto;
+  right: 4px;
+}
+[data-mode='light'] .link-status {
+  background: var(--text);
+  color: var(--bg);
+}
 /* `placement: 'left'` (a chip beside a control near the right edge of the
    window, e.g. the container overview's rows): `left` is where the chip's right
    edge goes, so it pulls itself back over that point by its own width, which is
