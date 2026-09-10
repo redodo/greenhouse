@@ -3203,6 +3203,15 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
 .resizer:active {
   background: var(--accent);
 }
+/* An open activity sheet (ActivityPane.tsx) is placed against the detail
+   pane's rect, measured when it opens and again on a window resize. Its scrim
+   covers the sidebar as well, but this handle paints above the scrim, so a
+   drag here moved the pane out from under the sheet and left the sheet where
+   it was measured. While one is open the handle takes no pointer, and a press
+   on it goes to the scrim like a press anywhere else beside the sheet. */
+.workspace:has(.activity-scrim) .resizer {
+  pointer-events: none;
+}
 /* `position: relative` for the New request button's hidden measuring copies,
    which are absolute inside this row (.new-btn-probe below), and `gap` so the
    space between the title and that button is real layout the button can measure
