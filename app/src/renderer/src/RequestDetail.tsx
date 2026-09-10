@@ -39,6 +39,7 @@ import { BranchIcon, CommitIcon, IntegratedIcon } from './icons';
 import { useAttachments } from './attachments';
 import { useStickyHead } from './sticky-head';
 import { TabBody } from './tab-body';
+import { clampScrollerToContent } from './overlay-scrollbars';
 import { DrawingSinkProvider } from './drawing';
 import { ThreadSnippet, type ThreadCode } from './thread-code';
 import { SplitButton } from './split-button';
@@ -1106,6 +1107,13 @@ export default function RequestDetail({
     // rather than the box, since the box keeps its size while the content
     // fills it.
     const contentRo = new ResizeObserver(() => {
+      // Content getting *shorter* is the other side of that race, and this
+      // observer is what notices it: the box's overlay scrollbars hold its
+      // scrollHeight at the offset it is already at, so it does not clamp
+      // itself the way a natively scrolled box does (clampScrollerToContent,
+      // overlay-scrollbars.ts). Asked for before either branch below, since
+      // both measure against scrollHeight.
+      clampScrollerToContent(scroller);
       // Just after a send, the pane growing means the sent message has
       // rendered: go to the new end of the content rather than back to the
       // offset remembered from before it. The remembered offset is moved along

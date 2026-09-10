@@ -172,6 +172,29 @@ function clampScrollOffset(instance: OverlayScrollbars): void {
   // a thumb.
 }
 
+// The same clamp, for a box whose content has just changed height with no DOM
+// change to announce it: a CSS transition on a height, or a flex item taking a
+// new share of the box it fills. The library updates on a mutation and on its
+// own size, and this structure gives it no observer of the content's height at
+// all, so nothing reaches it and `clampScrollOffset` above never runs.
+//
+// The conversation tab is where that showed. Its activity peek box shrinks over
+// a `max-height` transition, so the update the peek's own DOM change triggers
+// runs while the content is still at its old height and finds the offset in
+// range; by the time the transition has played there is nothing left to measure
+// it again. The pair go on holding `scrollHeight` at an offset the content no
+// longer reaches, and the reply box, which is `position: sticky` at the foot of
+// that scroller, ends up as many pixels above the pane's bottom edge as the box
+// is scrolled past its content.
+//
+// So a caller that observes a scroller's content height itself calls this from
+// that observer (RequestDetail.tsx). A box with no instance, and one already
+// inside its range, are both no-ops.
+export function clampScrollerToContent(el: HTMLElement | null | undefined): void {
+  const instance = el && OverlayScrollbars(el);
+  if (instance) clampScrollOffset(instance);
+}
+
 // Give `el` its overlay scrollbars, unless it already has them. Naming `el` as
 // `elements.viewport` is what keeps `el` the scrolling element; see the note at
 // the top of this file.

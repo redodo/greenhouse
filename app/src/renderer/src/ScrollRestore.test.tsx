@@ -17,10 +17,16 @@
 // seeded 26-message conversation: left at 3893, reopened at 3267, and the row's
 // offset rewritten to 3267 with the wheel untouched).
 //
+// The content also gets shorter, when a turn ends and folds its activity peek
+// box away, and the same re-chase is what has to notice: this box does not clamp
+// its own offset the way a natively scrolled one does, because its overlay
+// scrollbars hold its scrollHeight at wherever it already is.
+//
 // jsdom does layout-free rendering, so the scroller is modelled here: a
-// viewport, a content height the test grows, and per box a scrollTop that
-// clamps and defers its 'scroll' event to the next frame, the way a real one
-// does. Per box, because a tab switch mounts a fresh box that starts at 0.
+// viewport, a content height the test sets, and per box a scrollTop that clamps
+// to what that box can reach and defers its 'scroll' event to the next frame,
+// the way a real one does. Per box, because a tab switch mounts a fresh box that
+// starts at 0.
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, render, screen } from '@testing-library/react';
@@ -36,6 +42,28 @@ const tops = new WeakMap<Element, number>(); // scrollTop, per box
 let scrollPending: Element | null = null; // the box whose 'scroll' event is due
 let resized = false;
 
+/** What the content lets the box scroll to, ignoring its scrollbars. */
+const endOfContent = (): number => Math.max(0, content - VIEWPORT);
+
+// The box's own limit, which is not that: its two overlay scrollbar elements
+// hold its scrollHeight at the offset it is already at, so an offset stays
+// reachable after the content under it has gone (overlay-scrollbars.ts). Which
+// is why a shrink needs the clamp mocked below. Nothing about the box brings it
+// back by itself.
+const reachable = (el: Element): number => Math.max(endOfContent(), tops.get(el) ?? 0);
+
+// The pane asks for that clamp from its content observer, and this is what the
+// real one does to a box sitting past the end of its content: untranslate the
+// pair, at which point the browser's own arithmetic brings the offset back and
+// dispatches the 'scroll' event that reports it.
+vi.mock('./overlay-scrollbars', () => ({
+  clampScrollerToContent: (el?: HTMLElement | null): void => {
+    if (!el || !isScroller(el) || (tops.get(el) ?? 0) <= endOfContent()) return;
+    tops.set(el, endOfContent());
+    scrollPending = el;
+  },
+}));
+
 // The frame loop, in the browser's own order: 'scroll' events first, then the
 // animation-frame callbacks, then the resize observations.
 const rafQueue: FrameRequestCallback[] = [];
@@ -47,20 +75,17 @@ function scrollerEl(): HTMLElement {
 const topOf = (el: Element): number => tops.get(el) ?? 0;
 /** The mounted box's offset. */
 const top = (): number => topOf(scrollerEl());
-const clamp = (v: number): number => Math.max(0, Math.min(v, Math.max(0, content - VIEWPORT)));
+const clamp = (v: number, el: Element = scrollerEl()): number => Math.max(0, Math.min(v, reachable(el)));
 
-// One rendered frame. `grow` sets the new content height first, which is what a
-// conversation arriving (or a screenshot measuring) does to the box.
-function frame(grow?: number): void {
-  if (grow != null) {
-    content = grow;
+// One rendered frame. `size` sets the new content height first, which is what a
+// conversation arriving (or a screenshot measuring, or an activity peek box
+// collapsing) does to the box. Nothing is clamped here: the box keeps the offset
+// it has whichever way its content went, and only the observed clamp above
+// brings it back.
+function frame(size?: number): void {
+  if (size != null) {
+    content = size;
     resized = true;
-    // A shrinking box clamps the scroller natively, before anything is observed.
-    const el = scrollerEl();
-    if (topOf(el) > clamp(topOf(el))) {
-      tops.set(el, clamp(topOf(el)));
-      scrollPending = el;
-    }
   }
   act(() => {
     if (scrollPending) {
@@ -93,8 +118,10 @@ function installScroller(): void {
     Object.defineProperty(HTMLElement.prototype, prop, { configurable: true, ...desc });
   };
   define('scrollHeight', {
+    // Not the content's height: what the box reports while its scrollbars hold
+    // the end of its overflow at the offset it is at (see `reachable`).
     get(this: HTMLElement) {
-      return isScroller(this) ? content : 0;
+      return isScroller(this) ? reachable(this) + VIEWPORT : 0;
     },
   });
   define('clientHeight', {
@@ -108,7 +135,7 @@ function installScroller(): void {
     },
     set(this: HTMLElement, v: number) {
       if (!isScroller(this)) return;
-      const next = clamp(v);
+      const next = clamp(v, this);
       if (next === topOf(this)) return;
       tops.set(this, next);
       scrollPending = this; // dispatched on the next frame, like a real scroller
@@ -226,6 +253,22 @@ describe('a request comes back where it was left', () => {
     // The screenshots measure and the box reaches its real height.
     frame(7289);
     expect(top(), 'back where the human left it, not where the clamp landed').toBe(3893);
+  });
+
+  it('comes back off the end when the conversation gets shorter under it', async () => {
+    installApi();
+    await open('t5', { conversation_scroll_top: 1200 }, 5000);
+    expect(top()).toBe(1200);
+
+    // A turn ends and its activity peek box collapses, taking 4000px of
+    // conversation with it. The box is left 1000px past everything there is to
+    // read, which is where the reply box stopped reaching the foot of the pane:
+    // it is sticky at the bottom of this box, and being scrolled past its own
+    // content leaves it that far above the pane's bottom edge.
+    frame(1000);
+    expect(top(), 'at the end of what is left, not past it').toBe(200);
+    frame();
+    expect(top(), 'and it stays there').toBe(200);
   });
 
   it('leaves the row’s stored offset alone when only the box moved', async () => {
