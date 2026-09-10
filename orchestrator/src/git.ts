@@ -798,6 +798,29 @@ export function adopt(args: MaterializeBranchArgs) {
 // this to tell "the work needs a rebase" apart from "fix your repo state".
 export class MergeConflictError extends Error {}
 
+// Is `branch` the one the host worktree has checked out? Only then does an
+// integration touch that worktree, and only then does its state constrain what
+// the integration may do. A bare repo has no worktree, and a detached HEAD is
+// on no branch at all (symbolic-ref fails), so both answer false.
+function isCheckedOutBranch(hostRepoDir: string, branch: string) {
+  if (git(hostRepoDir, ['rev-parse', '--is-bare-repository']).out === 'true') return false;
+  const head = git(hostRepoDir, ['symbolic-ref', '--quiet', '--short', 'HEAD']);
+  return head.code === 0 && head.out === branch;
+}
+
+// Refuse to write a worktree the human has unsaved work in. Called only for the
+// branch that worktree is actually on: an integration into any other branch
+// moves a ref and leaves every file on disk alone, so it goes ahead however
+// dirty the tree is. Untracked files count here, unlike in the task clone,
+// because a fast-forward or a reset that would overwrite one stops anyway, and
+// the reader of this message is the person whose files they are.
+function requireCleanWorktree(hostRepoDir: string, branch: string) {
+  if (!git(hostRepoDir, ['status', '--porcelain']).out) return;
+  throw new Error(
+    `${branch} is checked out in your repo with uncommitted changes; commit or stash them first`,
+  );
+}
+
 // --- Merge to base -----------------------------------------------------------
 // Integrate the task's work directly into the host repo's base branch. Unlike
 // adopt, this DOES advance the base branch — for small projects where a
@@ -819,6 +842,17 @@ export function mergeToBase({ hostRepoDir, cloneRepoDir, taskBranch, base }: { h
   // the branch's name would win a bare lookup (see resolveBaseSha) and the
   // update-ref below would then fail on an old value the branch never had.
   const baseSha = gitOrThrow(hostRepoDir, ['rev-parse', `refs/heads/${base}`]);
+
+  // Is the host worktree on the base? That decides the closing move below (a
+  // real fast-forward, or a bare ref update) and, with it, whether the human's
+  // own uncommitted work is in the way at all: a worktree sitting on some other
+  // branch is never touched, so its state does not matter here.
+  const isCheckedOut = isCheckedOutBranch(hostRepoDir, base);
+  // Asked here rather than just before the fast-forward, which is where it used
+  // to be: the merge rebases and re-authors the task's commits in the clone on
+  // the way there, so refusing that late rewrote the branch for a merge that
+  // never happened.
+  if (isCheckedOut) requireCleanWorktree(hostRepoDir, base);
 
   // An unclean clone worktree makes `git rebase` refuse before it looks at a
   // single commit, and that refusal used to be reported as merge conflicts,
@@ -875,16 +909,9 @@ export function mergeToBase({ hostRepoDir, cloneRepoDir, taskBranch, base }: { h
   // bring the rebased commits' objects into the host repo
   gitOrThrow(hostRepoDir, ['fetch', cloneRepoDir, `refs/heads/${taskBranch}`]);
 
-  const bare = git(hostRepoDir, ['rev-parse', '--is-bare-repository']).out === 'true';
-  const head = git(hostRepoDir, ['symbolic-ref', '--quiet', '--short', 'HEAD']);
-  const isCheckedOut = !bare && head.code === 0 && head.out === base;
-
   if (isCheckedOut) {
-    // Working tree is on base — require it clean, then fast-forward for real
-    // so the result shows up in the user's working tree.
-    if (git(hostRepoDir, ['status', '--porcelain']).out) {
-      throw new Error(`working tree at ${base} has uncommitted changes — commit or stash first`);
-    }
+    // Working tree is on base, and was clean when this started (checked
+    // above), so fast-forward for real: the result shows up in that worktree.
     gitOrThrow(hostRepoDir, ['merge', '--ff-only', sha]);
   } else {
     // base isn't checked out — the rebase guarantees base is now an ancestor,
@@ -925,6 +952,12 @@ export function forceApplyToBranch({ hostRepoDir, cloneRepoDir, taskBranch, bran
   // can name the commits this discards.
   const previousSha = gitOrThrow(hostRepoDir, ['rev-parse', `refs/heads/${branch}`]);
 
+  // As in mergeToBase: the human's own uncommitted work only stands in the way
+  // when the target is the branch their worktree is on, and asking before the
+  // re-authoring below means a refusal leaves the task's commits alone.
+  const isCheckedOut = isCheckedOutBranch(hostRepoDir, branch);
+  if (isCheckedOut) requireCleanWorktree(hostRepoDir, branch);
+
   // re-author the agent's commits (those not already on base) to the host git
   // author before importing them
   const sha = reauthorForHost(hostRepoDir, cloneRepoDir, taskBranch, baseTipSha);
@@ -932,16 +965,9 @@ export function forceApplyToBranch({ hostRepoDir, cloneRepoDir, taskBranch, bran
   // bring the task commits' objects into the host repo
   gitOrThrow(hostRepoDir, ['fetch', cloneRepoDir, `refs/heads/${taskBranch}`]);
 
-  const bare = git(hostRepoDir, ['rev-parse', '--is-bare-repository']).out === 'true';
-  const head = git(hostRepoDir, ['symbolic-ref', '--quiet', '--short', 'HEAD']);
-  const isCheckedOut = !bare && head.code === 0 && head.out === branch;
-
   if (isCheckedOut) {
-    // Working tree is on the target — require it clean, then reset hard so the
-    // overwrite shows up in the user's working tree too.
-    if (git(hostRepoDir, ['status', '--porcelain']).out) {
-      throw new Error(`working tree at ${branch} has uncommitted changes — commit or stash first`);
-    }
+    // Working tree is on the target, and was clean when this started (checked
+    // above), so reset hard: the overwrite shows up in that worktree too.
     gitOrThrow(hostRepoDir, ['reset', '--hard', sha]);
   } else {
     // the target isn't checked out — force-update the ref, no ancestry check.

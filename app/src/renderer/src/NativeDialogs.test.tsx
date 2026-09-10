@@ -128,4 +128,26 @@ describe('integrating from the review', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
     expect(screen.queryByRole('alert')).toBeNull();
   });
+
+  // The report is only better than an alert if it is read, and it lands at the
+  // top of the scroller the action bar sticks to: merging from the bar after
+  // scrolling into a long diff used to leave the banner thousands of pixels
+  // above the viewport, so the failure looked like nothing having happened.
+  // jsdom lays nothing out, so what is pinned here is that the card asks to be
+  // scrolled to; `scroll-margin-top` in styles.css keeps the sticky bar off it.
+  it('scrolls the failure report into view', async () => {
+    const scrolled: Element[] = [];
+    Element.prototype.scrollIntoView = vi.fn(function (this: Element) {
+      scrolled.push(this);
+    });
+    installApi({ mergeTask: vi.fn().mockRejectedValue(new Error('main is checked out in your repo')) });
+    renderReview();
+    await screen.findByText('src/foo.ts');
+
+    await userEvent.click(screen.getByRole('button', { name: 'Merge to main' }));
+    await userEvent.click(confirmButton('Merge to main'));
+
+    const banner = await screen.findByRole('alert');
+    expect(scrolled).toContain(banner);
+  });
 });

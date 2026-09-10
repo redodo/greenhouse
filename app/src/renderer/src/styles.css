@@ -5063,6 +5063,12 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
    margin's worth of separation and gains a top one. */
 .banner.action-error {
   margin: 10px 0 14px;
+  /* action-error.tsx scrolls this into view, and in the review it sits in the
+     scroller the action bar sticks to the top of, which would otherwise cover
+     the card the scroll just brought up. --bar-h is that bar's measured height
+     (ReviewView's useBarHeightRef); nothing sticks over the banner in the panes
+     that don't publish it, so there it is the 10px above. */
+  scroll-margin-top: calc(var(--bar-h, 0px) + 10px);
 }
 /* The part of the pane under the header: the tab that is showing, in a scroller
    of its own (.tab-body, tab-body.tsx). A flex column so that box gets exactly

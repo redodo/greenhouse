@@ -12,16 +12,20 @@ import React, { useState } from 'react';
 export function CrashBanner({
   headline,
   className,
+  cardRef,
   children,
 }: {
   // The leading sentence. A ReactNode rather than a string so a caller can bold
   // the part that names the failure and trail it with the consequence.
   headline: React.ReactNode;
   className?: string;
+  // The card itself, for a caller that has to do something with the element it
+  // just put on the page: action-error.tsx scrolls it into view.
+  cardRef?: React.Ref<HTMLDivElement>;
   children?: React.ReactNode;
 }): React.ReactElement {
   return (
-    <div className={`banner error${className ? ` ${className}` : ''}`} role="alert">
+    <div ref={cardRef} className={`banner error${className ? ` ${className}` : ''}`} role="alert">
       {headline}
       {children}
     </div>

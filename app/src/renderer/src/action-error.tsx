@@ -44,16 +44,31 @@ export const errorText = (e: unknown): string => {
 };
 
 export function useActionError(): ActionError {
-  const [failure, setFailure] = useState<{ what: string; why: string } | null>(null);
+  // `nth` counts the reports so each one gets a fresh `key` and therefore a
+  // fresh DOM node, which is what makes the scroll below happen again when a
+  // second action fails while the first banner is still on screen.
+  const [failure, setFailure] = useState<{ what: string; why: string; nth: number } | null>(null);
   const report = useCallback((what: string, e: unknown) => {
-    setFailure({ what, why: errorText(e) });
+    setFailure((prev) => ({ what, why: errorText(e), nth: (prev?.nth ?? 0) + 1 }));
   }, []);
   const clear = useCallback(() => setFailure(null), []);
+  // The button that failed is not necessarily near the place this reports it:
+  // the review's action bar is sticky at the top of a scroller a long diff makes
+  // thousands of pixels tall, so a merge started from the bar after scrolling
+  // into the diff put its banner off screen and read as nothing at all having
+  // happened. Bring the message to the reader when it is out of view, and leave
+  // the scroll position alone when it already is in view ('nearest').
+  // `scrollIntoView` is absent in jsdom, hence the optional call.
+  const bring = useCallback((el: HTMLDivElement | null) => {
+    el?.scrollIntoView?.({ block: 'nearest' });
+  }, []);
   return {
     report,
     clear,
     node: failure && (
       <CrashBanner
+        key={failure.nth}
+        cardRef={bring}
         className="action-error"
         headline={
           <>

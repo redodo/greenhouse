@@ -228,6 +228,46 @@ test('mergeToBase names an unclean workspace for what it is, not as conflicts', 
   assert.equal(gitOut(host, ['rev-parse', 'main']), before, 'the base must not move');
 });
 
+test('a dirty host worktree blocks the merge only where the merge would write it', () => {
+  // The human's own uncommitted work is in the way when the base is the branch
+  // their worktree has checked out, because that is the case where the merge
+  // fast-forwards the worktree itself. On any other branch the merge only moves
+  // a ref and leaves every file on disk alone, so it goes ahead.
+  const onBase = makeScenario();
+  write(onBase.clone, 'added.txt', 'new\n');
+  commitAll(onBase.clone, 'task: add');
+  // The base has moved, so a merge that got as far as the clone would rebase
+  // (and re-author) the task's commits — which is what the refusal must
+  // happen before, or the branch is rewritten for a merge that never lands.
+  write(onBase.host, 'base-only.txt', 'base\n');
+  commitAll(onBase.host, 'base: move');
+  const taskTip = gitOut(onBase.clone, ['rev-parse', 'task/T']);
+  write(onBase.host, 'f.txt', 'the human is mid-edit\n');
+  const baseTip = gitOut(onBase.host, ['rev-parse', 'refs/heads/main']);
+
+  assert.throws(
+    () => mergeToBase({ hostRepoDir: onBase.host, cloneRepoDir: onBase.clone, taskBranch: 'task/T', base: 'main' }),
+    (e: unknown) => e instanceof Error && /main is checked out in your repo with uncommitted changes/.test(e.message),
+  );
+  assert.equal(gitOut(onBase.host, ['rev-parse', 'refs/heads/main']), baseTip, 'the base must not move');
+  assert.equal(gitOut(onBase.clone, ['rev-parse', 'task/T']), taskTip, 'the task branch must not be rewritten');
+  assert.equal(fs.readFileSync(path.join(onBase.host, 'f.txt'), 'utf8'), 'the human is mid-edit\n');
+
+  const offBase = makeScenario();
+  write(offBase.clone, 'added.txt', 'new\n');
+  commitAll(offBase.clone, 'task: add');
+  gitOut(offBase.host, ['checkout', '-qb', 'elsewhere']);
+  write(offBase.host, 'f.txt', 'the human is mid-edit\n');
+
+  const r = mergeToBase({ hostRepoDir: offBase.host, cloneRepoDir: offBase.clone, taskBranch: 'task/T', base: 'main' });
+  assert.equal(gitOut(offBase.host, ['rev-parse', 'refs/heads/main']), r.taskSha);
+  assert.equal(
+    fs.readFileSync(path.join(offBase.host, 'f.txt'), 'utf8'),
+    'the human is mid-edit\n',
+    'the worktree the human is working in is left exactly as it was',
+  );
+});
+
 // ---------------------------------------------------------------------------
 // Orchestrator#recomputeMergeability, over a real task row and clone: the two
 // resolution regressions as the app actually hits them.

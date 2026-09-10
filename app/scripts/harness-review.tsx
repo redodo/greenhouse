@@ -1760,7 +1760,7 @@ function integrateApi(): StubApi {
       }),
     mergeTask: async () => {
       throw new Error(
-        'main is checked out in the host repo with uncommitted changes; commit or stash them first',
+        'main is checked out in your repo with uncommitted changes; commit or stash them first',
       );
     },
   };
