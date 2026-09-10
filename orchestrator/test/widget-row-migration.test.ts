@@ -23,13 +23,13 @@ const UUID = 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee';
 // the submission it was rendering under. Written with the old schema by hand,
 // since openDb no longer creates that table.
 //
-// The ledger goes with it. `schema_migration` is what tells openDb the baseline
-// has already run, so a database that predates the ledger has no such table —
-// and that is exactly the database this seeds, since the point is to watch the
-// baseline migrate one.
-function seedOldDb(dir: string) {
+// The ledger table is dropped with it. `schema_migration` is what tells openDb
+// the baseline has already run, so a database predating the ledger has no such
+// table, and that is the database this function creates: the point of the test
+// is to watch the baseline migrate one.
+async function seedOldDb(dir: string) {
   const dbPath = path.join(dir, 'db.sqlite');
-  const db = openDb(dbPath);
+  const db = await openDb(dbPath);
   db.exec(`CREATE TABLE IF NOT EXISTS widget (
     id TEXT PRIMARY KEY, task_id TEXT NOT NULL, turn_id TEXT, label TEXT NOT NULL,
     url TEXT NOT NULL, height INTEGER NOT NULL, created_at INTEGER NOT NULL)`);
@@ -45,11 +45,11 @@ function seedOldDb(dir: string) {
   return dbPath;
 }
 
-test('a widget row is carried into the message it was rendering under', () => {
+test('a widget row is carried into the message it was rendering under', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'greenhouse-widget-mig-'));
-  const dbPath = seedOldDb(dir);
+  const dbPath = await seedOldDb(dir);
 
-  const db = openDb(dbPath); // the launch that migrates
+  const db = await openDb(dbPath); // the launch that migrates
   const body = db.prepare<Pick<MessageRow, 'body'>>(`SELECT body FROM message WHERE id='m1'`).get()!.body;
   // The reply keeps its own words, and the demo follows them.
   assert.match(body, /^Rebuilt the palette\./);
@@ -63,13 +63,13 @@ test('a widget row is carried into the message it was rendering under', () => {
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
-test('running it again adds nothing, because the table is already gone', () => {
+test('running it again adds nothing, because the table is already gone', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'greenhouse-widget-mig2-'));
-  const dbPath = seedOldDb(dir);
-  const first = openDb(dbPath);
+  const dbPath = await seedOldDb(dir);
+  const first = await openDb(dbPath);
   const once = first.prepare<Pick<MessageRow, 'body'>>(`SELECT body FROM message WHERE id='m1'`).get()!.body;
   first.close();
-  const second = openDb(dbPath);
+  const second = await openDb(dbPath);
   const twice = second.prepare<Pick<MessageRow, 'body'>>(`SELECT body FROM message WHERE id='m1'`).get()!.body;
   second.close();
   assert.equal(twice, once);
@@ -79,15 +79,15 @@ test('running it again adds nothing, because the table is already gone', () => {
 // The other half of idempotence, which the DROP alone does not give: a restored
 // backup still has the table, so the migration has to notice a reference it
 // already wrote rather than writing a second one.
-test('a row whose reference is already in the body is left alone', () => {
+test('a row whose reference is already in the body is left alone', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'greenhouse-widget-mig3-'));
-  const dbPath = seedOldDb(dir);
-  const db = openDb(dbPath);
+  const dbPath = await seedOldDb(dir);
+  const db = await openDb(dbPath);
   const body = db.prepare<Pick<MessageRow, 'body'>>(`SELECT body FROM message WHERE id='m1'`).get()!.body;
   db.close();
   // Put the table and the row back, the way restoring a backup over a migrated
   // DB would, and migrate again.
-  const again = openDb(dbPath);
+  const again = await openDb(dbPath);
   again.exec(`CREATE TABLE IF NOT EXISTS widget (
     id TEXT PRIMARY KEY, task_id TEXT NOT NULL, turn_id TEXT, label TEXT NOT NULL,
     url TEXT NOT NULL, height INTEGER NOT NULL, created_at INTEGER NOT NULL)`);
@@ -96,7 +96,7 @@ test('a row whose reference is already in the body is left alone', () => {
   ).run('w1', 't1', 'turn1', 'Sound palette', `attachment://widget/${UUID}.html`, 380, 2);
   again.close();
 
-  const third = openDb(dbPath);
+  const third = await openDb(dbPath);
   assert.equal(third.prepare<Pick<MessageRow, 'body'>>(`SELECT body FROM message WHERE id='m1'`).get()!.body, body);
   third.close();
   fs.rmSync(dir, { recursive: true, force: true });

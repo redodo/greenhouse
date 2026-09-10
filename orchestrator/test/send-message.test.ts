@@ -26,9 +26,9 @@ import { Orchestrator } from '../src/orchestrator.ts';
 import { ClaudeSession } from '../src/claude-session.ts';
 import type { MessageRow, TurnRow } from '../src/rows.ts';
 
-function makeOrch() {
+async function makeOrch() {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'greenhouse-sendmsg-test-'));
-  const orch = new Orchestrator({
+  const orch = await Orchestrator.open({
     dbPath: path.join(home, 'db.sqlite'),
     tasksRoot: path.join(home, 'tasks'),
     attachmentsDir: path.join(home, 'attachments'),
@@ -75,8 +75,8 @@ const queuedTurn = (orch: Orchestrator, taskId: string) =>
     .prepare<TurnRow>(`SELECT * FROM turn WHERE task_id=? AND status='queued' ORDER BY enqueued_at DESC`)
     .get(taskId);
 
-test('with no live session to inject into, a message queues as a human_message turn', () => {
-  const orch = makeOrch();
+test('with no live session to inject into, a message queues as a human_message turn', async () => {
+  const orch = await makeOrch();
   // WORKING and marked running, but with no live claude process: the container
   // is still building, or the orchestrator restarted since the session was
   // spawned. run_state 'running' also keeps the scheduler off the queued turn.
@@ -105,8 +105,8 @@ test('with no live session to inject into, a message queues as a human_message t
   orch.stop?.();
 });
 
-test('interrupt=true with no live session still only queues, and says so in the prompt', () => {
-  const orch = makeOrch();
+test('interrupt=true with no live session still only queues, and says so in the prompt', async () => {
+  const orch = await makeOrch();
   // Marked running but with no live claude process: a container still
   // building, a blocked task, the window between nudges. Nothing to cut short.
   const task = seedTask(orch);
@@ -123,8 +123,8 @@ test('interrupt=true with no live session still only queues, and says so in the 
   orch.stop?.();
 });
 
-test('sending to a paused request resumes it, in every composer mode', () => {
-  const orch = makeOrch();
+test('sending to a paused request resumes it, in every composer mode', async () => {
+  const orch = await makeOrch();
 
   const working = seedTask(orch, { paused: 1 });
   orch.sendMessage(working.id, 'go on');
@@ -140,8 +140,8 @@ test('sending to a paused request resumes it, in every composer mode', () => {
   orch.stop?.();
 });
 
-test('a request with no agent to speak to refuses the message', () => {
-  const orch = makeOrch();
+test('a request with no agent to speak to refuses the message', async () => {
+  const orch = await makeOrch();
   const task = seedTask(orch, { lifecycle: 'MERGED', run_state: 'idle' });
   assert.throws(() => orch.sendMessage(task.id, 'hello?'), /not running \(MERGED\)/);
   assert.equal(queuedTurn(orch, task.id), undefined);
@@ -157,7 +157,7 @@ test('interruptTurn is a no-op on a session with no turn in flight', () => {
 });
 
 test('interrupting a live turn ends it done (not FAILED, no nudge) and leaves the message turn queued', async () => {
-  const orch = makeOrch();
+  const orch = await makeOrch();
   const task = seedTask(orch, { run_state: 'idle' });
   orch.updateTask(task.id, { container: 'c1' });
   fs.mkdirSync(path.join(task.workspace_dir, 'repo'), { recursive: true });
@@ -244,8 +244,8 @@ function liveSession(orch: Orchestrator, taskId: string) {
   return { proc, session, ended };
 }
 
-test('a message to an agent mid-turn is written into that turn instead of queuing one', () => {
-  const orch = makeOrch();
+test('a message to an agent mid-turn is written into that turn instead of queuing one', async () => {
+  const orch = await makeOrch();
   const task = seedTask(orch);
   const { proc, session } = liveSession(orch, task.id);
 
@@ -269,7 +269,7 @@ test('a message to an agent mid-turn is written into that turn instead of queuin
 });
 
 test('a turn that had a message injected ends on its own result when nothing follows', async () => {
-  const orch = makeOrch();
+  const orch = await makeOrch();
   const task = seedTask(orch);
   const { proc, session, ended } = liveSession(orch, task.id);
   orch.sendMessage(task.id, 'one more thing');
@@ -285,7 +285,7 @@ test('a turn that had a message injected ends on its own result when nothing fol
 });
 
 test('a turn stays open for the follow-on turn an unread injection starts', async () => {
-  const orch = makeOrch();
+  const orch = await makeOrch();
   const task = seedTask(orch);
   const { proc, session, ended } = liveSession(orch, task.id);
   orch.sendMessage(task.id, 'one more thing');
@@ -304,8 +304,8 @@ test('a turn stays open for the follow-on turn an unread injection starts', asyn
   orch.stop?.();
 });
 
-test('a turn being ended by a terminal signal is not injected into', () => {
-  const orch = makeOrch();
+test('a turn being ended by a terminal signal is not injected into', async () => {
+  const orch = await makeOrch();
   const task = seedTask(orch);
   const { proc, session } = liveSession(orch, task.id);
   // What applySignal does the moment submit_for_review lands: the turn is on
@@ -322,7 +322,7 @@ test('a turn being ended by a terminal signal is not injected into', () => {
 });
 
 test('a message the session dies holding is re-queued as its own turn', async () => {
-  const orch = makeOrch();
+  const orch = await makeOrch();
   const task = seedTask(orch, { run_state: 'idle' });
   orch.updateTask(task.id, { container: 'c1' });
   fs.mkdirSync(path.join(task.workspace_dir, 'repo'), { recursive: true });
@@ -352,8 +352,8 @@ test('a message the session dies holding is re-queued as its own turn', async ()
   orch.stop?.();
 });
 
-test('a message loses the race with the agent handing the request back', () => {
-  const orch = makeOrch();
+test('a message loses the race with the agent handing the request back', async () => {
+  const orch = await makeOrch();
   // The agent called submit_for_review between the pane's last render and the
   // click: the app keeps the human's text and says so rather than sending it.
   const task = seedTask(orch, { lifecycle: 'AWAITING_REVIEW' });

@@ -85,13 +85,13 @@ const { Orchestrator } = await import('../src/orchestrator.ts');
 
 // An Orchestrator with its own settings file and an imageDir that DOES hold a
 // Containerfile, so the ensureImage branch is live.
-function makeOrch() {
+async function makeOrch() {
   ctl.reset();
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'claude-pin-test-'));
   const imageDir = path.join(home, 'image');
   fs.mkdirSync(imageDir);
   fs.writeFileSync(path.join(imageDir, 'Containerfile'), 'FROM scratch\n');
-  const orch = new Orchestrator({
+  const orch = await Orchestrator.open({
     dbPath: path.join(home, 'db.sqlite'),
     tasksRoot: path.join(home, 'tasks'),
     attachmentsDir: path.join(home, 'attachments'),
@@ -104,13 +104,13 @@ function makeOrch() {
 const readPin = (f: string) => (fs.existsSync(f) ? JSON.parse(fs.readFileSync(f, 'utf8')).claudeCodeVersion : undefined);
 
 test('the first resolve pins npm\'s latest and persists it', async () => {
-  const { orch, settingsFile } = makeOrch();
+  const { orch, settingsFile } = await makeOrch();
   assert.equal(await orch.claudeCodeVersion(), '2.1.220');
   assert.equal(readPin(settingsFile)!, '2.1.220');
 });
 
 test('an existing pin is reused verbatim, however far npm has moved on', async () => {
-  const { orch, settingsFile } = makeOrch();
+  const { orch, settingsFile } = await makeOrch();
   await orch.claudeCodeVersion(); // pins 2.1.220
   ctl.latest = '3.0.0';
   // The point of pinning: a task built later reinstalls the SAME CLI. Noticing
@@ -121,7 +121,7 @@ test('an existing pin is reused verbatim, however far npm has moved on', async (
 });
 
 test('an unreachable registry yields no pin, and never persists one', async () => {
-  const { orch, settingsFile } = makeOrch();
+  const { orch, settingsFile } = await makeOrch();
   ctl.registryError = new Error('npm registry fetch failed: HTTP 503');
   // '' → the Containerfile falls back to an unpinned `latest`. A task launch
   // must not fail because npm is down, and '' must not be recorded as a choice:
@@ -133,7 +133,7 @@ test('an unreachable registry yields no pin, and never persists one', async () =
 });
 
 test('the Update action re-pins to the new latest and rebuilds with it', async () => {
-  const { orch, settingsFile } = makeOrch();
+  const { orch, settingsFile } = await makeOrch();
   await orch.claudeCodeVersion(); // pinned at 2.1.220
   ctl.latest = '2.2.0';
 
@@ -145,7 +145,7 @@ test('the Update action re-pins to the new latest and rebuilds with it', async (
 });
 
 test('a failed Update keeps the existing pin instead of unpinning it', async () => {
-  const { orch, settingsFile } = makeOrch();
+  const { orch, settingsFile } = await makeOrch();
   await orch.claudeCodeVersion(); // pinned at 2.1.220
   ctl.registryError = new Error('getaddrinfo ENOTFOUND registry.npmjs.org');
 
@@ -156,7 +156,7 @@ test('a failed Update keeps the existing pin instead of unpinning it', async () 
 });
 
 test('a failed rebuild is reported as the status error, not thrown', async () => {
-  const { orch, settingsFile } = makeOrch();
+  const { orch, settingsFile } = await makeOrch();
   await orch.claudeCodeVersion(); // pinned at 2.1.220
   ctl.latest = '2.2.0';
   ctl.buildError = new Error('podman build failed (image x): no space left on device');
@@ -172,7 +172,7 @@ test('a failed rebuild is reported as the status error, not thrown', async () =>
 // The automatic update: the periodic check finds the image behind npm and, with
 // claudeAutoUpdate on (the default), does what the Update button would.
 test('the check installs a newer release by itself while auto-update is on', async () => {
-  const { orch, settingsFile } = makeOrch();
+  const { orch, settingsFile } = await makeOrch();
   await orch.claudeCodeVersion(); // pinned at 2.1.220
   ctl.installed = '2.1.220';
   ctl.latest = '2.2.0';
@@ -186,7 +186,7 @@ test('the check installs a newer release by itself while auto-update is on', asy
 });
 
 test('the check only reports a newer release while auto-update is off', async () => {
-  const { orch, settingsFile } = makeOrch();
+  const { orch, settingsFile } = await makeOrch();
   await orch.claudeCodeVersion(); // pinned at 2.1.220
   orch.saveSettings({ claudeAutoUpdate: false });
   ctl.installed = '2.1.220';
@@ -199,7 +199,7 @@ test('the check only reports a newer release while auto-update is off', async ()
 });
 
 test('switching auto-update on applies a waiting update at once', async () => {
-  const { orch, settingsFile } = makeOrch();
+  const { orch, settingsFile } = await makeOrch();
   await orch.claudeCodeVersion(); // pinned at 2.1.220
   orch.saveSettings({ claudeAutoUpdate: false });
   ctl.installed = '2.1.220';
@@ -216,7 +216,7 @@ test('switching auto-update on applies a waiting update at once', async () => {
 });
 
 test('an automatic update that did not take is not retried every poll', async () => {
-  const { orch, settingsFile } = makeOrch();
+  const { orch, settingsFile } = await makeOrch();
   await orch.claudeCodeVersion(); // pinned at 2.1.220
   ctl.installed = '2.1.220';
   ctl.latest = '2.2.0';
@@ -240,7 +240,7 @@ test('an automatic update that did not take is not retried every poll', async ()
 });
 
 test('a second update request joins the rebuild already running', async () => {
-  const { orch } = makeOrch();
+  const { orch } = await makeOrch();
   await orch.claudeCodeVersion(); // pinned at 2.1.220
   ctl.installed = '2.1.220';
   ctl.latest = '2.2.0';

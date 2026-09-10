@@ -23,9 +23,9 @@ function git(repo: string, ...args: string[]) {
 }
 
 /** An orchestrator over a repo with a `main` branch and an `origin/preview`. */
-function makeOrch() {
+async function makeOrch() {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'greenhouse-basebranch-test-'));
-  const orch = new Orchestrator({
+  const orch = await Orchestrator.open({
     dbPath: path.join(home, 'db.sqlite'),
     tasksRoot: path.join(home, 'tasks'),
     attachmentsDir: path.join(home, 'attachments'),
@@ -45,8 +45,8 @@ function makeOrch() {
   return { orch, projectId: project.id, repo, sha: git(repo, 'rev-parse', 'HEAD') };
 }
 
-test('a request whose base branch is not in the repository is refused, by name', () => {
-  const { orch, projectId } = makeOrch();
+test('a request whose base branch is not in the repository is refused, by name', async () => {
+  const { orch, projectId } = await makeOrch();
   assert.throws(
     () => orch.createTask({ projectId, title: 't', requestText: 'go', baseBranch: 'mian' }),
     /no such base branch in the repository: mian/,
@@ -58,8 +58,8 @@ test('a request whose base branch is not in the repository is refused, by name',
   assert.deepEqual(orch.listTasks(), []); // nothing was written before the check
 });
 
-test('a tip is checked the same way, and only when one was named', () => {
-  const { orch, projectId } = makeOrch();
+test('a tip is checked the same way, and only when one was named', async () => {
+  const { orch, projectId } = await makeOrch();
   assert.throws(
     () => orch.createTask({
       projectId, title: 't', requestText: 'go', baseBranch: 'main', tip: 'feture',
@@ -74,8 +74,8 @@ test('a tip is checked the same way, and only when one was named', () => {
   assert.equal(orch.requireTask(noTip).tip, null);
 });
 
-test('a remote-tracking branch and a commit sha both count as existing', () => {
-  const { orch, projectId, sha } = makeOrch();
+test('a remote-tracking branch and a commit sha both count as existing', async () => {
+  const { orch, projectId, sha } = await makeOrch();
   const remote = orch.createTask({
     projectId, title: 't', requestText: 'go', baseBranch: 'origin/preview',
   });
@@ -84,8 +84,8 @@ test('a remote-tracking branch and a commit sha both count as existing', () => {
   assert.equal(orch.requireTask(pinned).base_branch, sha);
 });
 
-test('a tag counts as existing too (the clone fetches tags)', () => {
-  const { orch, projectId, repo } = makeOrch();
+test('a tag counts as existing too (the clone fetches tags)', async () => {
+  const { orch, projectId, repo } = await makeOrch();
   git(repo, 'tag', '-a', 'v1', '-m', 'v1');
   const id = orch.createTask({ projectId, title: 't', requestText: 'go', baseBranch: 'v1' });
   assert.equal(orch.requireTask(id).base_branch, 'v1');
@@ -98,8 +98,8 @@ test('a tag counts as existing too (the clone fetches tags)', () => {
 // the clone-side `rev-parse --verify` in entrypoint.sh passes any well-formed
 // 40-hex sha without requiring the object, so nothing between here and `git
 // checkout` would catch it. Refuse it in the form instead, saying why.
-test('a commit no branch, tag or remote-tracking ref contains is refused', () => {
-  const { orch, projectId, repo } = makeOrch();
+test('a commit no branch, tag or remote-tracking ref contains is refused', async () => {
+  const { orch, projectId, repo } = await makeOrch();
   git(repo, 'checkout', '-q', '-b', 'doomed');
   git(repo, 'commit', '-q', '--allow-empty', '-m', 'orphaned');
   const orphan = git(repo, 'rev-parse', 'HEAD');
@@ -125,8 +125,8 @@ test('a commit no branch, tag or remote-tracking ref contains is refused', () =>
 // What the container is handed is the stored spelling, and `git rev-parse
 // "main "` resolves nothing there — validating the trimmed name but storing
 // the typed one made a trailing space fatal one container later.
-test('a base branch is stored trimmed, in both compose paths', () => {
-  const { orch, projectId } = makeOrch();
+test('a base branch is stored trimmed, in both compose paths', async () => {
+  const { orch, projectId } = await makeOrch();
   const id = orch.createTask({
     projectId, title: 't', requestText: 'go', baseBranch: ' main ', tip: ' feature ',
   });
@@ -137,8 +137,8 @@ test('a base branch is stored trimmed, in both compose paths', () => {
   assert.equal(orch.requireTask(draft).base_branch, 'main');
 });
 
-test('sending a draft whose base branch has since been deleted leaves it a draft', () => {
-  const { orch, projectId, repo } = makeOrch();
+test('sending a draft whose base branch has since been deleted leaves it a draft', async () => {
+  const { orch, projectId, repo } = await makeOrch();
   const id = orch.createDraft({ projectId });
   orch.updateDraft(id, { requestText: 'go', baseBranch: 'feature' });
   git(repo, 'branch', '-D', 'feature');
@@ -158,8 +158,8 @@ test('sending a draft whose base branch has since been deleted leaves it a draft
   assert.equal(orch.requireTask(id).lifecycle, 'QUEUED');
 });
 
-test('a new project starts out remembering the branch its repo has checked out', () => {
-  const { orch, projectId } = makeOrch();
+test('a new project starts out remembering the branch its repo has checked out', async () => {
+  const { orch, projectId } = await makeOrch();
   // Which is what both compose forms default their base branch to. Without it
   // they fall back to `origin/master`, a branch this repo (and plenty of real
   // ones) does not have, and the check above would refuse the first request
@@ -168,8 +168,8 @@ test('a new project starts out remembering the branch its repo has checked out',
   assert.equal(orch.requireTask(orch.createDraft({ projectId })).base_branch, 'main');
 });
 
-test('checkRef answers the compose form the same question, and never throws', () => {
-  const { orch, repo, sha } = makeOrch();
+test('checkRef answers the compose form the same question, and never throws', async () => {
+  const { orch, repo, sha } = await makeOrch();
   const gitDir = path.join(repo, '.git');
   for (const ref of ['main', 'feature', 'origin/preview', sha]) {
     assert.deepEqual(orch.checkRef(gitDir, ref), { valid: true }, ref);

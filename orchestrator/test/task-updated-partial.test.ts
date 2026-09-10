@@ -23,9 +23,9 @@ import os from 'node:os';
 import path from 'node:path';
 import { Orchestrator } from '../src/orchestrator.ts';
 
-function makeOrch() {
+async function makeOrch() {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'greenhouse-partial-test-'));
-  const orch = new Orchestrator({
+  const orch = await Orchestrator.open({
     dbPath: path.join(home, 'db.sqlite'),
     tasksRoot: path.join(home, 'tasks'),
     attachmentsDir: path.join(home, 'attachments'),
@@ -52,8 +52,8 @@ function seedTask(orch: Orchestrator, { id = 'part0001', lifecycle = 'WORKING' }
   return id;
 }
 
-test('the first event carries the whole row, the next ones withhold what did not change', () => {
-  const { orch, events } = makeOrch();
+test('the first event carries the whole row, the next ones withhold what did not change', async () => {
+  const { orch, events } = await makeOrch();
   const id = seedTask(orch, { lifecycle: 'DRAFT' });
 
   orch.emitTask(id);
@@ -79,8 +79,8 @@ test('the first event carries the whole row, the next ones withhold what did not
   assert.ok(JSON.stringify(events[1]).length < 2048, `partial row is ${JSON.stringify(events[1]).length} bytes`);
 });
 
-test('what the app is handed drops the columns it cannot use, in the list and in events', () => {
-  const { orch, events } = makeOrch();
+test('what the app is handed drops the columns it cannot use, in the list and in events', async () => {
+  const { orch, events } = await makeOrch();
   const working = seedTask(orch, { id: 'part000w' }); // request already in the conversation
   const draft = seedTask(orch, { id: 'part000d', lifecycle: 'DRAFT' }); // still being composed
   const asking = seedTask(orch, { id: 'part000c', lifecycle: 'CLARIFYING' });
@@ -109,8 +109,8 @@ test('what the app is handed drops the columns it cannot use, in the list and in
   assert.ok(JSON.stringify(events[0]).length < 2048, `first event is ${JSON.stringify(events[0]).length} bytes`);
 });
 
-test('a fat column that changes is on the wire again, with a new revision', () => {
-  const { orch, events } = makeOrch();
+test('a fat column that changes is on the wire again, with a new revision', async () => {
+  const { orch, events } = await makeOrch();
   // CLARIFYING, because that's the lifecycle a pending payload is sent for at all
   // (the legacy questions fallback) — and where ask_human leaves the task.
   const id = seedTask(orch, { lifecycle: 'CLARIFYING' });
@@ -132,8 +132,8 @@ test('a fat column that changes is on the wire again, with a new revision', () =
   assert.equal((events[3].bulk_rev as Record<string, number>).pending_payload, 1);
 });
 
-test('a write before the first event is not lost: that event carries it anyway', () => {
-  const { orch, events } = makeOrch();
+test('a write before the first event is not lost: that event carries it anyway', async () => {
+  const { orch, events } = await makeOrch();
   const id = seedTask(orch, { lifecycle: 'DRAFT' });
   orch.updateTask(id, { request_text: 'rewritten before anyone was listening' });
   orch.emitTask(id);
@@ -141,7 +141,7 @@ test('a write before the first event is not lost: that event carries it anyway',
 });
 
 test('revisions are per task, and a deleted task stops being tracked', async () => {
-  const { orch, events } = makeOrch();
+  const { orch, events } = await makeOrch();
   const a = seedTask(orch, { id: 'part000a', lifecycle: 'DRAFT' });
   const b = seedTask(orch, { id: 'part000b', lifecycle: 'DRAFT' });
   orch.emitTask(a);

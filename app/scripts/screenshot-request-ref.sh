@@ -53,7 +53,7 @@ if (fs.existsSync(config.dbPath)) {
       fs.copyFileSync(config.dbPath + suffix, path.join(dir, 'db.sqlite' + suffix));
     }
   }
-  const orch = new Orchestrator({ dbPath: path.join(dir, 'db.sqlite'), tasksRoot: path.join(dir, 'tasks') });
+  const orch = await Orchestrator.open({ dbPath: path.join(dir, 'db.sqlite'), tasksRoot: path.join(dir, 'tasks') });
   orch.watcher.watch = () => {};
   const found = orch.resolveRequestRefs([CITED]);
   fs.rmSync(dir, { recursive: true, force: true });

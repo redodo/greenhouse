@@ -20,9 +20,9 @@ mock.module(podmanUrl, { namedExports: { ...podman, rmWorkspace: async () => {} 
 
 const { Orchestrator } = await import('../src/orchestrator.ts');
 
-function makeOrch(names: string[]) {
+async function makeOrch(names: string[]) {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'greenhouse-reorder-test-'));
-  const orch = new Orchestrator({
+  const orch = await Orchestrator.open({
     dbPath: path.join(home, 'db.sqlite'),
     tasksRoot: path.join(home, 'tasks'),
     attachmentsDir: path.join(home, 'attachments'),
@@ -42,8 +42,8 @@ function makeOrch(names: string[]) {
   return { orch, ids, updated, rail: () => orch.listProjects().map((p) => p.name) };
 }
 
-test('drops a project at an absolute position, announcing only what moved', () => {
-  const { orch, ids, updated, rail } = makeOrch(['a', 'b', 'c', 'd']);
+test('drops a project at an absolute position, announcing only what moved', async () => {
+  const { orch, ids, updated, rail } = await makeOrch(['a', 'b', 'c', 'd']);
   assert.deepEqual(rail(), ['a', 'b', 'c', 'd']);
 
   // Dragged from the top down to the third slot: the two it crossed close up
@@ -63,8 +63,8 @@ test('drops a project at an absolute position, announcing only what moved', () =
   assert.deepEqual(updated, [ids[0], ids[1], ids[2]]);
 });
 
-test('ignores a position that is not a slot, and a project that is already in it', () => {
-  const { orch, ids, updated, rail } = makeOrch(['a', 'b', 'c']);
+test('ignores a position that is not a slot, and a project that is already in it', async () => {
+  const { orch, ids, updated, rail } = await makeOrch(['a', 'b', 'c']);
   for (const index of [-1, 3, 99]) orch.reorderProject(ids[0], index);
   orch.reorderProject(ids[1], 1);
   orch.reorderProject('no-such-project', 0);
@@ -72,8 +72,8 @@ test('ignores a position that is not a slot, and a project that is already in it
   assert.deepEqual(updated, []);
 });
 
-test('steps one slot at a time from the keyboard, and stops at either end', () => {
-  const { orch, ids, rail } = makeOrch(['a', 'b', 'c']);
+test('steps one slot at a time from the keyboard, and stops at either end', async () => {
+  const { orch, ids, rail } = await makeOrch(['a', 'b', 'c']);
   orch.moveProject(ids[2], -1);
   assert.deepEqual(rail(), ['a', 'c', 'b']);
   orch.moveProject(ids[2], -1);
@@ -87,7 +87,7 @@ test('steps one slot at a time from the keyboard, and stops at either end', () =
 });
 
 test('closes the gap a deleted project leaves in the ranking', async () => {
-  const { orch, ids, rail } = makeOrch(['a', 'b', 'c', 'd']);
+  const { orch, ids, rail } = await makeOrch(['a', 'b', 'c', 'd']);
   await orch.deleteProject(ids[1]);
   assert.deepEqual(
     orch.listProjects().map((p) => p.sort_order),

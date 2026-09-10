@@ -36,8 +36,8 @@ is imported through a wrapper in that directory, never from a module
 ## Prerequisites
 
 - **Bun** installed — package manager + tooling runtime (see toolchain note).
-- System `node` on PATH — runs the orchestrator server. Node **22.18+**: the
-  server is TypeScript that nothing compiles, and 22.18 is where node started
+- System `node` on PATH, which runs the orchestrator server. Node **22.18+**:
+  the server is TypeScript that nothing compiles, and 22.18 is where node started
   stripping types by default.
 - A Claude subscription login, configured in-app under **Configuration → Accounts**.
   The same login runs requests and reads usage limits.

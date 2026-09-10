@@ -57,11 +57,11 @@ mock.module(podmanUrl, {
 
 const { Orchestrator } = await import('../src/orchestrator.ts');
 
-function makeOrch(settings: any = {}) {
+async function makeOrch(settings: any = {}) {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'greenhouse-cpus-test-'));
   const settingsFile = path.join(home, 'settings.json');
   fs.writeFileSync(settingsFile, JSON.stringify(settings));
-  const orch = new Orchestrator({
+  const orch = await Orchestrator.open({
     dbPath: path.join(home, 'db.sqlite'),
     tasksRoot: path.join(home, 'tasks'),
     imageDir: path.join(home, 'image-no-containerfile'), // no Containerfile -> skip ensureImage
@@ -100,24 +100,24 @@ function cpusFlag(argv: string[]) {
   return Number(argv[i + 1]);
 }
 
-test('the human\'s allowance overrides the default, fractions included', () => {
-  assert.equal(makeOrch({ agentCpus: '1.5' }).agentCpus(), 1.5);
-  assert.equal(makeOrch({ agentCpus: '4' }).agentCpus(), 4);
+test('the human\'s allowance overrides the default, fractions included', async () => {
+  assert.equal((await makeOrch({ agentCpus: '1.5' })).agentCpus(), 1.5);
+  assert.equal((await makeOrch({ agentCpus: '4' })).agentCpus(), 4);
 });
 
-test('an unset allowance is every core the host has', () => {
+test('an unset allowance is every core the host has', async () => {
   // Not "no flag": `podman update --cpus` can tighten and loosen an existing
   // quota but cannot clear one, so a container created without a quota could
   // only gain the human's limit by being recreated.
-  assert.equal(makeOrch().agentCpus(), os.cpus().length);
+  assert.equal((await makeOrch()).agentCpus(), os.cpus().length);
   // Nonsense in the settings file falls back the same way, rather than sending
   // podman a NaN.
-  assert.equal(makeOrch({ agentCpus: 'lots' }).agentCpus(), os.cpus().length);
-  assert.equal(makeOrch({ agentCpus: '0' }).agentCpus(), os.cpus().length);
+  assert.equal((await makeOrch({ agentCpus: 'lots' })).agentCpus(), os.cpus().length);
+  assert.equal((await makeOrch({ agentCpus: '0' })).agentCpus(), os.cpus().length);
 });
 
 test('a fresh container is created with the allowance', async () => {
-  const orch = makeOrch({ agentCpus: '2.5' });
+  const orch = await makeOrch({ agentCpus: '2.5' });
   const task = seedTask(orch);
   ctl.reset();
 
@@ -127,7 +127,7 @@ test('a fresh container is created with the allowance', async () => {
 });
 
 test('an existing container is updated to the current allowance', async () => {
-  const orch = makeOrch({ agentCpus: '3' });
+  const orch = await makeOrch({ agentCpus: '3' });
   const task = seedTask(orch, { container: 'greenhouse-cpus0001' });
   ctl.reset({ running: true });
 

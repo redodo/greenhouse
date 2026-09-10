@@ -244,10 +244,18 @@ export type HostPortRow = {
   created_at: number;
 };
 
-// The migration ledger (db.ts's CHAIN): one row per migration that has been
-// applied to this database, written in the same transaction as the migration
-// itself. Not part of the application's data, but read like any other table.
+// The migration ledger. Kysely's `Migrator` creates and writes both of these
+// tables and defines their columns, including the ISO-8601 string in
+// `timestamp`, where the rest of this schema stores epoch milliseconds. They are
+// not application data, but they are tables in this database, so they are typed
+// like any other.
 export type SchemaMigrationRow = {
   name: string;
-  applied_at: number;
+  timestamp: string; // ISO 8601, written by the migrator
+};
+
+// One row, `migration_lock`, which the migrator locks while it runs.
+export type SchemaMigrationLockRow = {
+  id: string;
+  is_locked: number;
 };

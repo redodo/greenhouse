@@ -16,9 +16,9 @@ import path from 'node:path';
 import { Orchestrator } from '../src/orchestrator.ts';
 import type { SignalRow, TurnRow } from '../src/rows.ts';
 
-function makeOrch() {
+async function makeOrch() {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'greenhouse-sideq-test-'));
-  const orch = new Orchestrator({
+  const orch = await Orchestrator.open({
     dbPath: path.join(home, 'db.sqlite'),
     tasksRoot: path.join(home, 'tasks'),
     attachmentsDir: path.join(home, 'attachments'),
@@ -45,8 +45,8 @@ function seedTask(orch: Orchestrator, { lifecycle = 'AWAITING_REVIEW' }: any = {
 
 const ANCHOR = { file: 'orchestrator/src/proxy.js', startLine: 207, endLine: 210, snippet: '// two proxies are merged' };
 
-test('asking queues a side_question turn and leaves the request untouched', () => {
-  const orch = makeOrch();
+test('asking queues a side_question turn and leaves the request untouched', async () => {
+  const orch = await makeOrch();
   const before = seedTask(orch);
 
   const { questionId, turnId } = orch.askSideQuestion({
@@ -74,8 +74,8 @@ test('asking queues a side_question turn and leaves the request untouched', () =
   orch.stop?.();
 });
 
-test('the agent answer lands in the chat, linked to its turn, and marks the request unread', () => {
-  const orch = makeOrch();
+test('the agent answer lands in the chat, linked to its turn, and marks the request unread', async () => {
+  const orch = await makeOrch();
   const task = seedTask(orch);
   const { questionId, turnId } = orch.askSideQuestion({ taskId: task.id, ...ANCHOR, body: 'why?' });
   orch.updateTurn(turnId, { status: 'running', started_at: Date.now() });
@@ -100,8 +100,8 @@ test('the agent answer lands in the chat, linked to its turn, and marks the requ
   orch.stop?.();
 });
 
-test('the running turn is published for the in-container tool gate', () => {
-  const orch = makeOrch();
+test('the running turn is published for the in-container tool gate', async () => {
+  const orch = await makeOrch();
   const task = seedTask(orch);
   const { turnId } = orch.askSideQuestion({ taskId: task.id, ...ANCHOR, body: 'why?' });
 
@@ -116,8 +116,8 @@ test('the running turn is published for the in-container tool gate', () => {
   orch.stop?.();
 });
 
-test('a submit or ask_human during a side-question turn is refused, not applied', () => {
-  const orch = makeOrch();
+test('a submit or ask_human during a side-question turn is refused, not applied', async () => {
+  const orch = await makeOrch();
   const task = seedTask(orch);
   const { turnId } = orch.askSideQuestion({ taskId: task.id, ...ANCHOR, body: 'why?' });
   orch.updateTurn(turnId, { status: 'running', started_at: Date.now() });
@@ -140,8 +140,8 @@ test('a submit or ask_human during a side-question turn is refused, not applied'
   orch.stop?.();
 });
 
-test('answering a side question cannot end a work turn either', () => {
-  const orch = makeOrch();
+test('answering a side question cannot end a work turn either', async () => {
+  const orch = await makeOrch();
   const task = seedTask(orch);
   const { questionId } = orch.askSideQuestion({ taskId: task.id, ...ANCHOR, body: 'why?' });
   const work = orch.enqueueTurn(task.id, 'review_batch', 'address the review');
@@ -155,8 +155,8 @@ test('answering a side question cannot end a work turn either', () => {
   orch.stop?.();
 });
 
-test('re-asking the same lines continues that chat instead of forking a new one', () => {
-  const orch = makeOrch();
+test('re-asking the same lines continues that chat instead of forking a new one', async () => {
+  const orch = await makeOrch();
   const task = seedTask(orch);
   const first = orch.askSideQuestion({ taskId: task.id, ...ANCHOR, body: 'why?' });
   const again = orch.askSideQuestion({ taskId: task.id, ...ANCHOR, body: 'and if they conflict?' });
@@ -172,8 +172,8 @@ test('re-asking the same lines continues that chat instead of forking a new one'
   orch.stop?.();
 });
 
-test('a side-question turn that fails reports into the chat, not onto the request', () => {
-  const orch = makeOrch();
+test('a side-question turn that fails reports into the chat, not onto the request', async () => {
+  const orch = await makeOrch();
   const task = seedTask(orch);
   const work = orch.enqueueTurn(task.id, 'review_batch', 'address the review');
   const { turnId } = orch.askSideQuestion({ taskId: task.id, ...ANCHOR, body: 'why?' });
@@ -200,8 +200,8 @@ test('a side-question turn that fails reports into the chat, not onto the reques
   });
 });
 
-test('an integrated request has no agent left to ask', () => {
-  const orch = makeOrch();
+test('an integrated request has no agent left to ask', async () => {
+  const orch = await makeOrch();
   const task = seedTask(orch, { lifecycle: 'MERGED' });
   assert.throws(
     () => orch.askSideQuestion({ taskId: task.id, ...ANCHOR, body: 'why?' }),
@@ -212,7 +212,7 @@ test('an integrated request has no agent left to ask', () => {
 });
 
 test('deleting a request takes its side questions with it', async () => {
-  const orch = makeOrch();
+  const orch = await makeOrch();
   const task = seedTask(orch);
   orch.askSideQuestion({ taskId: task.id, ...ANCHOR, body: 'why?' });
   orch.destroyTask = async () => {}; // no container/workspace to tear down here

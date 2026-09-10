@@ -15,7 +15,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { Orchestrator } from '../src/orchestrator.ts';
 
-function makeOrch(stored?: Record<string, unknown>) {
+async function makeOrch(stored?: Record<string, unknown>) {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'greenhouse-model-defaults-test-'));
   const repo = path.join(home, 'repo');
   fs.mkdirSync(repo, { recursive: true });
@@ -29,7 +29,7 @@ function makeOrch(stored?: Record<string, unknown>) {
   });
   const settingsFile = path.join(home, 'settings.json');
   if (stored) fs.writeFileSync(settingsFile, JSON.stringify(stored));
-  const orch = new Orchestrator({
+  const orch = await Orchestrator.open({
     dbPath: path.join(home, 'db.sqlite'),
     tasksRoot: path.join(home, 'tasks'),
     attachmentsDir: path.join(home, 'attachments'),
@@ -52,8 +52,8 @@ function createTask(orch: Orchestrator, gitDir: string, picked: { model?: string
   return orch.requireTask(id);
 }
 
-test('a fresh install runs a request at opus/medium', () => {
-  const { orch, gitDir } = makeOrch();
+test('a fresh install runs a request at opus/medium', async () => {
+  const { orch, gitDir } = await makeOrch();
   assert.equal(orch.getConfig().settings.model, 'opus');
   assert.equal(orch.getConfig().settings.effort, 'medium');
 
@@ -62,8 +62,8 @@ test('a fresh install runs a request at opus/medium', () => {
   assert.equal(task.effort, 'medium');
 });
 
-test('an install left on the old "default" entry reads as opus/medium too', () => {
-  const { orch, gitDir } = makeOrch({ model: '', effort: '', theme: 'green' });
+test('an install left on the old "default" entry reads as opus/medium too', async () => {
+  const { orch, gitDir } = await makeOrch({ model: '', effort: '', theme: 'green' });
   assert.equal(orch.getConfig().settings.model, 'opus');
   assert.equal(orch.getConfig().settings.effort, 'medium');
   assert.equal(orch.getConfig().settings.theme, 'green', 'the rest of the file is untouched');
@@ -73,8 +73,8 @@ test('an install left on the old "default" entry reads as opus/medium too', () =
   assert.equal(task.effort, 'medium');
 });
 
-test('the configured default, and then the request, each override what is below it', () => {
-  const { orch, gitDir } = makeOrch({ model: 'sonnet', effort: 'high' });
+test('the configured default, and then the request, each override what is below it', async () => {
+  const { orch, gitDir } = await makeOrch({ model: 'sonnet', effort: 'high' });
   assert.deepEqual(
     [orch.getConfig().settings.model, orch.getConfig().settings.effort],
     ['sonnet', 'high'],
@@ -88,8 +88,8 @@ test('the configured default, and then the request, each override what is below 
 });
 
 for (const vendor of ['claude', 'codex'] as const) {
-  test(`${vendor} rejects a model from the other vendor before starting a request`, () => {
-    const { orch, gitDir } = makeOrch();
+  test(`${vendor} rejects a model from the other vendor before starting a request`, async () => {
+    const { orch, gitDir } = await makeOrch();
     orch.accounts = vendor === 'claude'
       ? [{ id: 'account', type: 'login', accessToken: 'test', refreshToken: 'test', expiresAt: 0 }]
       : [{ id: 'account', type: 'codex', accountId: 'test', accessToken: 'test', refreshToken: 'test', expiresAt: 0 }];
@@ -110,7 +110,7 @@ for (const vendor of ['claude', 'codex'] as const) {
   });
 }
 
-test('Claude still accepts an explicit versioned model identifier', () => {
-  const { orch, gitDir } = makeOrch();
+test('Claude still accepts an explicit versioned model identifier', async () => {
+  const { orch, gitDir } = await makeOrch();
   assert.equal(createTask(orch, gitDir, { model: 'claude-opus-5' }).model, 'claude-opus-5');
 });

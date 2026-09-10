@@ -268,13 +268,13 @@ test('storeActivityImageFile refuses what it cannot store', async () => {
   assert.deepEqual(stored(), [], 'and no scratch file is left behind by any of them');
 });
 
-test('the snapshot Adopt/Merge keeps has the steps, but not their pictures', (t) => {
+test('the snapshot Adopt/Merge keeps has the steps, but not their pictures', async (t) => {
   // persistActivity freezes the feed into the DB just before destroyTask wipes
   // the workspace. The pictures are IN that workspace, so a snapshot that kept
   // pointing at them would be a dead reference — and keeping them for the life of
   // the install is exactly what a request's screenshots are not for.
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'greenhouse-persist-act-'));
-  const orch = new Orchestrator({
+  const orch = await Orchestrator.open({
     dbPath: path.join(home, 'db.sqlite'),
     tasksRoot: path.join(home, 'tasks'),
     attachmentsDir: path.join(home, 'attachments'),

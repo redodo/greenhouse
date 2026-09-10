@@ -20,8 +20,8 @@ import { parseGitHubRemote } from '../src/github.ts';
 import type { CodeSource } from '../src/orchestrator.ts';
 import type { PullRequest } from '../src/github.ts';
 
-function makeOrch(home: string) {
-  const orch = new Orchestrator({
+async function makeOrch(home: string) {
+  const orch = await Orchestrator.open({
     dbPath: path.join(home, 'db.sqlite'),
     tasksRoot: path.join(home, 'tasks'),
     attachmentsDir: path.join(home, 'attachments'),
@@ -128,7 +128,7 @@ test('a project carries its parsed GitHub remote, and a non-GitHub one carries n
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'gh-remote-'));
   const repo = path.join(home, 'repo');
   seedRepo(repo);
-  const orch = makeOrch(home);
+  const orch = await makeOrch(home);
   const project = orch.createProject({ name: 'Widgets', hostGitDir: repo });
   assert.equal(project.github!.slug, 'github.com/acme/widgets');
   assert.equal(orch.prsEnabledFor(project), true); // default-on, ANDed with the remote
@@ -146,7 +146,7 @@ test('a draft is its own state, and the list is newest-opened first', async () =
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'gh-list-'));
   const repo = path.join(home, 'repo');
   seedRepo(repo);
-  const orch = makeOrch(home);
+  const orch = await makeOrch(home);
   const project = orch.createProject({ name: 'Widgets', hostGitDir: repo });
   const bin = stubGh(
     home,
@@ -177,7 +177,7 @@ test('an open PR older than the recency page is still listed', async () => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'gh-open-'));
   const repo = path.join(home, 'repo');
   seedRepo(repo);
-  const orch = makeOrch(home);
+  const orch = await makeOrch(home);
   const project = orch.createProject({ name: 'Widgets', hostGitDir: repo });
   // A repo that merges a lot: the newest-first page is all merges, and the human's
   // own months-old draft and open PR sit far below its cap.
@@ -220,7 +220,7 @@ test('a missing gh, and an unhappy one, report themselves instead of spinning', 
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'gh-missing-'));
   const repo = path.join(home, 'repo');
   seedRepo(repo);
-  const orch = makeOrch(home);
+  const orch = await makeOrch(home);
   const project = orch.createProject({ name: 'Widgets', hostGitDir: repo });
 
   // No `gh` anywhere on PATH.
@@ -250,7 +250,7 @@ test('a PR resolves to a base…head diff and its own commits, read-only', async
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'gh-review-'));
   const repo = path.join(home, 'repo');
   const { baseSha, headSha } = seedRepo(repo);
-  const orch = makeOrch(home);
+  const orch = await makeOrch(home);
   const project = orch.createProject({ name: 'Widgets', hostGitDir: repo });
   const bin = stubGh(home, `cat <<'JSON'\n${prJson({ headRefOid: headSha, baseRefOid: baseSha })}\nJSON`);
 
@@ -299,7 +299,7 @@ test('viewed marks are the reviewer’s own, and a force-push clears them', asyn
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'gh-marks-'));
   const repo = path.join(home, 'repo');
   const { baseSha, headSha } = seedRepo(repo);
-  const orch = makeOrch(home);
+  const orch = await makeOrch(home);
   const project = orch.createProject({ name: 'Widgets', hostGitDir: repo });
   const bin = stubGh(home, `cat <<'JSON'\n${prJson({ headRefOid: headSha, baseRefOid: baseSha })}\nJSON`);
   await withPath(bin, async () => { await orch.listProjectPrs({ projectId: project.id }); });
@@ -323,7 +323,7 @@ test('the page is off for a project with the toggle off, and PRs are dropped wit
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'gh-off-'));
   const repo = path.join(home, 'repo');
   const { baseSha, headSha } = seedRepo(repo);
-  const orch = makeOrch(home);
+  const orch = await makeOrch(home);
   const project = orch.createProject({ name: 'Widgets', hostGitDir: repo });
   const bin = stubGh(home, `cat <<'JSON'\n${prJson({ headRefOid: headSha, baseRefOid: baseSha })}\nJSON`);
   await withPath(bin, async () => { await orch.listProjectPrs({ projectId: project.id }); });

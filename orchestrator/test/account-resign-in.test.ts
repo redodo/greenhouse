@@ -45,9 +45,9 @@ function stubClaudeOnPath(home: string): string {
   return dir;
 }
 
-function makeOrch() {
+async function makeOrch() {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'greenhouse-resign-in-'));
-  const orch = new Orchestrator({
+  const orch = await Orchestrator.open({
     dbPath: path.join(home, 'db.sqlite'),
     tasksRoot: path.join(home, 'tasks'),
     attachmentsDir: path.join(home, 'attachments'),
@@ -74,7 +74,7 @@ async function login(
 }
 
 test('signing in again replaces the credentials on the same account record', async (t) => {
-  const { orch, home } = makeOrch();
+  const { orch, home } = await makeOrch();
   const savedPath = process.env.PATH;
   process.env.PATH = `${stubClaudeOnPath(home)}:${savedPath}`;
   t.after(async () => {
@@ -109,7 +109,7 @@ test('signing in again replaces the credentials on the same account record', asy
 });
 
 test('signing a legacy setup token in again turns it into the full login its row asks for', async (t) => {
-  const { orch, home } = makeOrch();
+  const { orch, home } = await makeOrch();
   const savedPath = process.env.PATH;
   process.env.PATH = `${stubClaudeOnPath(home)}:${savedPath}`;
   t.after(async () => {
@@ -132,7 +132,7 @@ test('signing a legacy setup token in again turns it into the full login its row
 });
 
 test('an accountId that is not a Claude account is refused before anything is spawned', async (t) => {
-  const { orch, home } = makeOrch();
+  const { orch, home } = await makeOrch();
   t.after(async () => {
     await orch.stop();
     fs.rmSync(home, { recursive: true, force: true });

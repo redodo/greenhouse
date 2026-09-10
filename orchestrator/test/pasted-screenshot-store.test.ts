@@ -67,13 +67,13 @@ test('an inline screenshot becomes a stored file and an attachment:// URL', () =
   assert.equal(storeInlineImages(odd, dir), odd);
 });
 
-test('the migration rewrites every column a compose box can reach', () => {
+test('the migration rewrites every column a compose box can reach', async () => {
   const home = tmp('migrate');
   const dbPath = path.join(home, 'db.sqlite');
   const attachments = path.join(home, 'attachments');
   const body = `see this\n\n![screenshot](${PNG_URI})\n`;
 
-  let db = openDb(dbPath);
+  let db = await openDb(dbPath);
   const t = Date.now();
   db.prepare(
     `INSERT INTO task (id,project_id,title,request_text,base_branch,host_gitdir,session_id,
@@ -101,7 +101,7 @@ test('the migration rewrites every column a compose box can reach', () => {
   db.exec('DROP TABLE schema_migration');
   db.close();
 
-  db = openDb(dbPath, { attachmentsDir: attachments });
+  db = await openDb(dbPath, { attachmentsDir: attachments });
   const expected = `see this\n\n![screenshot](attachment://img/${PNG_NAME})\n`;
   assert.equal(db.prepare<{ v: string }>(`SELECT request_text AS v FROM task WHERE id='t1'`).get()!.v, expected);
   assert.equal(db.prepare<{ v: string }>(`SELECT body AS v FROM message WHERE id='m1'`).get()!.v, expected);
@@ -113,7 +113,7 @@ test('the migration rewrites every column a compose box can reach', () => {
   db.close();
 
   // Reopening finds nothing left to migrate and changes nothing.
-  db = openDb(dbPath, { attachmentsDir: attachments });
+  db = await openDb(dbPath, { attachmentsDir: attachments });
   assert.equal(db.prepare<{ v: string }>(`SELECT body AS v FROM message WHERE id='m1'`).get()!.v, expected);
   assert.deepEqual(fs.readdirSync(attachments), [PNG_NAME]);
   db.close();
@@ -150,10 +150,10 @@ test('a stored screenshot is materialized in the clone for the agent', () => {
 });
 
 // A real Orchestrator over a temp DB, with `names` already sitting in its store.
-function makeOrch(tag: string, names: string[]) {
+async function makeOrch(tag: string, names: string[]) {
   const home = tmp(tag);
   const attachments = path.join(home, 'attachments');
-  const orch = new Orchestrator({
+  const orch = await Orchestrator.open({
     dbPath: path.join(home, 'db.sqlite'),
     tasksRoot: path.join(home, 'tasks'),
     attachmentsDir: attachments,
@@ -175,7 +175,7 @@ function makeOrch(tag: string, names: string[]) {
 }
 
 test('deleting a draft reclaims the store files nothing else names', async () => {
-  const { orch, projectId, stored } = makeOrch('reclaim', [
+  const { orch, projectId, stored } = await makeOrch('reclaim', [
     'aa-1.png', 'bb-2.png', 'cc-3.excalidraw', 'dd-4.html',
   ]);
   const doomed = orch.createDraft({ projectId });
@@ -198,8 +198,8 @@ test('deleting a draft reclaims the store files nothing else names', async () =>
   assert.deepEqual(stored(), []);
 });
 
-test('editing a draft reclaims the attachments its text dropped', () => {
-  const { orch, projectId, stored } = makeOrch('draft-edit', ['aa-1.png', 'bb-2.png']);
+test('editing a draft reclaims the attachments its text dropped', async () => {
+  const { orch, projectId, stored } = await makeOrch('draft-edit', ['aa-1.png', 'bb-2.png']);
   const id = orch.createDraft({ projectId });
   const line = (n: string) => `![screenshot](attachment://img/${n})`;
   orch.updateDraft(id, { requestText: `look\n\n${line('aa-1.png')}\n${line('bb-2.png')}\n` });
@@ -217,8 +217,8 @@ test('editing a draft reclaims the attachments its text dropped', () => {
   assert.deepEqual(stored(), ['bb-2.png']);
 });
 
-test('a compose box that is not a draft releases its own removed attachment', () => {
-  const { orch, projectId, stored } = makeOrch('release', ['aa-1.png', 'bb-2.png']);
+test('a compose box that is not a draft releases its own removed attachment', async () => {
+  const { orch, projectId, stored } = await makeOrch('release', ['aa-1.png', 'bb-2.png']);
   // Nothing has been sent, so nothing names either file: this is the reply box
   // and the review composer, whose attachments live only on the strip.
   assert.equal(orch.deleteAttachment('attachment://img/aa-1.png'), true);
@@ -232,8 +232,8 @@ test('a compose box that is not a draft releases its own removed attachment', ()
   assert.deepEqual(stored(), ['bb-2.png']);
 });
 
-test('deleting an unsent review comment reclaims what it attached', () => {
-  const { orch, projectId, stored } = makeOrch('thread', ['aa-1.png']);
+test('deleting an unsent review comment reclaims what it attached', async () => {
+  const { orch, projectId, stored } = await makeOrch('thread', ['aa-1.png']);
   const taskId = orch.createTask({
     projectId, title: 'a request', requestText: 'do it', baseBranch: 'main',
   });

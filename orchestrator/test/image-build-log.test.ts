@@ -73,14 +73,14 @@ mock.module(podmanUrl, {
 
 const { Orchestrator } = await import('../src/orchestrator.ts');
 
-function makeOrch() {
+async function makeOrch() {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'greenhouse-build-log-test-'));
   // An imageDir with a Containerfile in it, so ensureContainer really takes its
   // base-image branch (the one this test is about).
   const imageDir = path.join(home, 'image');
   fs.mkdirSync(imageDir, { recursive: true });
   fs.writeFileSync(path.join(imageDir, 'Containerfile'), 'FROM scratch\n');
-  const orch = new Orchestrator({
+  const orch = await Orchestrator.open({
     dbPath: path.join(home, 'db.sqlite'),
     tasksRoot: path.join(home, 'tasks'),
     imageDir,
@@ -117,7 +117,7 @@ function seedFreshTask(orch: InstanceType<typeof Orchestrator>, id = 'build001')
 }
 
 test("a build's log reaches the request, tail and all, and is readable mid-build", async () => {
-  const { orch, events } = makeOrch();
+  const { orch, events } = await makeOrch();
   const task = seedFreshTask(orch);
   // What the app's own seed fetch would have got, asked from inside the build.
   const midBuild: string[] = [];
@@ -147,7 +147,7 @@ test("a build's log reaches the request, tail and all, and is readable mid-build
 test('a build that fails takes its log off the request with it', async () => {
   // The build that fails is the interesting one to watch — but the box belongs to
   // the wait, and the failure itself is reported as the turn's error.
-  const { orch, events } = makeOrch();
+  const { orch, events } = await makeOrch();
   const task = seedFreshTask(orch, 'build002');
   ctl.reset({
     chunks: [['STEP 2/9: RUN apt-get install -y nonesuch', 'E: Unable to locate package nonesuch']],
@@ -167,7 +167,7 @@ test('the throttle coalesces a flood into snapshots, keeping the latest line', a
   // thousands of lines), so the tail goes out at IMAGE_BUILD_EVENT_INTERVAL_MS
   // rather than per line. What must never lag is the newest line: the first goes
   // out at once, and the flush after the flood carries whatever landed meanwhile.
-  const { orch, events } = makeOrch();
+  const { orch, events } = await makeOrch();
   const task = seedFreshTask(orch, 'build003');
   // One burst of 500 lines, the way a cached step's whole log arrives at once.
   ctl.reset({ chunks: [Array.from({ length: 500 }, (_, i) => `line ${i + 1}`)] });

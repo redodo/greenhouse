@@ -28,17 +28,17 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { openDb } from '../src/db.ts';
 
-// The tables the migration runner creates for its own bookkeeping rather than
-// for the application. They have row types like every other table; they are
-// listed here so that a reader can see the set is intended.
-const LEDGER_TABLES = new Set(['schema_migration']);
+// The tables the migrator creates for its own bookkeeping rather than for the
+// application. They have row types like every other table; they are listed here
+// so that a reader can see the set is intended.
+const LEDGER_TABLES = new Set(['schema_migration', 'schema_migration_lock']);
 
 // table -> its columns, as a database that has run the whole migration chain
 // declares them.
-function liveColumns(): Map<string, Set<string>> {
+async function liveColumns(): Promise<Map<string, Set<string>>> {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'greenhouse-rowtypes-'));
   try {
-    const db = openDb(path.join(dir, 'db.sqlite'));
+    const db = await openDb(path.join(dir, 'db.sqlite'));
     const tables = db
       .prepare<{ name: string }>(
         `SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name`,
@@ -70,15 +70,15 @@ function rowTypeColumns(): Map<string, Set<string>> {
   return types;
 }
 
-test('every table a fresh database has, has a row type, and vice versa', () => {
-  const live = [...liveColumns().keys()].sort();
+test('every table a fresh database has, has a row type, and vice versa', async () => {
+  const live = [...(await liveColumns()).keys()].sort();
   assert.deepEqual([...rowTypeColumns().keys()].sort(), live);
   // Every ledger table is one of them rather than an extra nobody typed.
   for (const t of LEDGER_TABLES) assert.ok(live.includes(t), `${t} is missing from the database`);
 });
 
-test('every row type has exactly its table’s columns', () => {
-  const live = liveColumns();
+test('every row type has exactly its table’s columns', async () => {
+  const live = await liveColumns();
   const types = rowTypeColumns();
   for (const [table, columns] of live) {
     const typed = types.get(table);
@@ -91,8 +91,8 @@ test('every row type has exactly its table’s columns', () => {
   }
 });
 
-test('the dead columns are gone, and stay gone', () => {
-  const live = liveColumns();
+test('the dead columns are gone, and stay gone', async () => {
+  const live = await liveColumns();
   assert.ok(!live.get('task')!.has('docker_enabled'), 'task.docker_enabled was dropped');
   assert.ok(!live.get('task')!.has('progress'), 'task.progress was dropped');
   assert.ok(!live.get('task')!.has('host_port_base'), 'task.host_port_base was dropped');

@@ -44,9 +44,9 @@ mock.module(podmanUrl, {
 
 const { Orchestrator } = await import('../src/orchestrator.ts');
 
-function makeOrch(cfg: Record<string, unknown> = {}) {
+async function makeOrch(cfg: Record<string, unknown> = {}) {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'host-ports-test-'));
-  const orch = new Orchestrator({
+  const orch = await Orchestrator.open({
     dbPath: path.join(home, 'db.sqlite'),
     tasksRoot: path.join(home, 'tasks'),
     imageDir: path.join(home, 'image-no-containerfile'), // no Containerfile → skip ensureImage
@@ -63,7 +63,7 @@ function makeOrch(cfg: Record<string, unknown> = {}) {
 
 
 test('a port the host already listens on is skipped by the bind probe', async () => {
-  const orch = makeOrch();
+  const orch = await makeOrch();
   // Occupy a real loopback port, then anchor the pool just below it so the
   // first candidate window is guaranteed to contain the listener.
   const listener = net.createServer();
@@ -80,7 +80,7 @@ test('a port the host already listens on is skipped by the bind probe', async ()
 });
 
 test('a held block its owner has outgrown is reallocated clear of its neighbour', async () => {
-  const orch = makeOrch();
+  const orch = await makeOrch();
   orch.hostPortFree = async () => true;
   const first = await orch.reserveHostPorts('live_revision', 'A', 11);
   const neighbour = await orch.reserveHostPorts('live_revision', 'B', 11);
@@ -98,7 +98,7 @@ test('a held block its owner has outgrown is reallocated clear of its neighbour'
 });
 
 test('an exhausted range is a clear error, not a port past 65535', async () => {
-  const orch = makeOrch({ hostPreviewPortBase: 65530 });
+  const orch = await makeOrch({ hostPreviewPortBase: 65530 });
   orch.hostPortFree = async () => true;
   await assert.rejects(() => orch.reserveHostPorts('live_revision', 'X', 11), /no free block of 11 host ports/);
   orch.stop?.();

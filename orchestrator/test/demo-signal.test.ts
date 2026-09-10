@@ -65,7 +65,7 @@ test('a demo reference becomes a stored archive, its poster and its path', async
   });
   const { Orchestrator } = await import('../src/orchestrator.ts');
   const { storedAttachmentNames } = await import('../src/attachments.ts');
-  const orch = new Orchestrator({
+  const orch = await Orchestrator.open({
     dbPath: path.join(home, 'db.sqlite'),
     tasksRoot: path.join(home, 'tasks'),
     attachmentsDir: path.join(home, 'attachments'),

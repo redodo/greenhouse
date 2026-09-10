@@ -181,7 +181,7 @@ const scrollHead = git(scrollClone, 'rev-parse', 'HEAD');
 
 // ---- the rows -------------------------------------------------------------
 fs.mkdirSync(STATE, { recursive: true });
-const db = openDb(path.join(STATE, 'orchestrator.db'));
+const db = await openDb(path.join(STATE, 'orchestrator.db'));
 
 const projectId = 'p1demo00';
 db.prepare(

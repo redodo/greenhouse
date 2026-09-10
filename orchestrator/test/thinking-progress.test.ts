@@ -88,9 +88,9 @@ test('an estimate the CLI prints without a count reports the phase with no size'
   session.kill();
 });
 
-function makeOrch() {
+async function makeOrch() {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'greenhouse-thinking-test-'));
-  const orch = new Orchestrator({
+  const orch = await Orchestrator.open({
     dbPath: path.join(home, 'db.sqlite'),
     tasksRoot: path.join(home, 'tasks'),
     attachmentsDir: path.join(home, 'attachments'),
@@ -101,7 +101,7 @@ function makeOrch() {
 }
 
 test('the orchestrator forwards the phase to the app as agent:thinking and persists none of it', async () => {
-  const orch = makeOrch();
+  const orch = await makeOrch();
   const id = 'think001';
   const t = Date.now();
   orch.db

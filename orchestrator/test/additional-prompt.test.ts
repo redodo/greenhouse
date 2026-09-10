@@ -15,9 +15,9 @@ import type { TurnRow } from '../src/rows.ts';
 
 const RULE = 'Apply the Boy Scout Rule: leave the code better than you found it.';
 
-function makeOrch() {
+async function makeOrch() {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'greenhouse-addprompt-test-'));
-  const orch = new Orchestrator({
+  const orch = await Orchestrator.open({
     dbPath: path.join(home, 'db.sqlite'),
     tasksRoot: path.join(home, 'tasks'),
     attachmentsDir: path.join(home, 'attachments'),
@@ -42,15 +42,15 @@ function seedTask(orch: Orchestrator) {
   return orch.requireTask(id);
 }
 
-test('unset by default: no standing-instructions block in a turn prompt', () => {
-  const orch = makeOrch();
+test('unset by default: no standing-instructions block in a turn prompt', async () => {
+  const orch = await makeOrch();
   const task = seedTask(orch);
   assert.equal(orch.getConfig().settings.additionalPrompt, '');
   assert.doesNotMatch(orch.turnPrompt('initial', task), /Standing instructions/);
 });
 
-test('once set, every work turn reason carries it after the guardrails', () => {
-  const orch = makeOrch();
+test('once set, every work turn reason carries it after the guardrails', async () => {
+  const orch = await makeOrch();
   const task = seedTask(orch);
   orch.saveSettings({ additionalPrompt: RULE });
 
@@ -72,8 +72,8 @@ test('once set, every work turn reason carries it after the guardrails', () => {
   assert.ok(initial.indexOf(RULE) < initial.indexOf('Feature request:'));
 });
 
-test('read live: editing the setting steers the next turn, and whitespace-only is ignored', () => {
-  const orch = makeOrch();
+test('read live: editing the setting steers the next turn, and whitespace-only is ignored', async () => {
+  const orch = await makeOrch();
   const task = seedTask(orch);
 
   orch.saveSettings({ additionalPrompt: RULE });
@@ -83,8 +83,8 @@ test('read live: editing the setting steers the next turn, and whitespace-only i
   assert.doesNotMatch(orch.turnPrompt('initial', task), /Standing instructions/);
 });
 
-test('side questions are not work, so they do not carry it', () => {
-  const orch = makeOrch();
+test('side questions are not work, so they do not carry it', async () => {
+  const orch = await makeOrch();
   const task = seedTask(orch);
   orch.saveSettings({ additionalPrompt: RULE });
 

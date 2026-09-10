@@ -45,9 +45,9 @@ mock.module(new URL('../src/podman.ts', import.meta.url).href, {
 
 const { Orchestrator } = await import('../src/orchestrator.ts');
 
-function makeOrch() {
+async function makeOrch() {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'greenhouse-delete-turn-test-'));
-  const orch = new Orchestrator({
+  const orch = await Orchestrator.open({
     dbPath: path.join(home, 'db.sqlite'),
     tasksRoot: path.join(home, 'tasks'),
     attachmentsDir: path.join(home, 'attachments'),
@@ -75,7 +75,7 @@ function seedWorkingTask(orch: InstanceType<typeof Orchestrator>) {
 }
 
 test('a turn dying under a delete does not mark the request FAILED', async () => {
-  const orch = makeOrch();
+  const orch = await makeOrch();
   const { id, turn } = seedWorkingTask(orch);
 
   const lifecycles: string[] = [];
@@ -107,7 +107,7 @@ test('a turn dying under a delete does not mark the request FAILED', async () =>
 });
 
 test('a turn that fails on its own still fails its request', async () => {
-  const orch = makeOrch();
+  const orch = await makeOrch();
   const { id, turn } = seedWorkingTask(orch);
 
   orch.failTurn(id, turn, 'claude exit 1');

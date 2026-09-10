@@ -14,9 +14,9 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { Orchestrator } from '../src/orchestrator.ts';
 
-function makeOrch() {
+async function makeOrch() {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'greenhouse-viewed-test-'));
-  const orch = new Orchestrator({
+  const orch = await Orchestrator.open({
     dbPath: path.join(home, 'db.sqlite'),
     tasksRoot: path.join(home, 'tasks'),
     attachmentsDir: path.join(home, 'attachments'),
@@ -50,8 +50,8 @@ const marks = (orch: Orchestrator, id: string) => ({
   hunks: JSON.parse(orch.requireTask(id).viewed_hunks || '{}'),
 });
 
-test('hunk marks accumulate per file and prune back to nothing', () => {
-  const orch = makeOrch();
+test('hunk marks accumulate per file and prune back to nothing', async () => {
+  const orch = await makeOrch();
   const id = seedTask(orch);
 
   orch.setHunkViewed({ source: { kind: 'task', taskId: id }, file: 'a.ts', hash: 'h1', viewed: true });
@@ -72,8 +72,8 @@ test('hunk marks accumulate per file and prune back to nothing', () => {
   assert.deepEqual(marks(orch, id).hunks, { 'b.ts': ['h3'] });
 });
 
-test('file and hunk marks never touch each other', () => {
-  const orch = makeOrch();
+test('file and hunk marks never touch each other', async () => {
+  const orch = await makeOrch();
   const id = seedTask(orch);
 
   orch.setHunkViewed({ source: { kind: 'task', taskId: id }, file: 'a.ts', hash: 'h1', viewed: true });
@@ -91,8 +91,8 @@ test('file and hunk marks never touch each other', () => {
   assert.deepEqual(marks(orch, id), { files: { 'a.ts': 'filehash' }, hunks: {} });
 });
 
-test('a review carries both maps', () => {
-  const orch = makeOrch();
+test('a review carries both maps', async () => {
+  const orch = await makeOrch();
   const id = seedTask(orch);
   orch.setHunkViewed({ source: { kind: 'task', taskId: id }, file: 'a.ts', hash: 'h1', viewed: true });
   orch.setFileViewed({ source: { kind: 'task', taskId: id }, file: 'b.ts', hash: 'fh' });

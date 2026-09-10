@@ -32,9 +32,9 @@ const { startApiServer, serveApiWhileEnabled, API_VERSION, STREAM_FRAME_NAMES } 
 );
 const { storeActivityImage } = await import('../src/attachments.ts');
 
-function makeApi() {
+async function makeApi() {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'greenhouse-api-test-'));
-  const orch = new Orchestrator({
+  const orch = await Orchestrator.open({
     dbPath: path.join(home, 'db.sqlite'),
     tasksRoot: path.join(home, 'tasks'),
     attachmentsDir: path.join(home, 'attachments'),
@@ -212,7 +212,7 @@ function callRaw(socketPath: string, line: string) {
 }
 
 test('hello names the api version, and refuses a client from another one', async (t) => {
-  const { api, socketPath, orch } = makeApi();
+  const { api, socketPath, orch } = await makeApi();
   t.after(() => {
     api.close();
     orch.stop();
@@ -229,7 +229,7 @@ test('hello names the api version, and refuses a client from another one', async
 });
 
 test('the four request verbs: list, create, update, delete', async (t) => {
-  const { api, socketPath, orch, projectId } = makeApi();
+  const { api, socketPath, orch, projectId } = await makeApi();
   t.after(() => {
     api.close();
     orch.stop();
@@ -294,7 +294,7 @@ test('the four request verbs: list, create, update, delete', async (t) => {
 });
 
 test('requests come back across every project unless one is named', async (t) => {
-  const { api, socketPath, orch, projectId, home } = makeApi();
+  const { api, socketPath, orch, projectId, home } = await makeApi();
   t.after(() => {
     api.close();
     orch.stop();
@@ -328,7 +328,7 @@ test('requests come back across every project unless one is named', async (t) =>
 });
 
 test('list_requests since a watermark answers only what changed after it', async (t) => {
-  const { api, socketPath, orch, projectId } = makeApi();
+  const { api, socketPath, orch, projectId } = await makeApi();
   t.after(() => {
     api.close();
     orch.stop();
@@ -375,7 +375,7 @@ test('list_requests since a watermark answers only what changed after it', async
 });
 
 test('a started request is readable but not writable', async (t) => {
-  const { api, socketPath, orch, projectId } = makeApi();
+  const { api, socketPath, orch, projectId } = await makeApi();
   t.after(() => {
     api.close();
     orch.stop();
@@ -397,7 +397,7 @@ test('a started request is readable but not writable', async (t) => {
 });
 
 test('submit_request starts a draft, and only a draft', async (t) => {
-  const { api, socketPath, orch, projectId } = makeApi();
+  const { api, socketPath, orch, projectId } = await makeApi();
   t.after(() => {
     api.close();
     orch.stop();
@@ -432,7 +432,7 @@ test('submit_request starts a draft, and only a draft', async (t) => {
 });
 
 test('merge_request advances the base branch, and says where the work landed', async (t) => {
-  const { api, socketPath, orch, projectId, hostRepo } = makeApi();
+  const { api, socketPath, orch, projectId, hostRepo } = await makeApi();
   t.after(() => {
     api.close();
     orch.stop();
@@ -465,7 +465,7 @@ test('merge_request advances the base branch, and says where the work landed', a
 });
 
 test('adopt_request imports the work as a branch, without touching the base', async (t) => {
-  const { api, socketPath, orch, projectId, hostRepo } = makeApi();
+  const { api, socketPath, orch, projectId, hostRepo } = await makeApi();
   t.after(() => {
     api.close();
     orch.stop();
@@ -496,7 +496,7 @@ test('adopt_request imports the work as a branch, without touching the base', as
 });
 
 test('rebase_request hands the rebase to the agent rather than doing it here', async (t) => {
-  const { api, socketPath, orch, projectId, hostRepo } = makeApi();
+  const { api, socketPath, orch, projectId, hostRepo } = await makeApi();
   t.after(() => {
     api.close();
     orch.stop();
@@ -529,7 +529,7 @@ test('rebase_request hands the rebase to the agent rather than doing it here', a
 });
 
 test('the integration verbs refuse a request they must not act on', async (t) => {
-  const { api, socketPath, orch, projectId, hostRepo } = makeApi();
+  const { api, socketPath, orch, projectId, hostRepo } = await makeApi();
   t.after(() => {
     api.close();
     orch.stop();
@@ -573,7 +573,7 @@ test('the integration verbs refuse a request they must not act on', async (t) =>
 });
 
 test('request_activity is the tail of the same feed the peek box shows', async (t) => {
-  const { api, socketPath, orch, projectId } = makeApi();
+  const { api, socketPath, orch, projectId } = await makeApi();
   t.after(() => {
     api.close();
     orch.stop();
@@ -614,7 +614,7 @@ test('request_activity is the tail of the same feed the peek box shows', async (
 });
 
 test('read_activity_image hands over the picture a visual image read looked at', async (t) => {
-  const { api, socketPath, orch, projectId, home } = makeApi();
+  const { api, socketPath, orch, projectId, home } = await makeApi();
   t.after(() => {
     api.close();
     orch.stop();
@@ -685,7 +685,7 @@ test('read_activity_image hands over the picture a visual image read looked at',
 });
 
 test('watch streams every kind of frame, from the calls that really cause them', async (t) => {
-  const { api, socketPath, orch, projectId, home } = makeApi();
+  const { api, socketPath, orch, projectId, home } = await makeApi();
   t.after(() => {
     api.close();
     orch.stop();
@@ -754,7 +754,7 @@ test('watch streams every kind of frame, from the calls that really cause them',
 });
 
 test('a watch filter narrows by request, by project and by kind of frame', async (t) => {
-  const { api, socketPath, orch, projectId, home } = makeApi();
+  const { api, socketPath, orch, projectId, home } = await makeApi();
   t.after(() => {
     api.close();
     orch.stop();
@@ -830,7 +830,7 @@ test('a watch filter narrows by request, by project and by kind of frame', async
 });
 
 test('watch refuses a request, project or frame that is not there', async (t) => {
-  const { api, socketPath, orch } = makeApi();
+  const { api, socketPath, orch } = await makeApi();
   t.after(() => {
     api.close();
     orch.stop();
@@ -846,7 +846,7 @@ test('watch refuses a request, project or frame that is not there', async (t) =>
 });
 
 test('nothing a client sends can throw in here', async (t) => {
-  const { api, socketPath, orch } = makeApi();
+  const { api, socketPath, orch } = await makeApi();
   t.after(() => {
     api.close();
     orch.stop();
@@ -862,7 +862,7 @@ test('nothing a client sends can throw in here', async (t) => {
 });
 
 test('the socket is this uid only', async (t) => {
-  const { api, socketPath, orch } = makeApi();
+  const { api, socketPath, orch } = await makeApi();
   t.after(() => {
     api.close();
     orch.stop();
@@ -876,9 +876,9 @@ test('the socket is this uid only', async (t) => {
 // Development), and the switch takes effect where it is thrown rather than at the
 // next launch. Its own Orchestrator, with its own settings file, because this is
 // the one test here that writes a setting.
-function makeSwitch() {
+async function makeSwitch() {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'greenhouse-api-switch-'));
-  const orch = new Orchestrator({
+  const orch = await Orchestrator.open({
     dbPath: path.join(home, 'db.sqlite'),
     tasksRoot: path.join(home, 'tasks'),
     attachmentsDir: path.join(home, 'attachments'),
@@ -891,7 +891,7 @@ function makeSwitch() {
 }
 
 test('no API until the setting asks for one, and none once it stops', async (t) => {
-  const { orch, api, socketPath } = makeSwitch();
+  const { orch, api, socketPath } = await makeSwitch();
   t.after(() => {
     api.close();
     orch.stop();
@@ -921,7 +921,7 @@ test('no API until the setting asks for one, and none once it stops', async (t) 
 });
 
 test('a watching client is let go when the API is switched off under it', async (t) => {
-  const { orch, api, socketPath } = makeSwitch();
+  const { orch, api, socketPath } = await makeSwitch();
   t.after(() => {
     api.close();
     orch.stop();

@@ -28,7 +28,7 @@ async function main() {
   makeHostRepo();
   console.log(`host repo: ${hostRepo} @ ${git('rev-parse --short HEAD').trim()}`);
 
-  const orch = new Orchestrator({
+  const orch = await Orchestrator.open({
     dbPath: path.join(root, 'orchestrator.db'),
     tasksRoot: path.join(root, 'tasks'),
     maxConcurrent: 2,

@@ -40,7 +40,7 @@ test('a widget reference in a reply becomes a stored bundle framed in place', as
   });
   const { Orchestrator: Orch } = await import('../src/orchestrator.ts');
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'greenhouse-widget-signal-'));
-  const orch = new Orch({
+  const orch = await Orch.open({
     dbPath: path.join(home, 'db.sqlite'),
     tasksRoot: path.join(home, 'tasks'),
     attachmentsDir: path.join(home, 'attachments'),

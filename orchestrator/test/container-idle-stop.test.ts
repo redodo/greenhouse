@@ -88,11 +88,11 @@ mock.module(podmanUrl, {
 const { Orchestrator } = await import('../src/orchestrator.ts');
 const { LspManager } = await import('../src/lsp.ts');
 
-function makeOrch(settings: any = {}) {
+async function makeOrch(settings: any = {}) {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'greenhouse-idle-test-'));
   const settingsFile = path.join(home, 'settings.json');
   fs.writeFileSync(settingsFile, JSON.stringify(settings));
-  const orch = new Orchestrator({
+  const orch = await Orchestrator.open({
     dbPath: path.join(home, 'db.sqlite'),
     tasksRoot: path.join(home, 'tasks'),
     imageDir: path.join(home, 'image-no-containerfile'),
@@ -134,7 +134,7 @@ function seedFrozenTask(orch: InstanceType<typeof Orchestrator>, { id = 'idle000
 }
 
 test('an idle frozen container is stopped, and its session handle dropped', async () => {
-  const orch = makeOrch();
+  const orch = await makeOrch();
   const task = seedFrozenTask(orch);
   ctl.reset();
   let killed = false;
@@ -152,7 +152,7 @@ test('an idle frozen container is stopped, and its session handle dropped', asyn
 });
 
 test('a container already stopped is left alone', async () => {
-  const orch = makeOrch();
+  const orch = await makeOrch();
   const task = seedFrozenTask(orch);
   ctl.reset();
   ctl.running = false; // the preview idle-stop got there first
@@ -162,7 +162,7 @@ test('a container already stopped is left alone', async () => {
 });
 
 test('a container in use defers the stop for another full timeout', async () => {
-  const orch = makeOrch();
+  const orch = await makeOrch();
   const task = seedFrozenTask(orch);
 
   // ...because a turn is running (this also covers a task frozen mid-turn by
@@ -198,7 +198,7 @@ test('a container in use defers the stop for another full timeout', async () => 
 });
 
 test('the timer fires the stop on its own', async () => {
-  const orch = makeOrch();
+  const orch = await makeOrch();
   const task = seedFrozenTask(orch);
   ctl.reset();
 
@@ -209,8 +209,8 @@ test('the timer fires the stop on its own', async () => {
   assert.equal(orch.containerIdleTimers.has(task.id), false);
 });
 
-test('a restart resumes each clock from the last turn end, not from boot', () => {
-  const orch = makeOrch({ containerIdleTimeoutSec: '7200' });
+test('a restart resumes each clock from the last turn end, not from boot', async () => {
+  const orch = await makeOrch({ containerIdleTimeoutSec: '7200' });
   const scheduled: { id: string; ms: number; }[] = [];
   orch.scheduleContainerIdleStop = (id: string, ms: number) => scheduled.push({ id, ms });
 
@@ -226,16 +226,16 @@ test('a restart resumes each clock from the last turn end, not from boot', () =>
   assert.ok(Math.abs(fresh.ms - 6600_000) < 5000, `got ${fresh.ms}ms`);
 });
 
-test('the human’s setting overrides the default timeout', () => {
-  assert.equal(makeOrch().containerIdleTimeoutMs(), 7200 * 1000);
-  assert.equal(makeOrch({ containerIdleTimeoutSec: '60' }).containerIdleTimeoutMs(), 60_000);
-  assert.equal(makeOrch({ containerIdleTimeoutSec: '' }).containerIdleTimeoutMs(), 7200 * 1000);
-  assert.equal(makeOrch().lspIdleTimeoutMs(), 1800 * 1000);
-  assert.equal(makeOrch({ lspIdleTimeoutSec: '90' }).lspIdleTimeoutMs(), 90_000);
+test('the human’s setting overrides the default timeout', async () => {
+  assert.equal((await makeOrch()).containerIdleTimeoutMs(), 7200 * 1000);
+  assert.equal((await makeOrch({ containerIdleTimeoutSec: '60' })).containerIdleTimeoutMs(), 60_000);
+  assert.equal((await makeOrch({ containerIdleTimeoutSec: '' })).containerIdleTimeoutMs(), 7200 * 1000);
+  assert.equal((await makeOrch()).lspIdleTimeoutMs(), 1800 * 1000);
+  assert.equal((await makeOrch({ lspIdleTimeoutSec: '90' })).lspIdleTimeoutMs(), 90_000);
 });
 
 test('containers are created with --init, and labelled with what they are', async () => {
-  const orch = makeOrch();
+  const orch = await makeOrch();
   const t = Date.now();
   orch.db
     .prepare(

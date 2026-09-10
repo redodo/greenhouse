@@ -24,7 +24,7 @@ import type { MessageRow } from '../src/rows.ts';
 
 const N = Number(process.argv[2] || 350);
 const home = fs.mkdtempSync(path.join(os.tmpdir(), 'greenhouse-bench-list-'));
-const orch = new Orchestrator({
+const orch = await Orchestrator.open({
   dbPath: path.join(home, 'db.sqlite'),
   tasksRoot: path.join(home, 'tasks'),
   attachmentsDir: path.join(home, 'attachments'),

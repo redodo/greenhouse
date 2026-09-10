@@ -4,10 +4,13 @@ import {
   DummyDriver,
   Kysely,
   SqliteAdapter,
+  SqliteDialect,
   SqliteIntrospector,
   SqliteQueryCompiler,
 } from 'kysely';
-import type { Compilable } from 'kysely';
+import type { Compilable, SqliteDatabase as KyselySqliteDatabase } from 'kysely';
+import { Migrator } from 'kysely/migration';
+import type { Migration } from 'kysely/migration';
 import type { Database } from './schema.ts';
 import type {
   MessageRow,
@@ -18,6 +21,7 @@ import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { storeInlineImages, WIDGET_HEIGHT_DEFAULT } from './attachments.ts';
+import { errorMessage } from './errors.ts';
 
 // The baseline: the schema as it stood when the migration ledger arrived, which
 // is `0000_baseline` in CHAIN below and NOT the shape a database ends up in.
@@ -800,70 +804,77 @@ function attachKysely(db: Db): void {
 
 // ---- the migration chain ----------------------------------------------------
 
-// Every change to the schema, in order. Each entry runs at most once, and
-// `schema_migration` records that it ran. That record is what this file did not
-// have before: a migration can now ask whether it has already been applied
-// instead of inferring it from the database's current shape, which is what makes
-// dropping a column stick.
+// Every change to the schema, in order, executed by Kysely's `Migrator`. The
+// migrator writes each applied entry's name into `schema_migration` (and takes a
+// row in `schema_migration_lock` while it runs), then executes each entry whose
+// name that table does not already contain. That table is what this file did not
+// have before: a migration can now read whether it has already been applied
+// instead of deducing it from the current column list, which is why a dropped
+// column stays dropped.
 //
-// `0000_baseline` is the one entry that does not work that way. It holds the
-// schema as it stood when the ledger arrived, and it runs the same idempotent
-// statements that got every existing install to that point: the `CREATE TABLE IF
-// NOT EXISTS` block, the column-at-a-time `MIGRATIONS` table, and the one-time
-// data migrations that each carry their own guard. It has to be safe to replay,
-// because an install created before the ledger has no record of which of those
-// statements it already ran. Every entry after it runs exactly once and
-// unconditionally, because the ledger answers that question.
-type Migration = {
-  name: string;
-  /** Statements to apply. Runs inside a transaction unless `noTransaction`. */
-  up(db: Db, ctx: MigrationContext): void;
-  /** Set when the migration frees pages worth handing back to the filesystem. */
-  reclaims?: boolean;
-};
-
+// `0000_baseline` is the one entry that does not work that way. It contains the
+// schema as it was defined when the ledger was added, and it executes the same
+// idempotent statements that produced every existing install: the
+// `CREATE TABLE IF NOT EXISTS` block, the column-at-a-time `MIGRATIONS` table,
+// and the one-time data migrations, each of which tests for its own work first.
+// It must be safe to execute against an already-migrated database, because an
+// install created before the ledger records nothing about which of those
+// statements ran. Every entry after it executes exactly once and without such a
+// test, because the ledger answers that question.
+//
+// Each migration receives the executing Kysely instance (`kdb`) and builds its
+// statements on it. The baseline also uses the better-sqlite3 handle directly,
+// for the two things the builder cannot express: `SCHEMA` is a single
+// multi-statement script, and the one-time data migrations below are existing
+// synchronous functions that read rows and write files. Rewriting those is
+// separate work from adopting the migrator.
 type MigrationContext = { attachmentsDir: string | null };
 
-// Does this database have that column? Only for the case a migration genuinely
-// cannot know from the ledger: a column some installs acquired and others never
-// did, because the code that declared it was deleted before anything could drop
-// it. Not a substitute for the ledger, which answers "has this migration run".
+// Does this database have that column? Only for the case the ledger cannot
+// answer: a column that some installs have and others never did, because the
+// code declaring it was deleted before anything dropped it. Not a replacement
+// for the ledger, which answers "has this migration already run".
 function hasColumn(db: Db, table: string, column: string): boolean {
   return db.prepare<{ name: string }>(`PRAGMA table_info(${table})`).all()
     .some((c) => c.name === column);
 }
 
-const CHAIN: Migration[] = [
-  {
-    name: '0000_baseline',
-    up(db, ctx) {
-      db.exec(SCHEMA);
-      migrateScrollTopPerTab(db); // before migrate(): renames the column it would otherwise add empty
-      migrate(db);
-      migrateThreadNullableAnchor(db); // after migrate(): the rebuild copies the ALTERed columns too
-      migrateProjects(db);
-      migrateProjectOrder(db);
-      migrateHostPorts(db);
-      migrateInlineScreenshots(db, ctx.attachmentsDir);
-      // A widget is a Markdown attachment now, not a row: carry any row a
-      // pre-existing DB still has into the message it was rendering under, then
-      // drop the table it lived in.
-      migrateWidgetRowsIntoMessages(db);
-      db.run(q.schema.dropTable('widget').ifExists());
-      // Same move, for the other kind of demo: a live demo is an attached
-      // archive rather than a command to re-run in a container that no longer
-      // exists, so keep the one durable thing an old row held (its poster) and
-      // drop the table.
-      migratePreviewPostersIntoMessages(db);
-      db.run(q.schema.dropTable('preview').ifExists());
-      // The app-usage-events proof-of-concept (project.viewed/tab_viewed,
-      // request.created) was ripped out as unused, and so was the error_event
-      // table beside it — drop either one a pre-existing DB still carries.
-      db.run(q.schema.dropTable('metric_event').ifExists());
-      db.run(q.schema.dropTable('error_event').ifExists());
+// The migrations that free enough pages to be worth returning to the
+// filesystem. The migrator reports which entries it executed, and openDb runs
+// VACUUM when that list intersects this set.
+const RECLAIMS = new Set(['0001_drop_dead_columns']);
+
+function chain(db: Db, ctx: MigrationContext): Record<string, Migration> {
+  return {
+    '0000_baseline': {
+      async up(kdb) {
+        db.exec(SCHEMA);
+        migrateScrollTopPerTab(db); // before migrate(): renames the column it would otherwise add empty
+        migrate(db);
+        migrateThreadNullableAnchor(db); // after migrate(): the rebuild copies the ALTERed columns too
+        migrateProjects(db);
+        migrateProjectOrder(db);
+        migrateHostPorts(db);
+        migrateInlineScreenshots(db, ctx.attachmentsDir);
+        // A widget is a Markdown attachment now, not a row: copy any row a
+        // pre-existing DB still has into the message it was rendering under,
+        // then drop the table that stored it.
+        migrateWidgetRowsIntoMessages(db);
+        await kdb.schema.dropTable('widget').ifExists().execute();
+        // Same move, for the other kind of demo: a live demo is an attached
+        // archive rather than a command to re-run in a container that no longer
+        // exists, so keep the one durable thing an old row held (its poster) and
+        // drop the table.
+        migratePreviewPostersIntoMessages(db);
+        await kdb.schema.dropTable('preview').ifExists().execute();
+        // The app-usage-events proof-of-concept (project.viewed/tab_viewed,
+        // request.created) was deleted as unused, and so was the error_event
+        // table next to it: drop either one a pre-existing DB still has.
+        await kdb.schema.dropTable('metric_event').ifExists().execute();
+        await kdb.schema.dropTable('error_event').ifExists().execute();
+      },
     },
-  },
-  {
+
     // The columns nothing reads any more: task.progress, orphaned when 85dcd2b
     // deleted the tool that wrote it; task.docker_enabled, vestigial since every
     // task started running Docker-in-Docker unconditionally; task.host_port_base,
@@ -885,90 +896,84 @@ const CHAIN: Migration[] = [
     // makes the migration idempotent, so a chain replayed against a
     // half-migrated database finishes instead of failing. Whether it runs *at
     // all* is still the ledger's answer, not a guess from the schema's shape.
-    name: '0001_drop_dead_columns',
-    reclaims: true,
-    up(db) {
-      // SQLite refuses to drop an indexed column, and idx_github_pr_project
-      // covers github_pr.number, so the index is dropped first and recreated on
-      // project_id, the only part of it any query uses.
-      db.run(q.schema.dropIndex('idx_github_pr_project').ifExists());
-      for (const [table, column] of [
-        ['task', 'progress'],
-        ['task', 'docker_enabled'],
-        ['task', 'host_port_base'],
-        ['github_pr', 'scroll_top'],
-        ['github_pr', 'number'],
-        ['github_pr', 'fetched_at'],
-        ['signal', 'seq'],
-        ['signal', 'ts'],
-      ] as const) {
-        if (hasColumn(db, table, column)) {
-          db.run(q.schema.alterTable(table).dropColumn(column));
+    '0001_drop_dead_columns': {
+      async up(kdb) {
+        // SQLite refuses to drop an indexed column, and idx_github_pr_project
+        // covers github_pr.number, so the index is dropped first and recreated on
+        // project_id, the only part of it any query uses.
+        await kdb.schema.dropIndex('idx_github_pr_project').ifExists().execute();
+        for (const [table, column] of [
+          ['task', 'progress'],
+          ['task', 'docker_enabled'],
+          ['task', 'host_port_base'],
+          ['github_pr', 'scroll_top'],
+          ['github_pr', 'number'],
+          ['github_pr', 'fetched_at'],
+          ['signal', 'seq'],
+          ['signal', 'ts'],
+        ] as const) {
+          if (hasColumn(db, table, column)) {
+            await kdb.schema.alterTable(table).dropColumn(column).execute();
+          }
         }
-      }
-      db.run(q.schema.createIndex('idx_github_pr_project').ifNotExists().on('github_pr').column('project_id'));
+        await kdb.schema.createIndex('idx_github_pr_project').ifNotExists()
+          .on('github_pr').column('project_id').execute();
+      },
     },
-  },
-];
-
-// Which of the chain a database has already been through. Its own table rather
-// than `PRAGMA user_version`, so the record says which migrations ran rather
-// than only how many, and a chain edited in the middle is visible instead of
-// silently skipped.
-function ensureLedger(db: Db): Set<string> {
-  db.run(
-    q.schema
-      .createTable('schema_migration')
-      .ifNotExists()
-      .addColumn('name', 'text', (c) => c.primaryKey())
-      .addColumn('applied_at', 'integer', (c) => c.notNull()),
-  );
-  return new Set(
-    db.all(q.selectFrom('schema_migration').select('name')).map((r) => r.name),
-  );
+  };
 }
 
-// Our own runner rather than Kysely's `Migrator`, which is otherwise exactly
-// this. That migrator executes the queries itself: `migrateToLatest` and a
-// migration's own `up` both return promises, so it needs a Kysely with a real
-// driver behind it. Ours has none on purpose (`q` above compiles statements and
-// never connects), and better-sqlite3 is synchronous, so adopting it would mean
-// making `openDb` async at all 39 `new Orchestrator` sites. What it would add over the loop
-// below is a ledger table and a skip, which is `ensureLedger` and one
-// `continue`.
-function runMigrations(db: Db, ctx: MigrationContext): void {
-  const applied = ensureLedger(db);
-  let reclaimed = false;
-  for (const m of CHAIN) {
-    if (applied.has(m.name)) continue;
-    // One transaction per migration, so a chain that fails half way leaves the
-    // database on the last migration that wholly succeeded rather than inside
-    // one. The ledger row is written in the same transaction as the work it
-    // records, which is what makes "applied" mean it.
-    db.exec('BEGIN');
-    try {
-      m.up(db, ctx);
-      db.run(
-        q.insertInto('schema_migration').values({ name: m.name, applied_at: Date.now() }),
-      );
-      db.exec('COMMIT');
-    } catch (e) {
-      db.exec('ROLLBACK');
-      throw new Error(`migration ${m.name} failed: ${(e as Error).message}`, { cause: e });
-    }
-    reclaimed ||= !!m.reclaims;
+// The migrator does NOT open a transaction around a migration here:
+// `SqliteAdapter` reports `supportsTransactionalDdl: false`, and the migrator
+// only opens one when the adapter reports true. So a migration that throws part
+// way through leaves its completed statements applied and writes no ledger row,
+// and the next launch executes it again. That is why each entry above is written
+// to be safe to execute twice.
+async function runMigrations(db: Db, ctx: MigrationContext): Promise<void> {
+  // The one Kysely instance with a connection, for the one caller that needs
+  // one: the migrator executes its statements through the instance it is given,
+  // so it cannot use `q`. `SqliteDialect` accepts the better-sqlite3 handle
+  // directly. There is deliberately no `kdb.destroy()` afterwards, because
+  // `SqliteDriver.destroy` closes the database it was given, and openDb returns
+  // that same database to its caller.
+  //
+  // The cast reconciles two type declarations of one object:
+  // `@types/better-sqlite3` declares `all(...params)` and Kysely's
+  // `SqliteDatabase` declares `all(params[])`. better-sqlite3 accepts both at
+  // run time, so neither declaration is wrong and neither is assignable to the
+  // other.
+  const kdb = new Kysely<Database>({
+    dialect: new SqliteDialect({ database: db as unknown as KyselySqliteDatabase }),
+  });
+  const migrator = new Migrator({
+    db: kdb,
+    provider: { getMigrations: async () => chain(db, ctx) },
+    // Our own names rather than `kysely_migration`: the ledger describes this
+    // schema, and nothing else in it is named after the library that writes it.
+    migrationTableName: 'schema_migration',
+    migrationLockTableName: 'schema_migration_lock',
+  });
+  const { error, results } = await migrator.migrateToLatest();
+  if (error) {
+    const failed = results?.find((r) => r.status === 'Error')?.migrationName ?? 'unknown';
+    throw new Error(`migration ${failed} failed: ${errorMessage(error)}`, { cause: error });
   }
-  // Outside the loop and outside any transaction: SQLite refuses to VACUUM
-  // inside one, and a dropped column only frees pages for reuse rather than
-  // returning them. Runs on the launch a
-  // space-freeing migration lands and never again.
-  if (reclaimed) db.exec('VACUUM');
+  // Outside the migrator, because SQLite refuses to VACUUM inside a transaction,
+  // and needed at all because DROP COLUMN marks pages free for reuse instead of
+  // shrinking the file. Runs on the launch that applies such
+  // a migration and on no later one.
+  if (results?.some((r) => r.status === 'Success' && RECLAIMS.has(r.migrationName))) {
+    db.exec('VACUUM');
+  }
 }
 
-export function openDb(
+// Async because the migrator is: every method of Kysely's driver returns a
+// promise, so callers must await this. Opening the file is still synchronous,
+// because better-sqlite3 is.
+export async function openDb(
   dbPath: string,
   { attachmentsDir = null }: { attachmentsDir?: string | null } = {},
-): Db {
+): Promise<Db> {
   fs.mkdirSync(path.dirname(dbPath), { recursive: true });
   // The one place the row types are asserted over the handle. better-sqlite3's
   // `prepare` returns a statement whose rows are `unknown`; `Db` is the same
@@ -986,6 +991,6 @@ export function openDb(
   // used, calls fsync on every commit, so every single-row write waits for the
   // disk.
   db.exec('PRAGMA synchronous = NORMAL;');
-  runMigrations(db, { attachmentsDir });
+  await runMigrations(db, { attachmentsDir });
   return db;
 }

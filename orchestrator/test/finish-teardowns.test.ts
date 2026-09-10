@@ -79,9 +79,9 @@ mock.module(podmanUrl, {
 
 const { Orchestrator } = await import('../src/orchestrator.ts');
 
-function makeOrch() {
+async function makeOrch() {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'greenhouse-teardown-test-'));
-  const orch = new Orchestrator({
+  const orch = await Orchestrator.open({
     dbPath: path.join(home, 'db.sqlite'),
     tasksRoot: path.join(home, 'tasks'),
     attachmentsDir: path.join(home, 'attachments'),
@@ -121,7 +121,7 @@ function seed(
 }
 
 test('a finished request whose workspace is still on disk is destroyed at boot', async () => {
-  const orch = makeOrch();
+  const orch = await makeOrch();
   ctl.reset();
   const merged = seed(orch, 'MERGED');
   const adopted = seed(orch, 'ADOPTED');
@@ -147,7 +147,7 @@ test('a container left behind without its workspace is enough to retry', async (
   // destroyTask removes the container first and the workspace second, and a
   // failed `rm` was dropped silently, so a container with no workspace is the
   // shape that failure leaves.
-  const orch = makeOrch();
+  const orch = await makeOrch();
   ctl.reset();
   const merged = seed(orch, 'MERGED', { workspace: false });
   ctl.containers = ['greenhouse-someone-else', merged.container];
@@ -158,7 +158,7 @@ test('a container left behind without its workspace is enough to retry', async (
 });
 
 test('open requests and fully torn-down ones are left alone', async () => {
-  const orch = makeOrch();
+  const orch = await makeOrch();
   ctl.reset();
   const open = seed(orch, 'AWAITING_REVIEW');
   const abandoned = seed(orch, 'ABANDONED'); // kept until the human deletes it, by design
@@ -209,7 +209,7 @@ test('a materialized review tree outliving a finished request is too', async () 
 });
 
 test('a retry that fails for one request still reaches the next', async () => {
-  const orch = makeOrch();
+  const orch = await makeOrch();
   ctl.reset();
   const first = seed(orch, 'MERGED');
   const second = seed(orch, 'MERGED');

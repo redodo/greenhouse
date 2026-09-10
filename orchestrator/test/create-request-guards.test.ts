@@ -26,9 +26,9 @@ function git(repo: string, ...args: string[]) {
   return execFileSync('git', ['-C', repo, ...AS, ...args], { encoding: 'utf8' }).trim();
 }
 
-function makeOrch() {
+async function makeOrch() {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'greenhouse-guards-test-'));
-  const orch = new Orchestrator({
+  const orch = await Orchestrator.open({
     dbPath: path.join(home, 'db.sqlite'),
     tasksRoot: path.join(home, 'tasks'),
     attachmentsDir: path.join(home, 'attachments'),
@@ -44,8 +44,8 @@ function makeOrch() {
   return { orch, projectId: project.id, repo, home };
 }
 
-test('a context directory that does not exist is refused, by path', () => {
-  const { orch, projectId, home } = makeOrch();
+test('a context directory that does not exist is refused, by path', async () => {
+  const { orch, projectId, home } = await makeOrch();
   const missing = path.join(home, 'not-there');
   assert.throws(
     () => orch.createTask({
@@ -56,8 +56,8 @@ test('a context directory that does not exist is refused, by path', () => {
   assert.deepEqual(orch.listTasks(), []);
 });
 
-test('a context path that is a file, or holds a colon, is refused too', () => {
-  const { orch, projectId, home } = makeOrch();
+test('a context path that is a file, or holds a colon, is refused too', async () => {
+  const { orch, projectId, home } = await makeOrch();
   const file = path.join(home, 'notes.txt');
   fs.writeFileSync(file, 'x');
   assert.throws(
@@ -76,8 +76,8 @@ test('a context path that is a file, or holds a colon, is refused too', () => {
   );
 });
 
-test('a valid context directory passes, and an empty entry is dropped, not resolved to cwd', () => {
-  const { orch, projectId, home } = makeOrch();
+test('a valid context directory passes, and an empty entry is dropped, not resolved to cwd', async () => {
+  const { orch, projectId, home } = await makeOrch();
   const refDir = path.join(home, 'reference');
   fs.mkdirSync(refDir);
   const id = orch.createTask({
@@ -86,8 +86,8 @@ test('a valid context directory passes, and an empty entry is dropped, not resol
   assert.deepEqual(JSON.parse(orch.requireTask(id).context_dirs ?? '[]'), [refDir]);
 });
 
-test('sending a draft re-checks its context dirs (they may be inherited, or gone by now)', () => {
-  const { orch, projectId, home } = makeOrch();
+test('sending a draft re-checks its context dirs (they may be inherited, or gone by now)', async () => {
+  const { orch, projectId, home } = await makeOrch();
   const refDir = path.join(home, 'reference');
   fs.mkdirSync(refDir);
   const id = orch.createDraft({ projectId });
@@ -100,8 +100,8 @@ test('sending a draft re-checks its context dirs (they may be inherited, or gone
   assert.equal(orch.requireTask(id).lifecycle, 'QUEUED');
 });
 
-test('a partial-clone repository is refused, naming the config that marks it', () => {
-  const { orch, projectId, repo } = makeOrch();
+test('a partial-clone repository is refused, naming the config that marks it', async () => {
+  const { orch, projectId, repo } = await makeOrch();
   git(repo, 'remote', 'add', 'origin', 'https://example.invalid/big.git');
   git(repo, 'config', 'remote.origin.promisor', 'true');
   git(repo, 'config', 'remote.origin.partialclonefilter', 'blob:none');
@@ -115,8 +115,8 @@ test('a partial-clone repository is refused, naming the config that marks it', (
   assert.equal(orch.requireTask(draft).lifecycle, 'DRAFT');
 });
 
-test('createTask refuses an empty request text, like startDraft always has', () => {
-  const { orch, projectId } = makeOrch();
+test('createTask refuses an empty request text, like startDraft always has', async () => {
+  const { orch, projectId } = await makeOrch();
   for (const requestText of ['', '   \n']) {
     assert.throws(
       () => orch.createTask({ projectId, title: 't', requestText, baseBranch: 'main' }),

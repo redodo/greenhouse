@@ -35,9 +35,9 @@ function makeRepo() {
   return { dir, shas: run('log', '--format=%H').split('\n') };
 }
 
-function makeOrch(repoDir: string) {
+async function makeOrch(repoDir: string) {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'greenhouse-reqidx-test-'));
-  const orch = new Orchestrator({
+  const orch = await Orchestrator.open({
     dbPath: path.join(home, 'db.sqlite'),
     tasksRoot: path.join(home, 'tasks'),
     attachmentsDir: path.join(home, 'attachments'),
@@ -95,9 +95,9 @@ function seedProject(orch: Orchestrator, project: ProjectRow, shas: string[] | [
 const readIndex = (task: TaskRow) =>
   JSON.parse(fs.readFileSync(path.join(task.workspace_dir, 'repo', '.agent', 'requests.json'), 'utf8'));
 
-test('the snapshot holds the project’s other requests, with the commits they landed as', () => {
+test('the snapshot holds the project’s other requests, with the commits they landed as', async () => {
   const repo = makeRepo();
-  const { orch, project } = makeOrch(repo.dir);
+  const { orch, project } = await makeOrch(repo.dir);
   const { self, c2, c3, c4, c5 } = seedProject(orch, project, repo.shas);
 
   orch.writeRequestIndex(self);
@@ -121,9 +121,9 @@ test('the snapshot holds the project’s other requests, with the commits they l
   assert.deepEqual(index.requests.find((r: { id: string; }) => r.id === 'cccc3333').commits, []);
 });
 
-test('a pasted screenshot never rides along in the snapshot', () => {
+test('a pasted screenshot never rides along in the snapshot', async () => {
   const repo = makeRepo();
-  const { orch, project } = makeOrch(repo.dir);
+  const { orch, project } = await makeOrch(repo.dir);
   const { self } = seedProject(orch, project, repo.shas);
   const fat = `look at this\n\n![shot](data:image/png;base64,${'A'.repeat(200000)})\n\nand fix it`;
   seedTask(orch, project, { id: 'ffff6666', title: 'With a screenshot', request_text: fat, lifecycle: 'MERGED' });
@@ -133,9 +133,9 @@ test('a pasted screenshot never rides along in the snapshot', () => {
   assert.equal(hit.request, 'look at this\n\n[image]\n\nand fix it');
 });
 
-test('turning the project setting off removes the snapshot and stops advertising the tool', () => {
+test('turning the project setting off removes the snapshot and stops advertising the tool', async () => {
   const repo = makeRepo();
-  const { orch, project } = makeOrch(repo.dir);
+  const { orch, project } = await makeOrch(repo.dir);
   const { self } = seedProject(orch, project, repo.shas);
 
   // Default is on: every project gets the lookup without being configured for it.
@@ -157,9 +157,9 @@ test('turning the project setting off removes the snapshot and stops advertising
   assert.ok(fs.existsSync(file));
 });
 
-test('a reference resolves by request id, by integrated tip, and by any commit in the range', () => {
+test('a reference resolves by request id, by integrated tip, and by any commit in the range', async () => {
   const repo = makeRepo();
-  const { orch, project } = makeOrch(repo.dir);
+  const { orch, project } = await makeOrch(repo.dir);
   const { a, c2, c4, c5 } = seedProject(orch, project, repo.shas);
 
   const refs = orch.resolveRequestRefs([
@@ -185,9 +185,9 @@ test('a reference resolves by request id, by integrated tip, and by any commit i
   assert.equal('ee' in refs, false);
 });
 
-test('an unsent draft is not referenceable either', () => {
+test('an unsent draft is not referenceable either', async () => {
   const repo = makeRepo();
-  const { orch, project } = makeOrch(repo.dir);
+  const { orch, project } = await makeOrch(repo.dir);
   seedProject(orch, project, repo.shas);
   assert.deepEqual(orch.resolveRequestRefs(['dddd4444']), {});
 });

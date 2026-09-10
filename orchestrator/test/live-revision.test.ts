@@ -114,9 +114,9 @@ function repoWith(files: Record<string, string>) {
   return { dir, sha: git('rev-parse', 'HEAD').trim() };
 }
 
-function makeOrch() {
+async function makeOrch() {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'live-rev-home-'));
-  const orch = new Orchestrator({
+  const orch = await Orchestrator.open({
     dbPath: path.join(home, 'db.sqlite'),
     tasksRoot: path.join(home, 'tasks'),
     projectsDir: path.join(home, 'projects'),
@@ -212,9 +212,9 @@ test('the revision’s own .dockerignore keeps its patterns, and exempts the bun
   assert.match(ignore, /!\.greenhouse\/live-revision\n!\.greenhouse\/live-revision\/\*\*\n$/);
 });
 
-test('availability answers per surface, and says which layer the Containerfile came from', () => {
+test('availability answers per surface, and says which layer the Containerfile came from', async () => {
   const { dir, sha } = repoWith({ '.greenhouse/live-revision/Containerfile': CONTAINERFILE });
-  const orch = makeOrch();
+  const orch = await makeOrch();
   seedProject(orch, dir);
 
   const codebase = orch.liveRevisionAvailability({ kind: 'codebase', projectId: 'p1', revision: sha });
@@ -236,9 +236,9 @@ test('availability answers per surface, and says which layer the Containerfile c
   orch.stop().catch(() => {});
 });
 
-test('a project with no bundle at that revision disables the button rather than hiding it', () => {
+test('a project with no bundle at that revision disables the button rather than hiding it', async () => {
   const { dir, sha } = repoWith({ 'src/index.js': '1\n' });
-  const orch = makeOrch();
+  const orch = await makeOrch();
   seedProject(orch, dir);
   const status = orch.liveRevisionAvailability({ kind: 'codebase', projectId: 'p1', revision: sha });
   assert.equal(status.available, false);
@@ -249,7 +249,7 @@ test('a project with no bundle at that revision disables the button rather than 
 test('launching builds the revision and publishes one loopback port', async () => {
   ctl.reset();
   const { dir, sha } = repoWith({ '.greenhouse/live-revision/Containerfile': CONTAINERFILE });
-  const orch = makeOrch();
+  const orch = await makeOrch();
   seedProject(orch, dir);
   const source: CodeSource = { kind: 'codebase', projectId: 'p1', revision: sha };
 
@@ -284,7 +284,7 @@ test('launching builds the revision and publishes one loopback port', async () =
 test('a launched revision labels its container with what it is serving', async () => {
   ctl.reset();
   const { dir, sha } = repoWith({ '.greenhouse/live-revision/Containerfile': CONTAINERFILE });
-  const orch = makeOrch();
+  const orch = await makeOrch();
   seedProject(orch, dir);
 
   await orch.launchLiveRevision({ kind: 'codebase', projectId: 'p1', revision: sha } as CodeSource);
@@ -314,7 +314,7 @@ test('a launched revision labels its container with what it is serving', async (
 test('the starting container’s own output continues the build log, until the port answers', async () => {
   ctl.reset();
   const { dir, sha } = repoWith({ '.greenhouse/live-revision/Containerfile': CONTAINERFILE });
-  const orch = makeOrch();
+  const orch = await makeOrch();
   seedProject(orch, dir);
   // A start script that seeds data is the wait this shows, so hold the port long
   // enough for the feed's throttled snapshot to go out.
@@ -342,7 +342,7 @@ test('a port that never answers reports what to fix rather than framing a blank 
   ctl.reset();
   ctl.serving = false;
   const { dir, sha } = repoWith({ '.greenhouse/live-revision/Containerfile': CONTAINERFILE });
-  const orch = makeOrch();
+  const orch = await makeOrch();
   seedProject(orch, dir);
   await assert.rejects(
     orch.launchLiveRevision({ kind: 'codebase', projectId: 'p1', revision: sha }),
@@ -356,7 +356,7 @@ test('a port that never answers reports what to fix rather than framing a blank 
 test('a request whose head moved collects the image it just superseded', async () => {
   ctl.reset();
   const { dir, sha } = repoWith({ '.greenhouse/live-revision/Containerfile': CONTAINERFILE });
-  const orch = makeOrch();
+  const orch = await makeOrch();
   seedProject(orch, dir);
   const t = Date.now();
   orch.db
@@ -387,7 +387,7 @@ test('a request whose head moved collects the image it just superseded', async (
 test('collecting a live revision hands its host port back to the pool', async () => {
   ctl.reset();
   const { dir, sha } = repoWith({ '.greenhouse/live-revision/Containerfile': CONTAINERFILE });
-  const orch = makeOrch();
+  const orch = await makeOrch();
   seedProject(orch, dir);
   const source: CodeSource = { kind: 'codebase', projectId: 'p1', revision: sha };
   const { hostPort } = await orch.launchLiveRevision(source);
@@ -406,7 +406,7 @@ test('collecting a live revision hands its host port back to the pool', async ()
 test('a revision whose held port the host took while its container was away relaunches on a fresh one', async () => {
   ctl.reset();
   const { dir, sha } = repoWith({ '.greenhouse/live-revision/Containerfile': CONTAINERFILE });
-  const orch = makeOrch();
+  const orch = await makeOrch();
   seedProject(orch, dir);
   const source: CodeSource = { kind: 'codebase', projectId: 'p1', revision: sha };
   const first = await orch.launchLiveRevision(source);
@@ -431,7 +431,7 @@ test('a revision whose held port the host took while its container was away rela
 // gets it on stdin and there is nothing to stage. Its own arm of _launch, and the
 // only one where the port arrives as $DEMO_PORT.
 test('a demo hands the builder the archive itself, on stdin', async () => {
-  const orch = makeOrch();
+  const orch = await makeOrch();
   const archive = path.join(orch.config.attachmentsDir, 'aaaabbbb-1111-4111-8111-aaaabbbbcccc.tgz');
   fs.mkdirSync(orch.config.attachmentsDir, { recursive: true });
   const src = fs.mkdtempSync(path.join(os.tmpdir(), 'demo-src-'));
@@ -463,7 +463,7 @@ test('a demo still launches once the request has been integrated', async () => {
   // nothing but a file in the attachments store, which is global and outlives
   // every request — so Adopt/Merge, which destroy the container and the clone,
   // cannot reach it. serve_preview refused outright at exactly this point.
-  const orch = makeOrch();
+  const orch = await makeOrch();
   const archive = path.join(orch.config.attachmentsDir, 'ccccdddd-2222-4222-8222-ccccddddeeee.tgz');
   fs.mkdirSync(orch.config.attachmentsDir, { recursive: true });
   const src = fs.mkdtempSync(path.join(os.tmpdir(), 'demo-src2-'));
@@ -504,7 +504,7 @@ test('boot collects the images a previous run left past their retention', async 
   // out at quit used to stay for good. Boot asks podman for our images older than
   // that retention and removes them by name; a name that is not ours on the same
   // image is left alone.
-  const orch = makeOrch();
+  const orch = await makeOrch();
   ctl.reset();
   ctl.images = [
     'localhost/greenhouse-live-revision:0123456789ab',

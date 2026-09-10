@@ -99,10 +99,10 @@ test('a base and a tip on the same remote fetch it once', () => {
   fs.rmSync(root, { recursive: true, force: true });
 });
 
-test('changing a request’s base to a remote branch fetches that remote first', () => {
+test('changing a request’s base to a remote branch fetches that remote first', async () => {
   const { root, upstream, host } = makeRepos();
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'greenhouse-base-fetch-home-'));
-  const orch = new Orchestrator({
+  const orch = await Orchestrator.open({
     dbPath: path.join(home, 'db.sqlite'),
     tasksRoot: path.join(home, 'tasks'),
     attachmentsDir: path.join(home, 'attachments'),

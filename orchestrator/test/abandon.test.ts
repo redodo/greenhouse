@@ -71,9 +71,9 @@ mock.module(new URL('../src/podman.ts', import.meta.url).href, {
 
 const { Orchestrator } = await import('../src/orchestrator.ts');
 
-function makeOrch() {
+async function makeOrch() {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'greenhouse-abandon-test-'));
-  const orch = new Orchestrator({
+  const orch = await Orchestrator.open({
     dbPath: path.join(home, 'db.sqlite'),
     tasksRoot: path.join(home, 'tasks'),
     attachmentsDir: path.join(home, 'attachments'),
@@ -102,7 +102,7 @@ function seedTask(
 }
 
 test('abandoning records where it came from and stops owing the human anything', async () => {
-  const orch = makeOrch();
+  const orch = await makeOrch();
   const task = seedTask(orch, { lifecycle: 'CLARIFYING', waitingFor: 'human' });
 
   await orch.abandonTask(task.id);
@@ -118,7 +118,7 @@ test('abandoning records where it came from and stops owing the human anything',
 });
 
 test('an abandoned request keeps its queued turn but the scheduler skips it', async () => {
-  const orch = makeOrch();
+  const orch = await makeOrch();
   const task = seedTask(orch, { lifecycle: 'WORKING' });
   const turnId = orch.enqueueTurn(task.id, 'review_batch', 'do the thing');
 
@@ -140,7 +140,7 @@ test('an abandoned request keeps its queued turn but the scheduler skips it', as
 });
 
 test('unabandoning a task abandoned before abandoned_from existed infers a lifecycle', async () => {
-  const orch = makeOrch();
+  const orch = await makeOrch();
   const submitted = seedTask(orch, { lifecycle: 'ABANDONED' });
   const early = seedTask(orch, { lifecycle: 'ABANDONED', headCommit: null });
 
@@ -153,7 +153,7 @@ test('unabandoning a task abandoned before abandoned_from existed infers a lifec
 });
 
 test('an integrated request cannot be abandoned, and a draft is discarded instead', async () => {
-  const orch = makeOrch();
+  const orch = await makeOrch();
   const merged = seedTask(orch, { lifecycle: 'MERGED' });
   const draft = seedTask(orch, { lifecycle: 'DRAFT', headCommit: null });
 
@@ -165,7 +165,7 @@ test('an integrated request cannot be abandoned, and a draft is discarded instea
 });
 
 test('abandoning stops the container and drops the warm claude process', async () => {
-  const orch = makeOrch();
+  const orch = await makeOrch();
   const task = seedTask(orch, { lifecycle: 'AWAITING_REVIEW', container: 'greenhouse-aband-c' });
   ctl.reset();
   let killed = false;
@@ -187,7 +187,7 @@ test('abandoning stops the container and drops the warm claude process', async (
 });
 
 test('unabandoning leaves the container stopped for the next turn to start', async () => {
-  const orch = makeOrch();
+  const orch = await makeOrch();
   const task = seedTask(orch, { lifecycle: 'AWAITING_REVIEW', container: 'greenhouse-aband-c' });
   await orch.abandonTask(task.id);
   ctl.reset({ running: false, paused: false });

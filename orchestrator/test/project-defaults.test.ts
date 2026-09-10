@@ -25,8 +25,8 @@ function makeHome() {
   return { home, gitDir: path.join(repo, '.git'), dbPath: path.join(home, 'db.sqlite') };
 }
 
-function makeOrch(home: string, dbPath: string) {
-  const orch = new Orchestrator({
+async function makeOrch(home: string, dbPath: string) {
+  const orch = await Orchestrator.open({
     dbPath,
     tasksRoot: path.join(home, 'tasks'),
     attachmentsDir: path.join(home, 'attachments'),
@@ -38,9 +38,9 @@ function makeOrch(home: string, dbPath: string) {
   return orch;
 }
 
-test('a new project remembers things, and can still be told not to', () => {
+test('a new project remembers things, and can still be told not to', async () => {
   const { home, gitDir, dbPath } = makeHome();
-  const orch = makeOrch(home, dbPath);
+  const orch = await makeOrch(home, dbPath);
   const project = orch.createProject({ name: 'p', hostGitDir: gitDir });
   assert.equal(project.memories_enabled, 1);
 
@@ -48,10 +48,10 @@ test('a new project remembers things, and can still be told not to', () => {
   assert.equal(off!.memories_enabled, 0);
   // ...and the choice survives a restart, rather than the default reasserting
   // itself over an existing project.
-  assert.equal(makeOrch(home, dbPath).getProject(project.id)!.memories_enabled, 0);
+  assert.equal((await makeOrch(home, dbPath)).getProject(project.id)!.memories_enabled, 0);
 });
 
-test('a database whose column predates the default still gets it', () => {
+test('a database whose column predates the default still gets it', async () => {
   const { home, gitDir, dbPath } = makeHome();
   // The `project` table as it was before memories_enabled existed, plus the
   // column added the way that release's migrate() added it. openDb's CREATE
@@ -74,6 +74,6 @@ test('a database whose column predates the default still gets it', () => {
   `);
   db.close();
 
-  const project = makeOrch(home, dbPath).createProject({ name: 'p', hostGitDir: gitDir });
+  const project = (await makeOrch(home, dbPath)).createProject({ name: 'p', hostGitDir: gitDir });
   assert.equal(project.memories_enabled, 1);
 });

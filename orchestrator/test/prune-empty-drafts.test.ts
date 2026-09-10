@@ -23,9 +23,9 @@ mock.module(podmanUrl, { namedExports: { ...podman, rmWorkspace: async () => {} 
 
 const { Orchestrator } = await import('../src/orchestrator.ts');
 
-function makeOrch() {
+async function makeOrch() {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'greenhouse-prunedrafts-test-'));
-  const orch = new Orchestrator({
+  const orch = await Orchestrator.open({
     dbPath: path.join(home, 'db.sqlite'),
     tasksRoot: path.join(home, 'tasks'),
     attachmentsDir: path.join(home, 'attachments'),
@@ -40,7 +40,7 @@ function makeOrch() {
 }
 
 test('sweeps the untouched drafts nothing shows, and keeps every touched one', async () => {
-  const { orch, projectId } = makeOrch();
+  const { orch, projectId } = await makeOrch();
   const untouched = orch.createDraft({ projectId });
   const titled = orch.createDraft({ projectId });
   orch.updateDraft(titled, { title: 'a title, nothing else' });
@@ -60,7 +60,7 @@ test('sweeps the untouched drafts nothing shows, and keeps every touched one', a
 });
 
 test('a draft still carrying the project’s inherited context dirs is untouched', async () => {
-  const { orch, projectId } = makeOrch();
+  const { orch, projectId } = await makeOrch();
   orch.updateProject(projectId, { contextDirs: ['/shared/docs'] });
   const inherited = orch.createDraft({ projectId });
   assert.deepEqual(JSON.parse(orch.requireTask(inherited).context_dirs!), ['/shared/docs']);

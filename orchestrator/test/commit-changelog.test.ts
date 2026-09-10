@@ -146,7 +146,7 @@ test('the first submission records a commits timeline item, not just later ones'
   commit(repo, 'task one');
   const head = commit(repo, 'task two');
 
-  const orch = new Orchestrator({
+  const orch = await Orchestrator.open({
     dbPath: path.join(home, 'db.sqlite'),
     tasksRoot: path.join(home, 'tasks'),
     attachmentsDir: path.join(home, 'attachments'),
@@ -198,7 +198,7 @@ test('a submission with no commits records no commits timeline item', async () =
   const base = commit(repo, 'base one');
   git(repo, ['checkout', '-q', '-b', `task/${id}`]); // branched, then nothing committed
 
-  const orch = new Orchestrator({
+  const orch = await Orchestrator.open({
     dbPath: path.join(home, 'db.sqlite'),
     tasksRoot: path.join(home, 'tasks'),
     attachmentsDir: path.join(home, 'attachments'),

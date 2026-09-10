@@ -22,6 +22,7 @@ import type {
   HostPortRow,
   MessageRow,
   ProjectRow,
+  SchemaMigrationLockRow,
   SchemaMigrationRow,
   SideMessageRow,
   SideQuestionRow,
@@ -62,4 +63,5 @@ export interface Database {
   chalkboard: ChalkboardRow;
   host_port: HostPortRow;
   schema_migration: SchemaMigrationRow;
+  schema_migration_lock: Defaulted<SchemaMigrationLockRow, 'is_locked'>;
 }

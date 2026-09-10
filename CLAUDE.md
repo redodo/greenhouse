@@ -116,8 +116,11 @@ column the schema no longer has is a compile error. `test/row-types.test.ts`
 opens a database, runs the whole migration chain, and compares the columns
 SQLite reports against those types. Do not read `db.ts`'s `SCHEMA` as the
 current schema: it is `0000_baseline`, the definition the migration ledger
-started from, and later entries in `CHAIN` change it. A schema change is a new
-`CHAIN` entry plus the matching edit to `rows.ts`, never an edit to `SCHEMA`.
+started from, and later entries in the chain change it. A schema change is a
+new entry in `chain()` plus the matching edit to `rows.ts`, never an edit to
+`SCHEMA`. Kysely's `Migrator` executes those entries, creates and writes the
+`schema_migration` ledger, and makes `openDb` async, which is why an
+Orchestrator is constructed with `await Orchestrator.open(…)` rather than `new`.
 
 The host provides `rg` for codebase text search and `gh` for GitHub pull request
 listing. Each feature reports when its binary is absent. `scc` is installed in

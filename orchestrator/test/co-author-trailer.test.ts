@@ -76,9 +76,9 @@ function scratchRepo({ model }: { model: { id: string; name: string; email?: str
   };
 }
 
-function makeOrch() {
+async function makeOrch() {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'coauthor-orch-'));
-  const orch = new Orchestrator({
+  const orch = await Orchestrator.open({
     dbPath: path.join(home, 'db.sqlite'),
     tasksRoot: path.join(home, 'tasks'),
     attachmentsDir: path.join(home, 'attachments'),
@@ -170,12 +170,12 @@ test('amending a commit does not stack a second trailer', () => {
   assert.equal(body.match(/Co-Authored-By:/gi)!.length, 1);
 });
 
-test('recordModelInfo stores the resolved model on the task and in the file the hook reads', () => {
+test('recordModelInfo stores the resolved model on the task and in the file the hook reads', async () => {
   // The two halves only meet through `.agent/model.json`, so pin the pair rather
   // than each side's idea of it — and the row alongside it, since the task's own
   // `model` column only ever holds the alias.
   const repo = scratchRepo({ model: null });
-  const { orch, events } = makeOrch();
+  const { orch, events } = await makeOrch();
   const id = seedTask(orch, { workspaceDir: repo.workspaceDir, model: 'opus' });
 
   orch.recordModelInfo(orch.requireTask(id), 'claude-opus-4-8');

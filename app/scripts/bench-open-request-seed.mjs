@@ -37,7 +37,7 @@ const dir = path.join(home, '.greenhouse');
 fs.mkdirSync(dir, { recursive: true });
 const dbPath = path.join(dir, 'orchestrator.db');
 fs.rmSync(dbPath, { force: true });
-const db = openDb(dbPath);
+const db = await openDb(dbPath);
 
 const now = Date.now();
 const PROJECT = 'proj-bench';

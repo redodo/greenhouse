@@ -15,9 +15,9 @@ import path from 'node:path';
 
 const { Orchestrator } = await import('../src/orchestrator.ts');
 
-function makeOrch(names: string[]) {
+async function makeOrch(names: string[]) {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'greenhouse-chalkboard-test-'));
-  const orch = new Orchestrator({
+  const orch = await Orchestrator.open({
     dbPath: path.join(home, 'db.sqlite'),
     tasksRoot: path.join(home, 'tasks'),
     attachmentsDir: path.join(home, 'attachments'),
@@ -37,8 +37,8 @@ function makeOrch(names: string[]) {
 
 const board = (n: number) => JSON.stringify({ v: 1, strokes: [{ w: 5, p: [0, 0, n, n] }], view: { x: 0, y: 0 } });
 
-test('each project keeps its own board, and never sees another one', () => {
-  const { orch, ids } = makeOrch(['a', 'b']);
+test('each project keeps its own board, and never sees another one', async () => {
+  const { orch, ids } = await makeOrch(['a', 'b']);
   assert.equal(orch.getChalkboard(ids[0]), null); // nothing drawn yet
 
   orch.saveChalkboard(ids[0], board(10));
@@ -52,11 +52,11 @@ test('each project keeps its own board, and never sees another one', () => {
   assert.equal(orch.getChalkboard(ids[1]), board(20));
 });
 
-test('survives a restart — the point of storing it at all', () => {
-  const { orch, ids, home } = makeOrch(['a']);
+test('survives a restart — the point of storing it at all', async () => {
+  const { orch, ids, home } = await makeOrch(['a']);
   orch.saveChalkboard(ids[0], board(10));
 
-  const reopened = new Orchestrator({
+  const reopened = await Orchestrator.open({
     dbPath: path.join(home, 'db.sqlite'),
     tasksRoot: path.join(home, 'tasks'),
     attachmentsDir: path.join(home, 'attachments'),
@@ -67,16 +67,16 @@ test('survives a restart — the point of storing it at all', () => {
   assert.equal(reopened.getChalkboard(ids[0]), board(10));
 });
 
-test('wiping leaves the DB as it was before anyone drew', () => {
-  const { orch, ids } = makeOrch(['a']);
+test('wiping leaves the DB as it was before anyone drew', async () => {
+  const { orch, ids } = await makeOrch(['a']);
   orch.saveChalkboard(ids[0], board(10));
   orch.saveChalkboard(ids[0], null); // what the wipe button sends
   assert.equal(orch.getChalkboard(ids[0]), null);
   assert.equal(orch.db.prepare<{ c: number }>(`SELECT count(*) c FROM chalkboard`).get()!.c, 0);
 });
 
-test('stays out of the project payload the nav rail redraws from', () => {
-  const { orch, ids } = makeOrch(['a']);
+test('stays out of the project payload the nav rail redraws from', async () => {
+  const { orch, ids } = await makeOrch(['a']);
   orch.saveChalkboard(ids[0], board(10));
   // listProjects runs on every project event; a board can be megabytes.
   const project = orch.listProjects()[0];
@@ -85,8 +85,8 @@ test('stays out of the project payload the nav rail redraws from', () => {
   assert.ok(!JSON.stringify(project).includes('strokes'));
 });
 
-test('an unknown project is a no-op, not a crash', () => {
-  const { orch } = makeOrch([]);
+test('an unknown project is a no-op, not a crash', async () => {
+  const { orch } = await makeOrch([]);
   orch.saveChalkboard('', board(10));
   orch.saveChalkboard('nope', board(10));
   assert.equal(orch.getChalkboard('nope'), board(10)); // no FK: an orphan row is harmless

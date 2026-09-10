@@ -44,15 +44,15 @@ try {
 const home = fs.mkdtempSync(path.join(os.tmpdir(), 'greenhouse-bench-open-'));
 const dbPath = path.join(home, 'db.sqlite');
 const attachmentsDir = path.join(home, 'attachments');
-const newOrch = () => {
-  const orch = new Orchestrator({ dbPath, tasksRoot: path.join(home, 'tasks'), attachmentsDir });
+const newOrch = async () => {
+  const orch = await Orchestrator.open({ dbPath, tasksRoot: path.join(home, 'tasks'), attachmentsDir });
   orch.watcher.watch = () => {};
   orch.watcher.unwatch = () => {};
   orch.tick = () => {};
   return orch;
 };
 
-let orch = newOrch();
+let orch = await newOrch();
 const repo = path.join(home, 'repo');
 fs.mkdirSync(repo, { recursive: true });
 execFileSync('git', ['-C', repo, 'init', '-q']);
@@ -144,7 +144,7 @@ const before = sample('before');
 // The migration runs at openDb, so reopen the install to apply it.
 orch.db.close();
 const t0 = process.hrtime.bigint();
-orch = newOrch();
+orch = await newOrch();
 const migrateMs = Number(process.hrtime.bigint() - t0) / 1e6;
 const after = sample('after');
 

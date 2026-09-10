@@ -21,9 +21,9 @@ import { openDb } from '../src/db.ts';
 import { migrateFile } from '../src/git.ts';
 import type { CommentRow, TaskRow, ThreadRow, TurnRow } from '../src/rows.ts';
 
-function makeOrch() {
+async function makeOrch() {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'greenhouse-coarse-test-'));
-  const orch = new Orchestrator({
+  const orch = await Orchestrator.open({
     dbPath: path.join(home, 'db.sqlite'),
     tasksRoot: path.join(home, 'tasks'),
     attachmentsDir: path.join(home, 'attachments'),
@@ -64,7 +64,7 @@ function seedClone(_orch: Orchestrator, task: TaskRow, { branch = `task/${task.i
   return { repo, sha: git(repo, ['rev-parse', 'HEAD']) };
 }
 
-test('a NOT NULL thread table is rebuilt into a nullable one, rows intact', () => {
+test('a NOT NULL thread table is rebuilt into a nullable one, rows intact', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'greenhouse-rebuild-test-'));
   const dbPath = path.join(dir, 'db.sqlite');
   // The pre-rebuild schema, exactly as it shipped: anchor_file/anchor_line
@@ -85,12 +85,12 @@ test('a NOT NULL thread table is rebuilt into a nullable one, rows intact', () =
     .run();
   legacy.close();
 
-  const db = openDb(dbPath);
+  const db = await openDb(dbPath);
   const cols = db.prepare(`PRAGMA table_info(thread)`).all();
-  const notnull = (name: string) => cols.find((c) => c.name === name)!.notnull;
-  assert.equal(notnull('anchor_file'), 0, 'anchor_file is nullable after the rebuild');
-  assert.equal(notnull('anchor_line'), 0, 'anchor_line is nullable after the rebuild');
-  assert.equal(notnull('task_id'), 1, 'the constraints that should stay, stayed');
+  const notnull = async (name: string) => cols.find((c) => c.name === name)!.notnull;
+  assert.equal(await notnull('anchor_file'), 0, 'anchor_file is nullable after the rebuild');
+  assert.equal(await notnull('anchor_line'), 0, 'anchor_line is nullable after the rebuild');
+  assert.equal(await notnull('task_id'), 1, 'the constraints that should stay, stayed');
 
   // Every column of the pre-existing row came across by name, not by position.
   const row = db.prepare<ThreadRow>(`SELECT * FROM thread WHERE id='old'`).get()!;
@@ -101,13 +101,13 @@ test('a NOT NULL thread table is rebuilt into a nullable one, rows intact', () =
   );
   // Idempotent: a second open (the common case) leaves the rebuilt table alone.
   db.close();
-  const again = openDb(dbPath);
+  const again = await openDb(dbPath);
   assert.equal(again.prepare<{ n: number }>(`SELECT COUNT(*) n FROM thread`).get()!.n, 1);
   again.close();
 });
 
-test('omitting line anchors to the file; omitting file too anchors to the commit', () => {
-  const orch = makeOrch();
+test('omitting line anchors to the file; omitting file too anchors to the commit', async () => {
+  const orch = await makeOrch();
   const task = seedTask(orch);
 
   const line = orch.addComment({ taskId: task.id, file: 'a.txt', line: 2, side: 'RIGHT', body: 'nit' });
@@ -127,8 +127,8 @@ test('omitting line anchors to the file; omitting file too anchors to the commit
   orch.stop?.();
 });
 
-test('the review batch names each anchor as coarsely as it is', () => {
-  const orch = makeOrch();
+test('the review batch names each anchor as coarsely as it is', async () => {
+  const orch = await makeOrch();
   const task = seedTask(orch);
   orch.addComment({ taskId: task.id, file: 'a.txt', line: 4, startLine: 2, side: 'RIGHT', body: 'range' });
   orch.addComment({ taskId: task.id, file: 'a.txt', side: 'RIGHT', body: 'file note' });
@@ -143,8 +143,8 @@ test('the review batch names each anchor as coarsely as it is', () => {
   orch.stop?.();
 });
 
-test('an agent note is a submitted thread the review never hands back to the agent', () => {
-  const orch = makeOrch();
+test('an agent note is a submitted thread the review never hands back to the agent', async () => {
+  const orch = await makeOrch();
   const task = seedTask(orch);
   const { sha } = seedClone(orch, task);
 
@@ -175,8 +175,8 @@ test('an agent note is a submitted thread the review never hands back to the age
   orch.stop?.();
 });
 
-test('an agent note can name an earlier commit, or no file at all', () => {
-  const orch = makeOrch();
+test('an agent note can name an earlier commit, or no file at all', async () => {
+  const orch = await makeOrch();
   const task = seedTask(orch);
   const { repo, sha: first } = seedClone(orch, task);
   fs.writeFileSync(path.join(repo, 'a.txt'), 'one\ntwo\nthree\n');
@@ -193,8 +193,8 @@ test('an agent note can name an earlier commit, or no file at all', () => {
   orch.stop?.();
 });
 
-test('re-anchoring: a commit anchor migrates nothing, a file anchor follows a rename', () => {
-  const orch = makeOrch();
+test('re-anchoring: a commit anchor migrates nothing, a file anchor follows a rename', async () => {
+  const orch = await makeOrch();
   const task = seedTask(orch);
   const { repo, sha: first } = seedClone(orch, task);
 

@@ -69,9 +69,9 @@ mock.module(podmanUrl, {
 
 const { Orchestrator } = await import('../src/orchestrator.ts');
 
-function makeOrch() {
+async function makeOrch() {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'greenhouse-terminal-test-'));
-  const orch = new Orchestrator({
+  const orch = await Orchestrator.open({
     dbPath: path.join(home, 'db.sqlite'),
     tasksRoot: path.join(home, 'tasks'),
     imageDir: path.join(home, 'image-no-containerfile'),
@@ -103,7 +103,7 @@ function seedTask(orch: InstanceType<typeof Orchestrator>, { lifecycle = 'AWAITI
 }
 
 test('launching thaws the container and hands back the exec argv', async () => {
-  const orch = makeOrch();
+  const orch = await makeOrch();
   const task = seedTask(orch);
   ctl.reset({ paused: true, running: true }); // the between-turns frozen state
 
@@ -117,7 +117,7 @@ test('launching thaws the container and hands back the exec argv', async () => {
 });
 
 test('the thaw is held while a shell lives, and released by the last one out', async () => {
-  const orch = makeOrch();
+  const orch = await makeOrch();
   const task = seedTask(orch);
   ctl.reset({ paused: true });
 
@@ -150,7 +150,7 @@ test('the thaw is held while a shell lives, and released by the last one out', a
 });
 
 test('a human-paused request is re-frozen with pause, not left running', async () => {
-  const orch = makeOrch();
+  const orch = await makeOrch();
   const task = seedTask(orch, { lifecycle: 'WORKING', paused: 1 });
   ctl.reset({ paused: true });
 
@@ -163,7 +163,7 @@ test('a human-paused request is re-frozen with pause, not left running', async (
 });
 
 test('no container, no terminal', async () => {
-  const orch = makeOrch();
+  const orch = await makeOrch();
   const integrated = seedTask(orch, { lifecycle: 'MERGED' });
   const never = seedTask(orch, { container: false });
 

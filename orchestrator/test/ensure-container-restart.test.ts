@@ -87,9 +87,9 @@ mock.module(podmanUrl, {
 // hostRepoDir below, fails, and returns null — so no project image is built.
 const { Orchestrator } = await import('../src/orchestrator.ts');
 
-function makeOrch() {
+async function makeOrch() {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'greenhouse-restart-test-'));
-  const orch = new Orchestrator({
+  const orch = await Orchestrator.open({
     dbPath: path.join(home, 'db.sqlite'),
     tasksRoot: path.join(home, 'tasks'),
     imageDir: path.join(home, 'image-no-containerfile'), // no Containerfile → skip ensureImage
@@ -123,7 +123,7 @@ function seedFrozenTask(orch: InstanceType<typeof Orchestrator>) {
 }
 
 test('unthawable paused container (post-restart) is recreated, not failed', async () => {
-  const { orch } = makeOrch();
+  const { orch } = await makeOrch();
   const task = seedFrozenTask(orch);
   // Simulate the stuck-paused-after-reboot state: podman reports it paused, but
   // unpause fails to revive it.
@@ -139,7 +139,7 @@ test('unthawable paused container (post-restart) is recreated, not failed', asyn
 });
 
 test('unthawable stopped container (start refuses) is recreated', async () => {
-  const { orch } = makeOrch();
+  const { orch } = await makeOrch();
   const task = seedFrozenTask(orch);
   ctl.reset({ paused: false, running: false, startWorks: false });
 
@@ -152,7 +152,7 @@ test('unthawable stopped container (start refuses) is recreated', async () => {
 });
 
 test('healthy paused container thaws in place (no recreate)', async () => {
-  const { orch } = makeOrch();
+  const { orch } = await makeOrch();
   const task = seedFrozenTask(orch);
   ctl.reset({ paused: true, running: false, unpauseWorks: true });
 
@@ -165,7 +165,7 @@ test('healthy paused container thaws in place (no recreate)', async () => {
 });
 
 test('healthy stopped container starts in place (no recreate)', async () => {
-  const { orch } = makeOrch();
+  const { orch } = await makeOrch();
   const task = seedFrozenTask(orch);
   ctl.reset({ paused: false, running: false, startWorks: true });
 

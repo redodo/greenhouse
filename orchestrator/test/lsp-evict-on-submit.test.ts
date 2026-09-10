@@ -16,9 +16,9 @@ import path from 'node:path';
 import { Orchestrator } from '../src/orchestrator.ts';
 import type { LspNames } from '../src/lsp.ts';
 
-test('a submission that moved the head drops the task LSP session; one that did not, does not', () => {
+test('a submission that moved the head drops the task LSP session; one that did not, does not', async () => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'greenhouse-lsp-evict-'));
-  const orch = new Orchestrator({
+  const orch = await Orchestrator.open({
     dbPath: path.join(home, 'db.sqlite'),
     tasksRoot: path.join(home, 'tasks'),
     attachmentsDir: path.join(home, 'attachments'),

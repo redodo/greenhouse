@@ -152,7 +152,7 @@ test('a refresh failure prevents sending a new prompt', async (t) => {
 
 test('launch uses the chosen login, refreshes it and supplies only its access token', async (t) => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'claude-spawn-test-'));
-  const orch = new Orchestrator({
+  const orch = await Orchestrator.open({
     dbPath: path.join(home, 'db.sqlite'), tasksRoot: path.join(home, 'tasks'),
     accountsFile: path.join(home, 'accounts.json'), attachmentsDir: path.join(home, 'attachments'),
   });

@@ -899,7 +899,7 @@ export class Orchestrator extends EventEmitter {
   // property before the constructor runs and changes what Object.keys sees.
   // What each of these is *for* is documented where it is assigned.
   declare config: typeof defaultConfig;
-  declare db: ReturnType<typeof openDb>;
+  declare db: Awaited<ReturnType<typeof openDb>>;
   declare accounts: Account[];
   declare watcher: SignalWatcher;
   declare liveSessions: Map<string, AgentSession>;
@@ -930,17 +930,31 @@ export class Orchestrator extends EventEmitter {
   declare _appTaskRowsSql: string;
   declare cloneReadyTimeoutMs: number;
 
-  constructor(cfg: Partial<typeof defaultConfig> = {}) {
+  // How to construct one. `openDb` is async (Kysely's migrator executes through
+  // a driver whose methods return promises) and a constructor cannot await, so
+  // this function opens the database and passes it to the constructor already
+  // migrated. Every other step of construction is synchronous.
+  static async open(cfg: Partial<typeof defaultConfig> = {}) {
+    const config = { ...defaultConfig, ...cfg };
+    const db = await openDb(config.dbPath, {
+      attachmentsDir: config.attachmentsDir,
+    });
+    return new Orchestrator(config, db);
+  }
+
+  // Takes an already-open database rather than a config to open one from, so
+  // `open` above is the only function callers have to await. Not declared
+  // private, because `InstanceType<typeof Orchestrator>` in the tests does not
+  // resolve for a class with a private constructor.
+  constructor(config: typeof defaultConfig, db: Awaited<ReturnType<typeof openDb>>) {
     super();
-    this.config = { ...defaultConfig, ...cfg };
+    this.config = config;
+    this.db = db;
     // How long ensureContainer waits for entrypoint.sh's first spawn to finish
     // cloning before it fails the turn. The clone streams a whole repository
     // off local disk, so minutes covers even very large repos on slow disks;
     // an instance field (not a constant) so tests can shrink it.
     this.cloneReadyTimeoutMs = 15 * 60_000;
-    this.db = openDb(this.config.dbPath, {
-      attachmentsDir: this.config.attachmentsDir,
-    });
     this.accounts = [];
     this.loadAccounts(); // tolerant: empty until the user configures a subscription
     this.watcher = new SignalWatcher({

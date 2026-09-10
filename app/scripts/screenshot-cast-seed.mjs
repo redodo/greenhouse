@@ -38,7 +38,7 @@ recordDemoCast(path.join(attachments, CAST));
 
 const dbPath = path.join(dir, 'orchestrator.db');
 fs.rmSync(dbPath, { force: true });
-const db = openDb(dbPath);
+const db = await openDb(dbPath);
 
 const now = Date.parse('2026-08-13T10:00:00Z');
 const TASK = 'task-cast';

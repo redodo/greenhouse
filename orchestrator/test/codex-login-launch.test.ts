@@ -17,7 +17,7 @@ const { Orchestrator } = await import('../src/orchestrator.ts');
 
 test('a missing codex binary is reported once, as not installed', async () => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'greenhouse-codex-launch-'));
-  const orch = new Orchestrator({
+  const orch = await Orchestrator.open({
     dbPath: path.join(home, 'db.sqlite'),
     tasksRoot: path.join(home, 'tasks'),
     attachmentsDir: path.join(home, 'attachments'),

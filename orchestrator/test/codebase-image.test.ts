@@ -19,9 +19,9 @@ const SVG = '<svg xmlns="http://www.w3.org/2000/svg"><rect width="4" height="4"/
 // A project over a real (tiny) repo with a design doc and its diagram committed,
 // then the diagram edited in the working tree — so "at a revision" and "off
 // disk" are distinguishable.
-function makeProject() {
+async function makeProject() {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'greenhouse-cbimage-test-'));
-  const orch = new Orchestrator({
+  const orch = await Orchestrator.open({
     dbPath: path.join(home, 'db.sqlite'),
     tasksRoot: path.join(home, 'tasks'),
     attachmentsDir: path.join(home, 'attachments'),
@@ -48,8 +48,8 @@ const decode = (dataUrl: string) => {
   return { mime: m[1], text: Buffer.from(m[2], 'base64').toString('utf8') };
 };
 
-test('reads an image out of the working tree as a data URI, typed by extension', () => {
-  const { orch, projectId } = makeProject();
+test('reads an image out of the working tree as a data URI, typed by extension', async () => {
+  const { orch, projectId } = await makeProject();
   const res = orch.readCodebaseImage(projectId, 'design/flow.svg', null);
   assert.equal(res.path, 'design/flow.svg');
   const { mime, text } = decode(res.dataUrl);
@@ -58,14 +58,14 @@ test('reads an image out of the working tree as a data URI, typed by extension',
   assert.match(text, /circle/);
 });
 
-test('reads the blob at a revision, so the picture matches the prose', () => {
-  const { orch, projectId } = makeProject();
+test('reads the blob at a revision, so the picture matches the prose', async () => {
+  const { orch, projectId } = await makeProject();
   const { text } = decode(orch.readCodebaseImage(projectId, 'design/flow.svg', 'main').dataUrl);
   assert.match(text, /rect/);
 });
 
-test('a binary image comes back byte-for-byte', () => {
-  const { orch, projectId, repo } = makeProject();
+test('a binary image comes back byte-for-byte', async () => {
+  const { orch, projectId, repo } = await makeProject();
   const png = Buffer.from('89504e470d0a1a0a0000000d49484452', 'hex');
   fs.writeFileSync(path.join(repo, 'design', 'shot.png'), png);
   const res = orch.readCodebaseImage(projectId, 'design/shot.png', null);
@@ -73,22 +73,22 @@ test('a binary image comes back byte-for-byte', () => {
   assert.equal(Buffer.from(b64, 'base64').compare(png), 0);
 });
 
-test('refuses anything that is not an image, at a revision or on disk', () => {
-  const { orch, projectId } = makeProject();
+test('refuses anything that is not an image, at a revision or on disk', async () => {
+  const { orch, projectId } = await makeProject();
   assert.throws(() => orch.readCodebaseImage(projectId, 'design/notes.md', null), /not an image/);
   assert.throws(() => orch.readCodebaseImage(projectId, 'design/notes.md', 'main'), /not an image/);
 });
 
-test('refuses a path that escapes the repository', () => {
-  const { orch, projectId } = makeProject();
+test('refuses a path that escapes the repository', async () => {
+  const { orch, projectId } = await makeProject();
   assert.throws(
     () => orch.readCodebaseImage(projectId, '../../etc/evil.png', null),
     /escapes repository/,
   );
 });
 
-test('reports a missing file rather than returning an empty image', () => {
-  const { orch, projectId } = makeProject();
+test('reports a missing file rather than returning an empty image', async () => {
+  const { orch, projectId } = await makeProject();
   assert.throws(() => orch.readCodebaseImage(projectId, 'design/nope.png', null), /ENOENT|not a file/);
   assert.throws(() => orch.readCodebaseImage(projectId, 'design/nope.png', 'main'), /not a file at/);
 });
@@ -96,8 +96,8 @@ test('reports a missing file rather than returning an empty image', () => {
 // `readSourceImage` — the same read against a *task's* clone, which is where a
 // file sheet opened from a diff's file header looks. readSourceFile can't serve it: it
 // utf8-decodes, so a PNG came back as mojibake.
-function makeTaskWithImage(bytes: string | Buffer<ArrayBuffer>, name: string) {
-  const { orch, projectId } = makeProject();
+async function makeTaskWithImage(bytes: string | Buffer<ArrayBuffer>, name: string) {
+  const { orch, projectId } = await makeProject();
   orch.tick = () => {}; // no scheduler, no podman
   const taskId = orch.createTask({ title: 't', requestText: 'r', baseBranch: 'main', projectId });
   const clone = path.join(orch.requireTask(taskId).workspace_dir, 'repo', 'design');
@@ -106,17 +106,17 @@ function makeTaskWithImage(bytes: string | Buffer<ArrayBuffer>, name: string) {
   return { orch, taskId };
 }
 
-test('reads an image out of a task clone byte-for-byte', () => {
+test('reads an image out of a task clone byte-for-byte', async () => {
   const png = Buffer.from('89504e470d0a1a0a0000000d49484452', 'hex');
-  const { orch, taskId } = makeTaskWithImage(png, 'added.png');
+  const { orch, taskId } = await makeTaskWithImage(png, 'added.png');
   const res = orch.readSourceImage({ kind: 'task', taskId }, 'design/added.png');
   assert.equal(res.path, 'design/added.png');
   const b64 = res.dataUrl.slice('data:image/png;base64,'.length);
   assert.equal(Buffer.from(b64, 'base64').compare(png), 0);
 });
 
-test('a task image read refuses a non-image and a path escaping the clone', () => {
-  const { orch, taskId } = makeTaskWithImage(SVG, 'flow.svg');
+test('a task image read refuses a non-image and a path escaping the clone', async () => {
+  const { orch, taskId } = await makeTaskWithImage(SVG, 'flow.svg');
   assert.equal(decode(orch.readSourceImage({ kind: 'task', taskId }, 'design/flow.svg').dataUrl).mime, 'image/svg+xml');
   assert.throws(() => orch.readSourceImage({ kind: 'task', taskId }, 'design/notes.md'), /not an image/);
   assert.throws(() => orch.readSourceImage({ kind: 'task', taskId }, '../../etc/evil.png'), /escapes tree/);

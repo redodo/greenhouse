@@ -19,9 +19,9 @@ import type { SearchHit } from '../src/git.ts';
 // so skip that case instead of failing on a machine without it.
 const HAVE_RG = spawnSync('rg', ['--version']).status === 0;
 
-function makeOrch() {
+async function makeOrch() {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'greenhouse-searchtask-test-'));
-  const orch = new Orchestrator({
+  const orch = await Orchestrator.open({
     dbPath: path.join(home, 'db.sqlite'),
     tasksRoot: path.join(home, 'tasks'),
     attachmentsDir: path.join(home, 'attachments'),
@@ -57,7 +57,7 @@ function seedTask(orch: Orchestrator, files: Record<string, string>) {
 const SKIP_NO_RG = { skip: HAVE_RG ? false : 'ripgrep (rg) not installed' };
 
 test('searches the task clone, with filename matches alongside the content hits', SKIP_NO_RG, async () => {
-  const orch = makeOrch();
+  const orch = await makeOrch();
   const id = seedTask(orch, {
     'src/greet.js': 'export function greet(name) {\n  return `hi ${name}`;\n}\n',
     'src/other.js': '// nothing to find here\n',
@@ -88,7 +88,7 @@ test('searches the task clone, with filename matches alongside the content hits'
 });
 
 test('a task that does not exist is an error, not a search of some other tree', async () => {
-  const orch = makeOrch();
+  const orch = await makeOrch();
   await assert.rejects(() => orch.searchSource({ kind: 'task', taskId: 'nope' }, 'x'), /no such task/);
   orch.stop?.();
 });

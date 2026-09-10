@@ -58,7 +58,7 @@ const sha = git('rev-parse', 'HEAD').trim();
 step(`project at ${sha.slice(0, 8)}, serving index.html on $LIVE_REVISION_PORT`);
 
 // --- the real orchestrator -------------------------------------------------
-const orch = new Orchestrator({
+const orch = await Orchestrator.open({
   dbPath: path.join(home, 'db.sqlite'),
   tasksRoot: path.join(home, 'tasks'),
   projectsDir: path.join(home, 'projects'),

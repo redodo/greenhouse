@@ -17,9 +17,9 @@ import { buildSideQuestionPrompt } from '../src/prompts.ts';
 // so assert on what it says, not on where a line happens to break.
 const flat = (s: string) => s.replace(/\s+/g, ' ');
 
-function makeOrch() {
+async function makeOrch() {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'greenhouse-uimode-test-'));
-  const orch = new Orchestrator({
+  const orch = await Orchestrator.open({
     dbPath: path.join(home, 'db.sqlite'),
     tasksRoot: path.join(home, 'tasks'),
     attachmentsDir: path.join(home, 'attachments'),
@@ -43,8 +43,8 @@ function seedTask(orch: Orchestrator) {
   return orch.requireTask(id);
 }
 
-test('light by default; every work turn reason states the mode', () => {
-  const orch = makeOrch();
+test('light by default; every work turn reason states the mode', async () => {
+  const orch = await makeOrch();
   const task = seedTask(orch);
   assert.equal(orch.getConfig().settings.mode, 'light');
 
@@ -60,8 +60,8 @@ test('light by default; every work turn reason states the mode', () => {
   }
 });
 
-test('flipping the setting steers the next turn, not the ones already built', () => {
-  const orch = makeOrch();
+test('flipping the setting steers the next turn, not the ones already built', async () => {
+  const orch = await makeOrch();
   const task = seedTask(orch);
   assert.match(flat(orch.turnPrompt('initial', task)), /right now in \*\*light mode\*\*/);
 
@@ -72,8 +72,8 @@ test('flipping the setting steers the next turn, not the ones already built', ()
   assert.doesNotMatch(p, /light mode/);
 });
 
-test('an unknown mode reads as light rather than leaking into the sentence', () => {
-  const orch = makeOrch();
+test('an unknown mode reads as light rather than leaking into the sentence', async () => {
+  const orch = await makeOrch();
   const task = seedTask(orch);
   orch.saveSettings({ mode: 'sepia' });
   const p = flat(orch.turnPrompt('initial', task));

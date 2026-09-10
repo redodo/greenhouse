@@ -29,14 +29,14 @@ mock.module(podmanUrl, { namedExports: { ...podman, rmWorkspace: async () => {} 
 
 const { Orchestrator, normalizeProjectIcon } = await import('../src/orchestrator.ts');
 
-function makeOrch() {
+async function makeOrch() {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'greenhouse-project-icon-test-'));
   const repo = path.join(home, 'repo');
   fs.mkdirSync(repo, { recursive: true });
   execFileSync('git', ['-C', repo, 'init', '-q']);
   const attachmentsDir = path.join(home, 'attachments');
   fs.mkdirSync(attachmentsDir, { recursive: true });
-  const orch = new Orchestrator({
+  const orch = await Orchestrator.open({
     dbPath: path.join(home, 'db.sqlite'),
     tasksRoot: path.join(home, 'tasks'),
     attachmentsDir,
@@ -54,8 +54,8 @@ function storePicture(attachmentsDir: string, name: string) {
   return `attachment://img/${name}`;
 }
 
-test('a project starts with no icon, and takes an emoji or a stored picture', () => {
-  const { orch, gitDir, attachmentsDir } = makeOrch();
+test('a project starts with no icon, and takes an emoji or a stored picture', async () => {
+  const { orch, gitDir, attachmentsDir } = await makeOrch();
   const project = orch.createProject({ name: 'greenhouse', hostGitDir: gitDir });
   assert.equal(project.icon, null);
 
@@ -84,7 +84,7 @@ test('what the icon column refuses', () => {
 });
 
 test('the picture an icon stops naming is reclaimed, and a shared one is not', async () => {
-  const { orch, gitDir, attachmentsDir } = makeOrch();
+  const { orch, gitDir, attachmentsDir } = await makeOrch();
   const project = orch.createProject({ name: 'greenhouse', hostGitDir: gitDir });
   const first = storePicture(attachmentsDir, 'aaaaaaaa-1111.png');
   const second = storePicture(attachmentsDir, 'bbbbbbbb-2222.png');

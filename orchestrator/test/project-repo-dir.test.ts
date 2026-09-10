@@ -17,9 +17,9 @@ import { Orchestrator } from '../src/orchestrator.ts';
 // An orchestrator over a temp home, plus one real (tiny) repo to point projects
 // at. Returns the repo's path with symlinks resolved, since that is the form git
 // itself answers with on a macOS-style /tmp.
-function setup() {
+async function setup() {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'greenhouse-repodir-test-'));
-  const orch = new Orchestrator({
+  const orch = await Orchestrator.open({
     dbPath: path.join(home, 'db.sqlite'),
     tasksRoot: path.join(home, 'tasks'),
     attachmentsDir: path.join(home, 'attachments'),
@@ -37,29 +37,29 @@ function setup() {
   return { orch, home, repo: fs.realpathSync(repo) };
 }
 
-test('a project created from its .git resolves to the folder above it', () => {
-  const { orch, repo } = setup();
+test('a project created from its .git resolves to the folder above it', async () => {
+  const { orch, repo } = await setup();
   const project = orch.createProject({ name: 'p', hostGitDir: path.join(repo, '.git') });
   assert.equal(orch.projectRepoDir(project.id), repo);
 });
 
-test('a project created from the working tree resolves to the same folder', () => {
-  const { orch, repo } = setup();
+test('a project created from the working tree resolves to the same folder', async () => {
+  const { orch, repo } = await setup();
   const project = orch.createProject({ name: 'p', hostGitDir: repo });
   assert.equal(orch.projectRepoDir(project.id), repo);
 });
 
 // A bare repo has no tree above it, so the repo itself is the only folder there
 // is to open.
-test('a bare repo resolves to itself', () => {
-  const { orch, home } = setup();
+test('a bare repo resolves to itself', async () => {
+  const { orch, home } = await setup();
   const bare = path.join(home, 'bare.git');
   execFileSync('git', ['init', '-q', '--bare', bare]);
   const project = orch.createProject({ name: 'p', hostGitDir: bare });
   assert.equal(orch.projectRepoDir(project.id), fs.realpathSync(bare));
 });
 
-test('an unknown project is an error, not a path', () => {
-  const { orch } = setup();
+test('an unknown project is an error, not a path', async () => {
+  const { orch } = await setup();
   assert.throws(() => orch.projectRepoDir('nope'), /no such project/);
 });

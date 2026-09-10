@@ -272,9 +272,9 @@ test('a dirty host worktree blocks the merge only where the merge would write it
 // Orchestrator#recomputeMergeability, over a real task row and clone: the two
 // resolution regressions as the app actually hits them.
 
-function makeOrchWithTask() {
+async function makeOrchWithTask() {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'greenhouse-mrg-orch-'));
-  const orch = new Orchestrator({
+  const orch = await Orchestrator.open({
     dbPath: path.join(home, 'db.sqlite'),
     tasksRoot: path.join(home, 'tasks'),
     attachmentsDir: path.join(home, 'attachments'),
@@ -304,8 +304,8 @@ function makeOrchWithTask() {
   return { orch, id, host, clone };
 }
 
-test('recomputeMergeability: a base deleted on the host is UNKNOWN, not a verdict off the clone’s frozen ref', (t) => {
-  const { orch, id, host } = makeOrchWithTask();
+test('recomputeMergeability: a base deleted on the host is UNKNOWN, not a verdict off the clone’s frozen ref', async (t) => {
+  const { orch, id, host } = await makeOrchWithTask();
   t.after(() => orch.stop());
   gitOut(host, ['checkout', '-qb', 'elsewhere']);
   gitOut(host, ['branch', '-qD', 'main']);
@@ -314,8 +314,8 @@ test('recomputeMergeability: a base deleted on the host is UNKNOWN, not a verdic
   assert.equal(orch.requireTask(id).mergeability, 'UNKNOWN');
 });
 
-test('recomputeMergeability: a tag sharing the base name does not hijack the verdict', (t) => {
-  const { orch, id, host } = makeOrchWithTask();
+test('recomputeMergeability: a tag sharing the base name does not hijack the verdict', async (t) => {
+  const { orch, id, host } = await makeOrchWithTask();
   t.after(() => orch.stop());
   // a tag `main` whose tree would CONFLICT with the task's work, while the
   // real branch tip stays clean under it

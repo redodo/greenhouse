@@ -54,11 +54,11 @@ mock.module(podmanUrl, {
 
 const { Orchestrator } = await import('../src/orchestrator.ts');
 
-function makeOrch(settings: any = {}) {
+async function makeOrch(settings: any = {}) {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'greenhouse-gpu-test-'));
   const settingsFile = path.join(home, 'settings.json');
   fs.writeFileSync(settingsFile, JSON.stringify(settings));
-  const orch = new Orchestrator({
+  const orch = await Orchestrator.open({
     dbPath: path.join(home, 'db.sqlite'),
     tasksRoot: path.join(home, 'tasks'),
     projectsDir: path.join(home, 'projects'),
@@ -114,22 +114,22 @@ function devices(argv: string[]) {
   return argv.filter((_a, i) => argv[i - 1] === '--device');
 }
 
-test('one field holds several devices, however the human separated them', () => {
-  assert.deepEqual(makeOrch({ gpuDevices: 'nvidia.com/gpu=all' }).gpuDevices(), [
+test('one field holds several devices, however the human separated them', async () => {
+  assert.deepEqual((await makeOrch({ gpuDevices: 'nvidia.com/gpu=all' })).gpuDevices(), [
     'nvidia.com/gpu=all',
   ]);
-  assert.deepEqual(makeOrch({ gpuDevices: '/dev/dri, /dev/kfd' }).gpuDevices(), [
+  assert.deepEqual((await makeOrch({ gpuDevices: '/dev/dri, /dev/kfd' })).gpuDevices(), [
     '/dev/dri',
     '/dev/kfd',
   ]);
-  assert.deepEqual(makeOrch({ gpuDevices: ' /dev/dri  /dev/kfd ' }).gpuDevices(), [
+  assert.deepEqual((await makeOrch({ gpuDevices: ' /dev/dri  /dev/kfd ' })).gpuDevices(), [
     '/dev/dri',
     '/dev/kfd',
   ]);
 });
 
 test('no GPU is the default, and asks for no flag at all', async () => {
-  const orch = makeOrch();
+  const orch = await makeOrch();
   assert.deepEqual(orch.gpuDevices(), []);
   assert.deepEqual(orch.gpuDeviceArgs(), []);
 
@@ -140,7 +140,7 @@ test('no GPU is the default, and asks for no flag at all', async () => {
 });
 
 test('an agent container is created with the passed-through GPU', async () => {
-  const orch = makeOrch({ gpuDevices: 'nvidia.com/gpu=all' });
+  const orch = await makeOrch({ gpuDevices: 'nvidia.com/gpu=all' });
   const task = seedTask(orch);
   ctl.reset();
 
@@ -150,7 +150,7 @@ test('an agent container is created with the passed-through GPU', async () => {
 });
 
 test('a Live Revision gets the same GPU, beside the /dev/fuse it always has', async () => {
-  const orch = makeOrch({ gpuDevices: '/dev/dri' });
+  const orch = await makeOrch({ gpuDevices: '/dev/dri' });
   const { dir, sha } = repoWithLiveRevision();
   const t = Date.now();
   orch.db

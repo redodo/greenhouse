@@ -21,8 +21,8 @@ function addLogin(orch: InstanceType<typeof Orchestrator>, label: string, n: num
   orch.persistAccounts();
 }
 
-function makeOrch(home = fs.mkdtempSync(path.join(os.tmpdir(), 'greenhouse-accounts-test-'))) {
-  const orch = new Orchestrator({
+async function makeOrch(home = fs.mkdtempSync(path.join(os.tmpdir(), 'greenhouse-accounts-test-'))) {
+  const orch = await Orchestrator.open({
     dbPath: path.join(home, 'db.sqlite'),
     tasksRoot: path.join(home, 'tasks'),
     attachmentsDir: path.join(home, 'attachments'),
@@ -35,8 +35,8 @@ function makeOrch(home = fs.mkdtempSync(path.join(os.tmpdir(), 'greenhouse-accou
   return { orch, home };
 }
 
-test('renames an account without disturbing what picked it', () => {
-  const { orch } = makeOrch();
+test('renames an account without disturbing what picked it', async () => {
+  const { orch } = await makeOrch();
   addLogin(orch, 'Personal', 1);
   const [a] = orch.listAccounts();
 
@@ -50,8 +50,8 @@ test('renames an account without disturbing what picked it', () => {
   assert.throws(() => orch.renameAccount({ id: 'nope', label: 'x' }), /no such account/);
 });
 
-test('the default is the first account until one is picked, then the pick', () => {
-  const { orch, home } = makeOrch();
+test('the default is the first account until one is picked, then the pick', async () => {
+  const { orch, home } = await makeOrch();
   addLogin(orch, 'Personal', 1);
   addLogin(orch, 'Work', 2);
   const [personal, work] = orch.listAccounts();
@@ -74,7 +74,7 @@ test('the default is the first account until one is picked, then the pick', () =
   assert.equal(orch.getTokenStatus().present, true);
 
   // The pick is persisted, not just in memory.
-  const { orch: reloaded } = makeOrch(home);
+  const { orch: reloaded } = await makeOrch(home);
   assert.equal(reloaded.listAccounts().find((a) => a.isDefault)!.label, 'Work');
 
   // Removing the default falls back to the first remaining account.
@@ -86,8 +86,8 @@ test('the default is the first account until one is picked, then the pick', () =
   );
 });
 
-test('legacy setup tokens are excluded from defaults, requests and usage', () => {
-  const { orch, home } = makeOrch();
+test('legacy setup tokens are excluded from defaults, requests and usage', async () => {
+  const { orch, home } = await makeOrch();
   orch.accounts.push({ id: 'old', label: 'Old token', token: 'sk-ant-oat01-legacy', default: true });
   assert.equal(orch.getTokenStatus().present, false);
   assert.equal(orch.tokenForTask({ account_id: 'old' }), '');
@@ -98,12 +98,12 @@ test('legacy setup tokens are excluded from defaults, requests and usage', () =>
   assert.equal(orch.tokenForTask({ account_id: 'old' }), TOKEN(1));
 
   // Retry resolves the unsupported account through the normal Claude default.
-  const { orch: reloaded } = makeOrch(home);
+  const { orch: reloaded } = await makeOrch(home);
   assert.equal(reloaded.tokenForTask({ account_id: 'old' }), TOKEN(1));
 });
 
-test('a Codex default never becomes a Claude request credential', () => {
-  const { orch } = makeOrch();
+test('a Codex default never becomes a Claude request credential', async () => {
+  const { orch } = await makeOrch();
   orch.accounts.push({
     id: 'codex1', label: 'Codex', type: 'codex', default: true,
     accessToken: 'codex-access', refreshToken: 'codex-refresh',
@@ -115,8 +115,8 @@ test('a Codex default never becomes a Claude request credential', () => {
   assert.equal(orch.tokenForTask({ account_id: null }), TOKEN(1));
 });
 
-test('the old single-token file is no longer imported', () => {
-  const { orch } = makeOrch();
+test('the old single-token file is no longer imported', async () => {
+  const { orch } = await makeOrch();
   fs.writeFileSync(orch.config.tokenFile, 'sk-ant-oat01-legacy');
   orch.loadAccounts();
   assert.deepEqual(orch.listAccounts(), []);

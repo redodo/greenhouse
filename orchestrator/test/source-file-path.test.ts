@@ -16,9 +16,9 @@ import type { CodeSource } from '../src/orchestrator.ts';
 
 // A project over a real (tiny) repo whose committed file differs from the one on
 // disk, so "the working tree" and "a revision" are distinguishable.
-function makeProject() {
+async function makeProject() {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'greenhouse-srcpath-test-'));
-  const orch = new Orchestrator({
+  const orch = await Orchestrator.open({
     dbPath: path.join(home, 'db.sqlite'),
     tasksRoot: path.join(home, 'tasks'),
     attachmentsDir: path.join(home, 'attachments'),
@@ -39,30 +39,30 @@ function makeProject() {
   return { orch, projectId: project.id, repo, sha };
 }
 
-test('a Codebase file is the human’s own file, in their own repo', () => {
-  const { orch, projectId, repo } = makeProject();
+test('a Codebase file is the human’s own file, in their own repo', async () => {
+  const { orch, projectId, repo } = await makeProject();
   const abs = orch.sourceFilePath({ kind: 'codebase', projectId, revision: null }, 'src/foo.js');
   assert.equal(abs, path.join(repo, 'src', 'foo.js'));
   assert.equal(fs.readFileSync(abs, 'utf8'), 'working tree\n');
 });
 
-test('a Codebase file at a revision opens that revision’s checkout, not the working tree', () => {
-  const { orch, projectId, repo, sha } = makeProject();
+test('a Codebase file at a revision opens that revision’s checkout, not the working tree', async () => {
+  const { orch, projectId, repo, sha } = await makeProject();
   const abs = orch.sourceFilePath({ kind: 'codebase', projectId, revision: sha }, 'src/foo.js');
   assert.notEqual(path.dirname(abs), path.join(repo, 'src'));
   assert.equal(fs.readFileSync(abs, 'utf8'), 'committed\n');
 });
 
-test('a path that climbs out of the tree is refused', () => {
-  const { orch, projectId } = makeProject();
+test('a path that climbs out of the tree is refused', async () => {
+  const { orch, projectId } = await makeProject();
   assert.throws(
     () => orch.sourceFilePath({ kind: 'codebase', projectId, revision: null }, '../../etc/passwd'),
     /escapes tree/,
   );
 });
 
-test('a directory, a missing file and an unknown kind of source each say so', () => {
-  const { orch, projectId } = makeProject();
+test('a directory, a missing file and an unknown kind of source each say so', async () => {
+  const { orch, projectId } = await makeProject();
   assert.throws(() => orch.sourceFilePath({ kind: 'codebase', projectId, revision: null }, 'src'), /not a file/);
   assert.throws(() => orch.sourceFilePath({ kind: 'codebase', projectId, revision: null }, 'src/nope.js'), /ENOENT/);
   assert.throws(() => orch.sourceFilePath({ kind: 'nonsense' } as unknown as CodeSource, 'src/foo.js'), /unknown source/);

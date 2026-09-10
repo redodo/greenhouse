@@ -36,7 +36,7 @@ const now = Date.parse('2026-08-18T14:20:00Z');
 // ── the request ───────────────────────────────────────────────────────────────
 const dbPath = path.join(dir, 'orchestrator.db');
 fs.rmSync(dbPath, { force: true });
-const db = openDb(dbPath);
+const db = await openDb(dbPath);
 db.prepare(
   `INSERT INTO project (id, name, host_gitdir, last_used_branch, created_at, updated_at, sort_order,
                         last_selected_task_id)

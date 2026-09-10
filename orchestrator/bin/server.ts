@@ -34,7 +34,7 @@ const mem = startMemoryLog((line) => process.stderr.write(line), {
   intervalMs: config.memLogIntervalMs,
 });
 
-const orch = new Orchestrator();
+const orch = await Orchestrator.open();
 orch.start();
 
 // Not a bare stdout.write: when the app reads slower than we produce, Node

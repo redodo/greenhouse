@@ -13,9 +13,9 @@ import os from 'node:os';
 import path from 'node:path';
 import { Orchestrator, appendToRequestText } from '../src/orchestrator.ts';
 
-function makeOrch() {
+async function makeOrch() {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'greenhouse-appenddraft-test-'));
-  const orch = new Orchestrator({
+  const orch = await Orchestrator.open({
     dbPath: path.join(home, 'db.sqlite'),
     tasksRoot: path.join(home, 'tasks'),
     attachmentsDir: path.join(home, 'attachments'),
@@ -37,8 +37,8 @@ function makeOrch() {
 
 const SNIPPET = '`src/foo.ts:1-2`\n\n```typescript\nconst a = 1;\n```';
 
-test('files a new draft with the snippet in it', () => {
-  const { orch, projectId } = makeOrch();
+test('files a new draft with the snippet in it', async () => {
+  const { orch, projectId } = await makeOrch();
   const res = orch.appendToDraft({ projectId, text: SNIPPET });
   assert.equal(res.created, true);
   const draft = orch.requireTask(res.id);
@@ -46,8 +46,8 @@ test('files a new draft with the snippet in it', () => {
   assert.equal(draft.request_text.trim(), SNIPPET);
 });
 
-test('adds to an existing draft after what is already there', () => {
-  const { orch, projectId } = makeOrch();
+test('adds to an existing draft after what is already there', async () => {
+  const { orch, projectId } = await makeOrch();
   const id = orch.createDraft({ projectId });
   orch.updateDraft(id, { requestText: 'Please do this.' });
   const res = orch.appendToDraft({ taskId: id, projectId, text: SNIPPET });
@@ -59,8 +59,8 @@ test('adds to an existing draft after what is already there', () => {
   assert.match(orch.requireTask(id).request_text, /src\/foo\.ts[\s\S]*src\/bar\.ts/);
 });
 
-test('refuses a request that is no longer a draft, and an empty snippet', () => {
-  const { orch, projectId } = makeOrch();
+test('refuses a request that is no longer a draft, and an empty snippet', async () => {
+  const { orch, projectId } = await makeOrch();
   const id = orch.createDraft({ projectId });
   orch.updateDraft(id, { requestText: 'go' });
   orch.startDraft(id, {});

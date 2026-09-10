@@ -66,9 +66,9 @@ const AS = ['-c', 'user.name=Ada Lovelace', '-c', 'user.email=ada@host.local'];
 const git = (repo: string, ...args: string[]) =>
   execFileSync('git', ['-C', repo, ...AS, ...args], { encoding: 'utf8' }).trim();
 
-function makeOrch() {
+async function makeOrch() {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'greenhouse-clone-ready-test-'));
-  const orch = new Orchestrator({
+  const orch = await Orchestrator.open({
     dbPath: path.join(home, 'db.sqlite'),
     tasksRoot: path.join(home, 'tasks'),
     imageDir: path.join(home, 'image-no-containerfile'),
@@ -107,7 +107,7 @@ function makeAbortedClone(task: TaskRow) {
 }
 
 test('waits for the entrypoint to finish setup, probing its last step', async () => {
-  const { orch } = makeOrch();
+  const { orch } = await makeOrch();
   const task = seedTask(orch, 'ready0001');
   orch.cloneReadyTimeoutMs = 5_000;
   Object.assign(ctl, { running: false, signalsReady: false, probes: [] });
@@ -124,15 +124,15 @@ test('waits for the entrypoint to finish setup, probing its last step', async ()
 });
 
 test('a setup that never finishes fails the turn instead of waiting forever', async () => {
-  const { orch } = makeOrch();
+  const { orch } = await makeOrch();
   const task = seedTask(orch, 'ready0002');
   orch.cloneReadyTimeoutMs = 700;
   Object.assign(ctl, { running: false, signalsReady: false, probes: [] });
   await assert.rejects(() => orch.ensureContainer(task), /did not become ready/);
 });
 
-test('an aborted first spawn is removed so the next start clones afresh', () => {
-  const { orch } = makeOrch();
+test('an aborted first spawn is removed so the next start clones afresh', async () => {
+  const { orch } = await makeOrch();
   const task = seedTask(orch, 'ready0003');
   const repoDir = makeAbortedClone(task);
   const unwatched: string[] = [];
@@ -144,8 +144,8 @@ test('an aborted first spawn is removed so the next start clones afresh', () => 
   assert.deepEqual(unwatched, [task.id]);
 });
 
-test('a clone that finished setup once is never removed', () => {
-  const { orch } = makeOrch();
+test('a clone that finished setup once is never removed', async () => {
+  const { orch } = await makeOrch();
   // Task branch present (setup completed; this is where agent work lives) —
   const branched = seedTask(orch, 'ready0004');
   const branchedDir = makeAbortedClone(branched);
@@ -164,7 +164,7 @@ test('a clone that finished setup once is never removed', () => {
 });
 
 test('the create path clears a corpse before the entrypoint would resume it', async () => {
-  const { orch } = makeOrch();
+  const { orch } = await makeOrch();
   const task = seedTask(orch, 'ready0006');
   const repoDir = makeAbortedClone(task);
   orch.cloneReadyTimeoutMs = 400; // nothing recreates the clone here — only the wipe is under test

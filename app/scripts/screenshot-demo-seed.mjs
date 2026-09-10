@@ -32,7 +32,7 @@ fs.mkdirSync(attachments, { recursive: true });
 fs.writeFileSync(path.join(dir, 'settings.json'), JSON.stringify({ mode: theme }, null, 2));
 const dbPath = path.join(dir, 'orchestrator.db');
 fs.rmSync(dbPath, { force: true });
-const db = openDb(dbPath);
+const db = await openDb(dbPath);
 
 const REPO = path.resolve(import.meta.dirname, '..', '..');
 const now = Date.now();
