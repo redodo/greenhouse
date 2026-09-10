@@ -7,7 +7,7 @@
 // and got misparsed as the file's `--- a/<path>` header, clobbering `oldPath`
 // with hunk-body text and making the UI render a bogus rename.
 //
-// Run with:  node --experimental-sqlite --experimental-test-module-mocks --test
+// Run with:  node --experimental-test-module-mocks --test
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { parseDiff } from '../src/git.ts';

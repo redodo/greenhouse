@@ -7,7 +7,7 @@
 // session (keeping the index cache volume, like the idle sweep) exactly when
 // the head moved, and leave a warm session alone when it didn't.
 //
-// Run with:  node --experimental-sqlite --test
+// Run with:  node --test
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

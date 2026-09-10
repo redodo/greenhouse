@@ -8,7 +8,7 @@
 //     comes back as a read-only review with no annotations, computed by real git
 //     over real objects in a real repo.
 //
-// Run with:  node --experimental-sqlite --experimental-test-module-mocks --test
+// Run with:  node --experimental-test-module-mocks --test
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';

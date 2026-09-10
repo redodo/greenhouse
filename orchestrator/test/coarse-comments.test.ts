@@ -8,14 +8,14 @@
 // through migrateLine, and an agent note is a thread the review never hands
 // back to the agent as a review comment.
 //
-// Run with:  node --experimental-sqlite --experimental-test-module-mocks --test
+// Run with:  node --experimental-test-module-mocks --test
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
-import { DatabaseSync } from 'node:sqlite';
+import Sqlite from 'better-sqlite3';
 import { Orchestrator } from '../src/orchestrator.ts';
 import { openDb } from '../src/db.ts';
 import { migrateFile } from '../src/git.ts';
@@ -69,7 +69,7 @@ test('a NOT NULL thread table is rebuilt into a nullable one, rows intact', () =
   const dbPath = path.join(dir, 'db.sqlite');
   // The pre-rebuild schema, exactly as it shipped: anchor_file/anchor_line
   // NOT NULL, and anchor_start_line arriving later as an ALTER.
-  const legacy = new DatabaseSync(dbPath);
+  const legacy = new Sqlite(dbPath);
   legacy.exec(`CREATE TABLE thread (
     id TEXT PRIMARY KEY, task_id TEXT NOT NULL, anchor_commit TEXT NOT NULL,
     anchor_file TEXT NOT NULL, anchor_side TEXT NOT NULL, anchor_line INTEGER NOT NULL,

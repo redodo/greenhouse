@@ -12,7 +12,7 @@
 // and which prefers a same-named tag over the branch (gitrevisions(7) order),
 // sending both the check and the merge to the wrong commit.
 //
-// Run with:  node --experimental-sqlite --experimental-test-module-mocks --test
+// Run with:  node --experimental-test-module-mocks --test
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';

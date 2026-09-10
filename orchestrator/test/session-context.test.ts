@@ -4,7 +4,7 @@
 // pins down the difference: which usage components make up a prompt's length,
 // and which events must leave the last known value alone rather than replace it.
 //
-// Run with:  node --experimental-sqlite --experimental-test-module-mocks --test
+// Run with:  node --experimental-test-module-mocks --test
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { sessionContext } from '../src/orchestrator.ts';

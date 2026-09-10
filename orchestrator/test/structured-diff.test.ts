@@ -10,7 +10,7 @@
 // hostile values repo-locally (same precedence direction as a host-global
 // setting: the pinned -c/flags must beat both).
 //
-// Run with:  node --experimental-sqlite --experimental-test-module-mocks --test
+// Run with:  node --experimental-test-module-mocks --test
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';

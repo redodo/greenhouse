@@ -42,15 +42,26 @@ launch commands, and first-run instructions consistent with the implementation.
 The repository contains two projects that form one application. They are the
 two packages of one Bun workspace: the root `package.json` lists them, the root
 `bun.lock` pins both, and the root `dev` script starts the app. `bun install`
-and `bun run dev` run from the repository root.
+and `bun run dev` run from the repository root. The root `package.json` sets
+`trustedDependencies` to an empty list, so Bun runs no dependency's install
+script; a workspace package's own scripts, such as the app's Electron download,
+still run. Without it Bun runs `node-gyp rebuild` for better-sqlite3, because
+that package contains a `binding.gyp`, and the build fails on any machine
+without a C++ toolchain even though the package already includes a prebuilt
+binary. A future dependency that does need its install script has to be added
+to that list.
 
 - **`orchestrator/`** implements task lifecycle, scheduling, SQLite persistence,
   Podman operations, git operations, and the agent interface. Node 22.18 or
   newer runs its TypeScript files directly by stripping types. There is no
   compiled output. Relative imports must name the `.ts` file Node opens. `tsc`
-  only checks types. It has two runtime npm dependencies: Nunjucks renders the
-  turn prompts in `orchestrator/prompts/`, and Kysely builds every SQL statement
-  in `src/` without opening a connection (see `q` in `db.ts`).
+  only checks types. It has three runtime npm dependencies: Nunjucks renders
+  the turn prompts in `orchestrator/prompts/`, Kysely builds every SQL statement
+  in `src/` without opening a connection (see `q` in `db.ts`), and
+  better-sqlite3 stores the data. better-sqlite3 is the repository's only
+  native module and needs no compiler: it is a Node-API addon whose npm package
+  includes a prebuilt binary for every platform, so the same binary loads under
+  system Node and under Electron's Node.
 - **`app/`** is the Electron, React, and TypeScript desktop UI. It communicates
   with the orchestrator through a child-process stdio protocol.
 - **`orchestrator/sandbox/`** contains the task-container image, entrypoints, git

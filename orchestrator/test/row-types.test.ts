@@ -19,7 +19,7 @@
 // It also serves as a schema drift check: a fresh database and the row types
 // cannot disagree unless one of them is wrong.
 //
-// Run with:  node --experimental-sqlite --experimental-test-module-mocks --test
+// Run with:  node --experimental-test-module-mocks --test
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

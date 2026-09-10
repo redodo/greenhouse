@@ -13,7 +13,7 @@
 // string length` out of the stdout data handler (an uncaught crash); 32 MiB of
 // \r-separated output = 817 MiB of heap and 5s of pure rescan.
 //
-// Run with:  node --experimental-sqlite --experimental-test-module-mocks --test
+// Run with:  node --experimental-test-module-mocks --test
 import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

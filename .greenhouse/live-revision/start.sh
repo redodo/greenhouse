@@ -12,7 +12,7 @@ export HOME=/root
 export XDG_CURRENT_DESKTOP=GNOME
 
 echo "[live-revision] seeding dummy data"
-node --experimental-sqlite /src/.greenhouse/live-revision/seed.mjs
+node /src/.greenhouse/live-revision/seed.mjs
 
 echo "[live-revision] starting Xvfb"
 Xvfb :99 -screen 0 1600x1000x24 >/tmp/xvfb.log 2>&1 &

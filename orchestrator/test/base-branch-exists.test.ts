@@ -6,7 +6,7 @@
 // this pins — including which spellings count as existing (a local branch, a
 // remote-tracking one, a commit sha) and that a refused draft is still a draft.
 //
-// Run with:  node --experimental-sqlite --experimental-test-module-mocks --test
+// Run with:  node --experimental-test-module-mocks --test
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';

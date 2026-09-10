@@ -5,7 +5,7 @@
 // keeps its "no podman needed" property because the darwin arm is exactly the
 // one that spawns nothing.
 //
-// Run with:  node --experimental-sqlite --experimental-test-module-mocks --test
+// Run with:  node --experimental-test-module-mocks --test
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

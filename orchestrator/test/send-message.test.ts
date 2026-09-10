@@ -10,7 +10,7 @@
 // turn as 'done' rather than FAILED (and without a nudge), and that sending to
 // a paused request resumes it.
 //
-// Run with:  node --experimental-sqlite --experimental-test-module-mocks --test
+// Run with:  node --experimental-test-module-mocks --test
 //
 // No podman: tasks are seeded with no container (nothing to thaw), and the one
 // test that drives a real runTurn stubs ensureContainer and hands the task a

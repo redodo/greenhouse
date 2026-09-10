@@ -1,7 +1,7 @@
 // Full Claude logins are used for requests and usage. Account selection,
 // renaming, persisted defaults and legacy-token rejection must agree.
 //
-// Run with:  node --experimental-sqlite --experimental-test-module-mocks --test
+// Run with:  node --experimental-test-module-mocks --test
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

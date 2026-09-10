@@ -5,7 +5,7 @@
 // activity.ts drops thinking blocks: a turn reading a large context for a
 // minute before its first tool call looked exactly like a wedged one.
 //
-// Run with:  node --experimental-sqlite --experimental-test-module-mocks --test
+// Run with:  node --experimental-test-module-mocks --test
 //
 // No podman: the one test that drives a real runTurn stubs ensureContainer and
 // hands the task a real ClaudeSession over a fake child process, as

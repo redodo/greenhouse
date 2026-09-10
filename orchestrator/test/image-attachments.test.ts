@@ -8,7 +8,7 @@
 // point at for the one legitimate conversion (looking at your own drawing) is
 // actually installed in the image.
 //
-// Run with:  node --experimental-sqlite --experimental-test-module-mocks --test
+// Run with:  node --experimental-test-module-mocks --test
 //
 // Driven as a real subprocess over stdio JSON-RPC against a copy of the server
 // the container actually runs, for the same reasons as mcp-server.test.js.

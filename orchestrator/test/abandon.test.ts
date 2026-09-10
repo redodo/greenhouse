@@ -4,7 +4,7 @@
 // while abandoned, and that Unabandon puts the request back in the lifecycle
 // Abandon interrupted rather than guessing one.
 //
-// Run with:  node --experimental-sqlite --experimental-test-module-mocks --test
+// Run with:  node --experimental-test-module-mocks --test
 //
 // podman is mocked (as in container-idle-stop.test.js), so the container half —
 // Abandon *stops* the container rather than pausing it, giving its memory back

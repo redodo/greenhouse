@@ -11,7 +11,7 @@
 //   - an empty request text enqueues a turn whose prompt asks for nothing (the
 //     compose forms guard it, but createTask is also a protocol command).
 //
-// Run with:  node --experimental-sqlite --experimental-test-module-mocks --test
+// Run with:  node --experimental-test-module-mocks --test
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';

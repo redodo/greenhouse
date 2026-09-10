@@ -8,7 +8,7 @@
 // removed — the clone and session must survive), one still in use is not, and a
 // restart resumes each clock rather than restarting it.
 //
-// Run with:  node --experimental-sqlite --experimental-test-module-mocks --test
+// Run with:  node --experimental-test-module-mocks --test
 //
 // podman is mocked, so this drives the real control flow with no container.
 import { test, mock } from 'node:test';

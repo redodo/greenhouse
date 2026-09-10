@@ -12,7 +12,7 @@
 // place; the tests for that half are at the end of this file, and the driver
 // side of it is in codex-session.test.ts.
 //
-// Run with:  node --experimental-sqlite --experimental-test-module-mocks --test
+// Run with:  node --experimental-test-module-mocks --test
 //
 // The events below are the shape a real turn emits, taken from a real
 // turn-<id>.stream.jsonl: an `assistant` event whose `tool_use` names the file,

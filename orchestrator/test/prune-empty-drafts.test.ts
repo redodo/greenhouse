@@ -6,7 +6,7 @@
 // past a restart. This pins what counts as "empty" — anything the human put in
 // it, including a context dir, survives.
 //
-// Run with:  node --experimental-sqlite --experimental-test-module-mocks --test
+// Run with:  node --experimental-test-module-mocks --test
 import { test, mock } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';

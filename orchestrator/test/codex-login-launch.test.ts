@@ -5,7 +5,7 @@
 // Now the launch failure is reported once, in words rather than an errno name.
 // The same guard is on the two Claude flows, which had the same pattern.
 //
-// Run with:  node --experimental-sqlite --experimental-test-module-mocks --test
+// Run with:  node --experimental-test-module-mocks --test
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

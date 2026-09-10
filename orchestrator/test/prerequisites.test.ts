@@ -6,7 +6,7 @@
 // machine the suite runs on, so they are asserted as "one of the three" rather
 // than by value: a checkout with `gh` installed and one without must both pass.
 //
-// Run with:  node --experimental-sqlite --experimental-test-module-mocks --test
+// Run with:  node --experimental-test-module-mocks --test
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { checkPrerequisites, parseVersion } from '../src/prerequisites.ts';

@@ -8,7 +8,7 @@
 // it searches the request snapshot the host leaves on the bind mount, so its
 // behaviour lives entirely in here.
 //
-// Run with:  node --experimental-sqlite --experimental-test-module-mocks --test
+// Run with:  node --experimental-test-module-mocks --test
 //
 // Driven as a real subprocess over real stdio JSON-RPC, so what's tested is the
 // server the container actually runs. It's copied to a temp dir first because

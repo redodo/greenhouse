@@ -3,7 +3,7 @@
 // possible to get wrong: a value that never reaches the text, and a subprompt
 // that loads when it shouldn't.
 //
-// Run with:  node --experimental-sqlite --experimental-test-module-mocks --test
+// Run with:  node --experimental-test-module-mocks --test
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

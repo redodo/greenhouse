@@ -5,7 +5,7 @@
 // or as a plain Markdown link (the drawing form) — the extension is what says
 // it's media, so both are accepted, and these tests hold that open at both ends.
 //
-// Run with:  node --experimental-sqlite --experimental-test-module-mocks --test
+// Run with:  node --experimental-test-module-mocks --test
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';

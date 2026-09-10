@@ -8,7 +8,7 @@
 // The host-spawn escape hatch (config.sccHost, `{ host: true }`) keeps its own two
 // tests; the one driving the real binary skips without it on PATH.
 //
-// Run with:  node --experimental-sqlite --experimental-test-module-mocks --test
+// Run with:  node --experimental-test-module-mocks --test
 import { test, mock } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';

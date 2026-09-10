@@ -1,5 +1,5 @@
-import { DatabaseSync } from 'node:sqlite';
-import type { StatementSync, SQLInputValue, SQLOutputValue } from 'node:sqlite';
+import Sqlite from 'better-sqlite3';
+import type { Database as SqliteDatabase, Statement as SqliteStatement } from 'better-sqlite3';
 import {
   DummyDriver,
   Kysely,
@@ -730,22 +730,20 @@ function migratePreviewPostersIntoMessages(db: Db) {
   }
 }
 
-// The handle every caller gets back. node:sqlite hands each column out as
-// `SQLOutputValue` (null | number | bigint | string | Uint8Array), which is the
-// honest type of a column nobody has said anything about — so a statement is
-// generic in the row it answers with, and a query says which of rows.ts's shapes
-// that is: `prepare<TaskRow>('SELECT * FROM task WHERE id=?')`. A query nobody
-// annotates still answers that honest union, and reading a field off it is an
-// error until someone does.
+// What a column can be when a query has not said otherwise: SQLite returns
+// exactly these five types, so the union is the correct type of an unannotated
+// read. A statement is therefore generic in its row type, and each query states
+// which type from rows.ts it selects:
+// `prepare<TaskRow>('SELECT * FROM task WHERE id=?')`. An unannotated query
+// still returns the union, and reading a property off that value is a compile
+// error until someone annotates it.
 //
-// `get` admits `undefined` because a SELECT matching nothing returns exactly
-// that, which is the most common way a caller here can be wrong.
-export type Row = Record<string, SQLOutputValue>;
-export type Statement<T> = Omit<StatementSync, 'get' | 'all'> & {
-  get(...params: SQLInputValue[]): T | undefined;
-  all(...params: SQLInputValue[]): T[];
-};
-export type Db = Omit<DatabaseSync, 'prepare'> & {
+// `get` returns `T | undefined` because a SELECT matching no rows returns
+// undefined, which is the mistake callers here make most often.
+export type Value = null | number | bigint | string | Uint8Array;
+export type Row = Record<string, Value>;
+export type Statement<T> = SqliteStatement<Value[], T>;
+export type Db = Omit<SqliteDatabase, 'prepare'> & {
   prepare<T = Row>(sql: string): Statement<T>;
   /** Every row a Kysely query selects. */
   all<O>(query: Compilable<O>): O[];
@@ -761,12 +759,12 @@ export type Db = Omit<DatabaseSync, 'prepare'> & {
 // run time.
 //
 // It has no connection. Kysely's execution methods return promises,
-// node:sqlite's do not, and the orchestrator's scheduler calls into the database
-// synchronously throughout. Making two hundred call sites async to reach an
-// executor whose driver is synchronous underneath would change nothing else, so
-// this instance uses only the part of Kysely that needs no connection:
+// better-sqlite3's do not, and the orchestrator's scheduler calls into the
+// database synchronously throughout. Making two hundred call sites async to
+// reach an executor whose driver is synchronous underneath would change nothing
+// else, so this instance uses only the part of Kysely that needs no connection:
 // `.compile()` returns `{ sql, parameters }` without a driver, and
-// `attachKysely` below passes both to node:sqlite. Kysely builds every
+// `attachKysely` below passes both to better-sqlite3. Kysely builds every
 // statement; the three methods that execute one are defined here.
 export const q = new Kysely<Database>({
   dialect: {
@@ -777,12 +775,12 @@ export const q = new Kysely<Database>({
   },
 });
 
-// Kysely's compiled parameters are `unknown[]`; node:sqlite takes the narrower
-// SQLInputValue. Booleans are the one shape that crosses the gap badly: SQLite
-// has no boolean type and node:sqlite rejects one outright, so a `where(…, '=',
-// true)` would throw at the bind rather than compile to the 1 the column holds.
-function bindable(params: readonly unknown[]): SQLInputValue[] {
-  return params.map((p) => (typeof p === 'boolean' ? (p ? 1 : 0) : p)) as SQLInputValue[];
+// Kysely types compiled parameters as `unknown[]`; a bind accepts the narrower
+// set above. Booleans are the one type that needs converting: SQLite has no
+// boolean, and better-sqlite3 throws on one, so `where(…, '=', true)` would
+// raise at the bind instead of binding the 1 the column stores.
+function bindable(params: readonly unknown[]): Value[] {
+  return params.map((p) => (typeof p === 'boolean' ? (p ? 1 : 0) : p)) as Value[];
 }
 
 function attachKysely(db: Db): void {
@@ -934,9 +932,8 @@ function ensureLedger(db: Db): Set<string> {
 // this. That migrator executes the queries itself: `migrateToLatest` and a
 // migration's own `up` both return promises, so it needs a Kysely with a real
 // driver behind it. Ours has none on purpose (`q` above compiles statements and
-// never connects), and node:sqlite is synchronous, so adopting it would mean
-// writing an async driver over a synchronous database and then making `openDb`
-// async at all 39 `new Orchestrator` sites. What it would add over the loop
+// never connects), and better-sqlite3 is synchronous, so adopting it would mean
+// making `openDb` async at all 39 `new Orchestrator` sites. What it would add over the loop
 // below is a ledger table and a skip, which is `ensureLedger` and one
 // `continue`.
 function runMigrations(db: Db, ctx: MigrationContext): void {
@@ -973,14 +970,22 @@ export function openDb(
   { attachmentsDir = null }: { attachmentsDir?: string | null } = {},
 ): Db {
   fs.mkdirSync(path.dirname(dbPath), { recursive: true });
-  // The one place the row types are asserted over the handle. node:sqlite's own
-  // `prepare` answers a statement whose rows are the honest SQLOutputValue
-  // record; `Db` is the same handle with the query saying which of rows.ts's
-  // shapes it selects, and this is where that claim is made rather than at each
-  // of the two hundred call sites.
-  const db = new DatabaseSync(dbPath) as unknown as Db;
+  // The one place the row types are asserted over the handle. better-sqlite3's
+  // `prepare` returns a statement whose rows are `unknown`; `Db` is the same
+  // handle with each query stating which type from rows.ts it selects. The
+  // assertion is made here instead of at each of the two hundred call sites.
+  const db = new Sqlite(dbPath) as unknown as Db;
   attachKysely(db);
   db.exec('PRAGMA journal_mode = WAL;');
+  // Set explicitly rather than inherited. better-sqlite3 compiles SQLite with
+  // `SQLITE_DEFAULT_WAL_SYNCHRONOUS=1`, so this statement changes nothing today;
+  // it is here so that the durability of a commit is decided in this file rather
+  // than by a compile flag in a dependency. NORMAL is the usual setting to pair
+  // with WAL: a committed transaction still survives the process exiting, and
+  // only power loss can discard the most recent commits. FULL, which node:sqlite
+  // used, calls fsync on every commit, so every single-row write waits for the
+  // disk.
+  db.exec('PRAGMA synchronous = NORMAL;');
   runMigrations(db, { attachmentsDir });
   return db;
 }

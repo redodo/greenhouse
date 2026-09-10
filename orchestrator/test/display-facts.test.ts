@@ -8,7 +8,7 @@
 // parses each declaration out of the source the way row-types.test.ts parses
 // the schema, and fails naming the two sides the moment one moves alone.
 //
-// Run with:  node --experimental-sqlite --experimental-test-module-mocks --test
+// Run with:  node --experimental-test-module-mocks --test
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

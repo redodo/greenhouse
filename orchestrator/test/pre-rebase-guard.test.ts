@@ -11,7 +11,7 @@
 // container's, so they cover what git actually hands the hook and which rebases
 // it lets through, not just the string building.
 //
-// Run with:  node --experimental-sqlite --experimental-test-module-mocks --test
+// Run with:  node --experimental-test-module-mocks --test
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

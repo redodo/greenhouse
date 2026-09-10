@@ -9,7 +9,7 @@
 // proves the launcher really builds a revision and really serves it. It needs
 // podman and a network (one small base image is pulled).
 //
-//   node --experimental-sqlite orchestrator/scripts/live-revision-e2e.mts
+//   node orchestrator/scripts/live-revision-e2e.mts
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';

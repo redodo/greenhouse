@@ -5,7 +5,7 @@
 // exists is updated to it, so an edit reaches the next turn rather than waiting
 // for that container to be recreated.
 //
-// Run with:  node --experimental-sqlite --experimental-test-module-mocks --test
+// Run with:  node --experimental-test-module-mocks --test
 //
 // podman is mocked, so this drives the real control flow with no container.
 import { test, mock } from 'node:test';

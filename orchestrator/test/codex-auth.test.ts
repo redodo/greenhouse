@@ -4,7 +4,7 @@
 // and the usage endpoint's shape. Every reader is defensive: a body it doesn't
 // recognize leaves a bucket null rather than inventing a number.
 //
-// Run with:  node --experimental-sqlite --experimental-test-module-mocks --test
+// Run with:  node --experimental-test-module-mocks --test
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {

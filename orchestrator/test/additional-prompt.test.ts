@@ -4,7 +4,7 @@
 // request), that it's read live rather than snapshotted, and the two places it
 // deliberately doesn't reach.
 //
-// Run with:  node --experimental-sqlite --experimental-test-module-mocks --test
+// Run with:  node --experimental-test-module-mocks --test
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

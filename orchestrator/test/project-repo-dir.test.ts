@@ -5,7 +5,7 @@
 // is the folder a human wants opened, so the point here is that all of them
 // resolve to a working tree's root wherever there is one.
 //
-// Run with:  node --experimental-sqlite --experimental-test-module-mocks --test
+// Run with:  node --experimental-test-module-mocks --test
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';

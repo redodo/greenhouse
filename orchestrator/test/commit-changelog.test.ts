@@ -5,7 +5,7 @@
 // showed up in the timeline as part of the task's work (struck through, since
 // they aren't on `base..head` either). A listing now always excludes base.
 //
-// Run with:  node --experimental-sqlite --experimental-test-module-mocks --test
+// Run with:  node --experimental-test-module-mocks --test
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

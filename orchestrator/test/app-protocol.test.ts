@@ -10,7 +10,7 @@
 // field still saved. Only a value that comes back out of SQLite says that seam
 // carried it.
 //
-// Run with:  node --experimental-sqlite --experimental-test-module-mocks --test
+// Run with:  node --experimental-test-module-mocks --test
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
@@ -27,11 +27,11 @@ type Reply = { ok: boolean; error?: string; data?: any };
 // A server of our own, with every path config.ts takes from the environment
 // pointed inside a temp dir — the developer's real ~/.greenhouse is never what
 // a test writes to — and no API socket, which is api-server.test.ts's surface
-// rather than this one. `--experimental-sqlite` is the flag the app spawns it
-// with too (app/src/main/orchestrator-client.ts).
+// rather than this one. It is spawned with no flags, the way the app spawns it
+// (app/src/main/orchestrator-client.ts).
 function startServer() {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'greenhouse-app-protocol-test-'));
-  const child = spawn(process.execPath, ['--experimental-sqlite', SERVER], {
+  const child = spawn(process.execPath, [SERVER], {
     stdio: ['pipe', 'pipe', 'pipe'],
     env: {
       ...process.env,

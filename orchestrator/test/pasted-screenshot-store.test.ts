@@ -9,7 +9,7 @@
 //      clone, so the agent opens a picture rather than a dead reference,
 //   3. deleting a request reclaiming the store files nothing else names.
 //
-// Run with:  node --experimental-sqlite --experimental-test-module-mocks --test
+// Run with:  node --experimental-test-module-mocks --test
 import { test, mock } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';

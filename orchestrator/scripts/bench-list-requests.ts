@@ -13,7 +13,7 @@
 // size the listAppTaskRows comment measured against: wide task rows, an
 // activity_log on each.
 //
-//   node --experimental-sqlite scripts/bench-list-requests.ts [requests]
+//   node scripts/bench-list-requests.ts [requests]
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';

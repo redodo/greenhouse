@@ -5,7 +5,7 @@
 // environment); and the catalogue reader keeps only the fields the form needs
 // and drops hidden models.
 //
-// Run with:  node --experimental-sqlite --experimental-test-module-mocks --test
+// Run with:  node --experimental-test-module-mocks --test
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {

@@ -8,7 +8,7 @@
 // send, that listing spans every project, and that nothing a client can send — junk, an unknown verb, a missing id —
 // is able to throw inside the process that is also the app's server.
 //
-// Run with:  node --experimental-sqlite --experimental-test-module-mocks --test
+// Run with:  node --experimental-test-module-mocks --test
 import { test, mock } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';

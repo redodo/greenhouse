@@ -4,7 +4,7 @@
 // each kind of source resolves to the tree it is showing, and that a path from
 // the renderer stays inside that tree.
 //
-// Run with:  node --experimental-sqlite --experimental-test-module-mocks --test
+// Run with:  node --experimental-test-module-mocks --test
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';

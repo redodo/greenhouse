@@ -5,7 +5,7 @@
 // readCodebaseFile is (working tree off disk, or the blob at a revision) and
 // handed back as a `data:` URI the renderer's img-src CSP already allows.
 //
-// Run with:  node --experimental-sqlite --experimental-test-module-mocks --test
+// Run with:  node --experimental-test-module-mocks --test
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';

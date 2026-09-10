@@ -11,7 +11,7 @@
 // that is replaced or cleared, and a project that is deleted, each give their
 // picture back — while a picture a request still references stays put.
 //
-// Run with:  node --experimental-sqlite --experimental-test-module-mocks --test
+// Run with:  node --experimental-test-module-mocks --test
 import { test, mock } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';

@@ -6,7 +6,7 @@
 // (imageBuildLog) so a window opened mid-build isn't left waiting for the next
 // line.
 //
-// Run with:  node --experimental-sqlite --experimental-test-module-mocks --test
+// Run with:  node --experimental-test-module-mocks --test
 //
 // podman is mocked: `ensureImage` plays a recorded build's lines into the `onLog`
 // it's handed, which is the whole contract this exercises — no podman, no image,

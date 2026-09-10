@@ -15,7 +15,7 @@
 // it did change leaves the app showing stale text with nothing to notice it by.
 // So this pins when a column is on the wire and when it isn't.
 //
-// Run with:  node --experimental-sqlite --experimental-test-module-mocks --test
+// Run with:  node --experimental-test-module-mocks --test
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

@@ -71,7 +71,7 @@ kill -9 -- "-$ELECTRON_PID" 2>/dev/null || true
 sleep 1
 
 # Both requests are awaiting review; the west-row one also came back unread.
-HOME="$TMPHOME" node --experimental-sqlite --input-type=module <<'EOF'
+HOME="$TMPHOME" node --input-type=module <<'EOF'
 import { DatabaseSync } from 'node:sqlite';
 import path from 'node:path';
 const db = new DatabaseSync(path.join(process.env.HOME, '.greenhouse', 'orchestrator.db'));

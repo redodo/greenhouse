@@ -6,7 +6,7 @@
 // a finished turn would have. Plus the gate: only a request that still has a
 // container gets one at all.
 //
-// Run with:  node --experimental-sqlite --experimental-test-module-mocks --test
+// Run with:  node --experimental-test-module-mocks --test
 //
 // The podman layer is mocked, so this is real control flow with no container.
 import { test, mock } from 'node:test';

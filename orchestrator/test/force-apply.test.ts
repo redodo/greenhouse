@@ -5,7 +5,7 @@
 // branch exactly where it was, and must work when the task's work is not a
 // descendant of the tip (a rework generally isn't).
 //
-// Run with:  node --experimental-sqlite --experimental-test-module-mocks --test
+// Run with:  node --experimental-test-module-mocks --test
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';

@@ -6,7 +6,7 @@
 // covers the host's device nodes but not a CDI device's driver libraries, and a
 // Live Revision is unprivileged and has only /dev/fuse of its own.
 //
-// Run with:  node --experimental-sqlite --experimental-test-module-mocks --test
+// Run with:  node --experimental-test-module-mocks --test
 //
 // podman is mocked, so this drives the real control flow with no container.
 import { test, mock } from 'node:test';

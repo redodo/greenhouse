@@ -5,7 +5,7 @@
 // values: the first URL in it is the local callback server's, which must not
 // be the one shown.
 //
-// Run with:  node --experimental-sqlite --experimental-test-module-mocks --test
+// Run with:  node --experimental-test-module-mocks --test
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 

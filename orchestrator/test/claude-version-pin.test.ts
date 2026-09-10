@@ -5,7 +5,7 @@
 // version reaching the Containerfile is a real build input the layer cache keys
 // on, instead of an opaque nonce.
 //
-// Run with:  node --experimental-sqlite --experimental-test-module-mocks --test
+// Run with:  node --experimental-test-module-mocks --test
 //
 // podman is mocked (`ctl.images` records every ensureImage call's options) and
 // so is the npm-registry lookup, so this pins the resolve/persist/rebuild

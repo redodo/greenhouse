@@ -50,7 +50,7 @@ Prerequisites (for running from source):
 | Install | Why |
 | --- | --- |
 | **Podman**, rootless (configured in step 1) | One sandbox container per request. |
-| **Node** ≥ 22.18, as `node` on `PATH` | Runs the orchestrator server, which needs `node:sqlite` and is written in TypeScript node runs directly (type stripping became the default in 22.18). It is spawned as plain `node`, *not* Electron's bundled Node, so a system install is required even though the app ships its own runtime. |
+| **Node** ≥ 22.18, as `node` on `PATH` | Runs the orchestrator server, which is written in TypeScript node runs directly (type stripping became the default in 22.18). In a dev checkout it is spawned as plain `node`, *not* Electron's bundled Node, so a system install is required even though the app ships its own runtime. |
 | **Bun** | The app's package manager and tooling runtime ([why not npm](./app/README.md#toolchain-notes)). |
 | **git** | Host-side diffs, mergeability checks, and the adopt/merge write-back. |
 | **An agent CLI + a subscription, at least one of:** the **Claude Code CLI** (`claude`) with a Claude subscription, or the **Codex CLI** (`codex`) with an OpenAI ChatGPT subscription | Yours is for auth: the app shells out to the CLI to sign in (step 3), and a request runs under whichever account you pick. The copy the *agents* run is a separate one, inside the container image Greenhouse builds. |

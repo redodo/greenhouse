@@ -5,7 +5,7 @@
 // `model` field, translating this one value into plain 'opus' plus the
 // `/fast`-equivalent `fastMode` session setting.
 //
-// Run with:  node --experimental-sqlite --experimental-test-module-mocks --test
+// Run with:  node --experimental-test-module-mocks --test
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 

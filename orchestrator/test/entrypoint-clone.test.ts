@@ -10,7 +10,7 @@
 // to work, or the checkout falls back to a nonexistent `host/origin/preview`
 // and the container dies during setup.
 //
-// Run with:  node --experimental-sqlite --experimental-test-module-mocks --test
+// Run with:  node --experimental-test-module-mocks --test
 //
 // Driven as a real `bash entrypoint-common.sh` against real git repos in a temp dir,
 // no podman. The script's absolute container paths are rewritten to that temp

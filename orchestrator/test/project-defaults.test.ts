@@ -6,7 +6,7 @@
 // declaration. Only createProject writing the value explicitly makes a new
 // project mean the same thing on both.
 //
-// Run with:  node --experimental-sqlite --experimental-test-module-mocks --test
+// Run with:  node --experimental-test-module-mocks --test
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';

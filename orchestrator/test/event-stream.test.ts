@@ -8,7 +8,7 @@
 // behaviour the bound is built out of, which is the part that can silently
 // regress into a wrong UI: coalescing must not drop, reorder, or resurrect.
 //
-// Run with:  node --experimental-sqlite --experimental-test-module-mocks --test
+// Run with:  node --experimental-test-module-mocks --test
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createEventWriter, STREAM_DROPPED } from '../src/event-stream.ts';

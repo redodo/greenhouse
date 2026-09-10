@@ -14,7 +14,7 @@
 // byte past the median being base64 — then reports the same three costs before
 // and after `migrateInlineScreenshots` has moved those pictures into the store.
 //
-//   node --experimental-sqlite scripts/bench-request-open.ts [requests]
+//   node scripts/bench-request-open.ts [requests]
 //
 // The pictures are random bytes rather than real PNGs, which is the honest shape
 // for this: base64 of incompressible data is what a screenshot's base64 is, and

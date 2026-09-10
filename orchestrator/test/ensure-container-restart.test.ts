@@ -8,7 +8,7 @@
 // notice the thaw didn't yield a running container and rebuild it from the
 // persisted /workspace mount instead.
 //
-// Run with:  node --experimental-sqlite --experimental-test-module-mocks --test
+// Run with:  node --experimental-test-module-mocks --test
 //
 // The whole podman layer is mocked so this exercises ensureContainer's real
 // control flow without needing podman/an image. `ctl` drives the simulated

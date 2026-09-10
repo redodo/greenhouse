@@ -13,8 +13,10 @@ import { resolveHomeDir } from './home-dir';
 // checkout nor any Node of its own to lean on, so it runs the copy
 // scripts/release.sh staged under resources/ (electron-builder.yml's
 // extraResources) with the app's *own* binary in ELECTRON_RUN_AS_NODE mode:
-// Electron ≥43 bundles Node 24, whose node:sqlite and native type stripping
-// are all bin/server.ts needs — a downloaded app depends on no Node install.
+// Electron ≥43 bundles Node 24, whose native type stripping is what
+// bin/server.ts needs, and better-sqlite3's binary is a Node-API addon, so it
+// loads under that Node without a rebuild. A downloaded app depends on no Node
+// install.
 //
 // `process.defaultApp` is Electron's "launched as `electron .`" marker — set
 // for dev/preview runs, absent from a packaged binary (it's what
@@ -92,11 +94,7 @@ export class OrchestratorClient extends EventEmitter {
   private stopping = false;
 
   start(): void {
-    // --experimental-sqlite is required on Node 22.5–23 and accepted as a
-    // no-op on 24+/26, so the same spawn works whether the runtime is a
-    // machine's Node 22 LTS or the Node 24 inside our own packaged binary.
     const args = [
-      '--experimental-sqlite',
       // On a fatal error (an OOM included) Node writes a ~20 KB JSON report:
       // the argv that started this process, the JS stack, the heap spaces and
       // rss at the moment it died. That's the "who died" the bare V8 dump can't

@@ -13,7 +13,7 @@
 // attachments.ts is imported for the first time, and node:test gives each file
 // its own process (demo-attachment.test.js imports it directly).
 //
-// Run with:  node --experimental-sqlite --experimental-test-module-mocks --test
+// Run with:  node --experimental-test-module-mocks --test
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

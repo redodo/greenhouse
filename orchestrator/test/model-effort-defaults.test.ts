@@ -6,7 +6,7 @@
 // that predates the change still has the empty string on disk, and a reader
 // that took it at face value would pass `claude` an empty --model.
 //
-// Run with:  node --experimental-sqlite --experimental-test-module-mocks --test
+// Run with:  node --experimental-test-module-mocks --test
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';

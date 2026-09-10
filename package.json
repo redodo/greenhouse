@@ -8,5 +8,6 @@
   ],
   "scripts": {
     "dev": "cd app && bun run dev"
-  }
+  },
+  "trustedDependencies": []
 }

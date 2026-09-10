@@ -9,7 +9,7 @@
 // the agent writes, its own bucket, its own (smaller) ceiling, and a height the
 // host clamps rather than trusts.
 //
-// Run with:  node --experimental-sqlite --experimental-test-module-mocks --test
+// Run with:  node --experimental-test-module-mocks --test
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';

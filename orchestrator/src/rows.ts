@@ -5,13 +5,13 @@
 // and fails when a column exists in one and not the other.
 //
 // Nullability is the schema's own: a column declared NOT NULL (or PRIMARY KEY)
-// is required here, and every other one admits `null`, because that is what
-// node:sqlite hands back for it. Where a column's comment enumerates its values
+// is required here, and every other one admits `null`, because that is what the
+// driver returns for it. Where a column's comment enumerates its values
 // the type says so, so a misspelt lifecycle or status is a compile error rather
 // than a branch that silently never runs.
 //
 // These are a *claim* about the database rather than a proof: `db.prepare(…).get()`
-// answers `Record<string, SQLOutputValue>`, and asserting one of these types over
+// answers `Record<string, Value>`, and asserting one of these types over
 // it is what the readers below do. The claim is checked where it enters — a row
 // this process wrote through the same schema — not on every read.
 

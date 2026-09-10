@@ -3,7 +3,7 @@
 // everything it *doesn't* disturb — so that's what this pins down: the task's
 // lifecycle, the conversation, the inbox, and Retry.
 //
-// Run with:  node --experimental-sqlite --experimental-test-module-mocks --test
+// Run with:  node --experimental-test-module-mocks --test
 //
 // No podman and no agent: tasks are seeded 'running' so the scheduler skips
 // them, and the agent's half is driven by feeding applySignal the exact signal

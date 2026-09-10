@@ -5,7 +5,7 @@
 // in the moment before it disappeared. The death is ours, not the agent's, so
 // nothing about the task may move: same rule as the ABANDONED branch in runTurn.
 //
-// Run with:  node --experimental-sqlite --experimental-test-module-mocks --test
+// Run with:  node --experimental-test-module-mocks --test
 //
 // podman is mocked (as in abandon.test.js); `rm` is where the test wedges itself
 // into the middle of the teardown, which is exactly where the real classify runs.

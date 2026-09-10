@@ -260,7 +260,7 @@ Two things a delta cannot tell a client, both deliberate:
   own edits too.
 
 The cost, measured over a synthetic 350-request / 37 MB install
-(`node --experimental-sqlite scripts/bench-list-requests.ts`, which is also the
+(`node scripts/bench-list-requests.ts`, which is also the
 reproduction):
 
 | Call | Before | After |

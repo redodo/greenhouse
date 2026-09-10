@@ -4,7 +4,7 @@
 // the image that container was the last thing holding. These are the cases where
 // neither must.
 //
-// Run with:  node --experimental-sqlite --experimental-test-module-mocks --test
+// Run with:  node --experimental-test-module-mocks --test
 //
 // podman is the stub binary in fixtures/stub-podman.ts, reached through
 // GREENHOUSE_PODMAN (which podman.ts resolves once at module load, hence the

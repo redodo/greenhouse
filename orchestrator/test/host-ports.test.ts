@@ -9,7 +9,7 @@
 //   - a range with no free block left is a clear error, not a bind to a port
 //     past 65535.
 //
-// Run with:  node --experimental-sqlite --experimental-test-module-mocks --test
+// Run with:  node --experimental-test-module-mocks --test
 //
 // podman is mocked; the bind probes in the first test are real.
 import { test, mock } from 'node:test';

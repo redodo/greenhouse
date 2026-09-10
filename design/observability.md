@@ -74,7 +74,7 @@ CREATE INDEX idx_metric_event_project_name_ts ON metric_event(project_id, name, 
   a derived/immutable-anchor split ([`review-view.md`](./review-view.md) §5) — the rollup is the
   cheap thing the UI queries; raw rows are the source of truth for drill-down
   and are pruned on a retention window (see open items).
-- This reuses `node:sqlite` rather than introducing a second datastore —
+- This reuses the orchestrator's own SQLite rather than introducing a second datastore —
   consistent with this repo's zero-new-runtime-dependency stance
   ([`CLAUDE.md`](../CLAUDE.md)'s orchestrator section).
 

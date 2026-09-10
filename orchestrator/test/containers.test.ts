@@ -2,7 +2,7 @@
 // for, and how a container says what it is. podman is mocked, so no containers
 // and no podman are needed.
 //
-// Run with:  node --experimental-sqlite --experimental-test-module-mocks --test
+// Run with:  node --experimental-test-module-mocks --test
 import { test, mock } from 'node:test';
 import assert from 'node:assert/strict';
 

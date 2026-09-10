@@ -9,17 +9,19 @@
   },
   "scripts": {
     "demo": "node bin/demo.ts",
-    "test": "node --experimental-sqlite --experimental-test-module-mocks --test-concurrency=6 --test",
+    "test": "node --experimental-test-module-mocks --test-concurrency=6 --test",
     "typecheck": "tsc -p tsconfig.json"
   },
   "engines": {
     "node": ">=22.18"
   },
   "dependencies": {
+    "better-sqlite3": "^13.0.3",
     "kysely": "^0.29.5",
     "nunjucks": "^3.2.4"
   },
   "devDependencies": {
+    "@types/better-sqlite3": "^9.6.0",
     "@types/node": "^22.9.0",
     "@types/nunjucks": "^3.2.6",
     "typescript": "^5.9.3"

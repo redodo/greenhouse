@@ -8,7 +8,7 @@
 // anything unrecognized has to leave the bucket null rather than invent a
 // label or a percentage.
 //
-// Run with:  node --experimental-sqlite --experimental-test-module-mocks --test
+// Run with:  node --experimental-test-module-mocks --test
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { normalizeUsage } from '../src/claude-usage.ts';

@@ -13,12 +13,12 @@ Renderer (React)  ──ipcRenderer.invoke──►  Main (Electron)
                                                ▼
                               orchestrator server (SYSTEM node)
                               = ../orchestrator/bin/server.ts
-                                (node:sqlite, spawns Podman per task)
+                             (better-sqlite3, spawns Podman per task)
 ```
 
-The orchestrator runs under **system Node**, not Electron's bundled Node,
-because it uses `node:sqlite` (flag-free only on newer Node than Electron
-ships). Main ↔ orchestrator speak newline-JSON over stdio
+The orchestrator runs under **system Node** in a dev checkout, because that is
+what the app spawns there; a packaged build spawns its own binary instead (see
+below). Main ↔ orchestrator speak newline-JSON over stdio
 (`orchestrator-client.ts`); renderer ↔ main use a minimal `window.api`
 (`preload/index.ts`).
 
@@ -36,9 +36,9 @@ is imported through a wrapper in that directory, never from a module
 ## Prerequisites
 
 - **Bun** installed — package manager + tooling runtime (see toolchain note).
-- System `node` on PATH — runs the orchestrator server (`node:sqlite`; spawned
-  with `--experimental-sqlite`). Node **22.18+**: the server is TypeScript that
-  nothing compiles, and 22.18 is where node started stripping types by default.
+- System `node` on PATH — runs the orchestrator server. Node **22.18+**: the
+  server is TypeScript that nothing compiles, and 22.18 is where node started
+  stripping types by default.
 - A Claude subscription login, configured in-app under **Configuration → Accounts**.
   The same login runs requests and reads usage limits.
 - Rootless Podman configured — the subuid/subgid setup is in
@@ -130,7 +130,7 @@ The gesture is reviewable headlessly, real bundle and all, with
   SIGBUSes, breaking `electron-vite` build/dev. Bun sidesteps both: no npm
   auditor, and its runtime loads the Rollup binary fine. So the **app tooling
   runs under Bun** while the **orchestrator server still runs under system
-  `node`** (Bun doesn't implement `node:sqlite`). No Node-version juggling.
+  `node`**. No Node-version juggling.
   Both halves are TypeScript, and each is TypeScript in its own way: the app is
   bundled by electron-vite, while the orchestrator is never compiled at all —
   node strips its types and runs the source, so the path spawned below is
@@ -141,8 +141,9 @@ The gesture is reviewable headlessly, real bundle and all, with
   image sources, its production `node_modules`) under the app's `resources/`,
   and an installed app spawns that copy with its **own** binary in
   `ELECTRON_RUN_AS_NODE` mode (`src/main/orchestrator-client.ts`): the Electron
-  we ship bundles Node 24, whose `node:sqlite` and default type stripping are all
-  `bin/server.ts` needs. Dev runs keep spawning system `node` exactly as
+  we ship bundles Node 24, whose default type stripping is what `bin/server.ts`
+  needs, and better-sqlite3's binary loads there without a rebuild because it is
+  a Node-API addon. Dev runs keep spawning system `node` exactly as
   before — the packaged/dev fork is `process.defaultApp`.
 - **Electron's binary is ours to download.** `electron` on npm is a ~1MB package
   that fetches its ~120MB platform binary separately, and **electron 42.0.0

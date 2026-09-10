@@ -3,7 +3,7 @@
 // process and pid, and the cadence keeps a healthy run quiet while still giving
 // resolution in the minute before a crash.
 //
-// Run with:  node --experimental-sqlite --experimental-test-module-mocks --test
+// Run with:  node --experimental-test-module-mocks --test
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { formatMemory, readMemory, startMemoryLog } from '../src/mem-log.ts';

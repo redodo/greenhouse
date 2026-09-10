@@ -15,7 +15,7 @@
 // integrated request can still launch one, which is the whole reason the format
 // is an archive.
 //
-// Run with:  node --experimental-sqlite --experimental-test-module-mocks --test
+// Run with:  node --experimental-test-module-mocks --test
 //
 // podman is mocked, so this drives the real control flow with no container.
 import { test, mock } from 'node:test';

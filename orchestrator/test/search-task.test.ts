@@ -4,7 +4,7 @@
 // clone, and that content and filename matches come back in the same shape the
 // Codebase tab's search returns.
 //
-// Run with:  node --experimental-sqlite --experimental-test-module-mocks --test
+// Run with:  node --experimental-test-module-mocks --test
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Orchestrator server: wraps the Orchestrator and exposes it over newline-JSON
-// on stdio, so the Electron main process (running Electron's older Node) can
-// drive it via SYSTEM node (which has node:sqlite). Protocol:
+// on stdio, so the Electron main process can drive it as a child process rather
+// than importing it. Protocol:
 //   in  (stdin) : {"id":<n>,"cmd":"<name>","args":{...}}
 //   out (stdout): {"type":"ready"}
 //                 {"type":"reply","id":<n>,"ok":true,"data":...}

@@ -4,7 +4,7 @@
 // used to disagree with themselves: which hits survive the result cap, and
 // whether a hit's matched span is visible in the line it comes back with.
 //
-// Run with:  node --experimental-sqlite --experimental-test-module-mocks --test
+// Run with:  node --experimental-test-module-mocks --test
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';

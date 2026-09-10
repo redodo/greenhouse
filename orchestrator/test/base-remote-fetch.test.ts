@@ -8,7 +8,7 @@
 // that closes that gap, and this pins both what it does and that the paths
 // which bind a base to a task call it.
 //
-// Run with:  node --experimental-sqlite --experimental-test-module-mocks --test
+// Run with:  node --experimental-test-module-mocks --test
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';

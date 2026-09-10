@@ -4,7 +4,7 @@
 // has to run the project's *derived* image (the one its agent works in), not the
 // shared base image, and has to notice when that image changes.
 //
-// Run with:  node --experimental-sqlite --experimental-test-module-mocks --test
+// Run with:  node --experimental-test-module-mocks --test
 //
 // podman is mocked (`ctl.calls` records what was asked of it) while the language
 // server itself is the real stub child process from fixtures/stub-lsp.ts, so this

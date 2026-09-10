@@ -14,7 +14,7 @@
 // other teardown that reaches them spares them on purpose (keepCache). Those
 // cases are the reason the last two tests below exist.
 //
-// Run with:  node --experimental-sqlite --experimental-test-module-mocks --test
+// Run with:  node --experimental-test-module-mocks --test
 //
 // podman is mocked (as in container-idle-stop.test.ts); `ps -a` and `volume ls`
 // answer with the names the test says podman still holds.

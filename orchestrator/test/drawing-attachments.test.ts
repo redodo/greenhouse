@@ -4,7 +4,7 @@
 // own file attachment uses — which is what lets the review open it in an editor
 // and hand the edit back on the next turn with no new plumbing.
 //
-// Run with:  node --experimental-sqlite --experimental-test-module-mocks --test
+// Run with:  node --experimental-test-module-mocks --test
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';

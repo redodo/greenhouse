@@ -5,7 +5,7 @@
 // "H:MM") missed, so every such block fell back to the 15-minute default and
 // relaunched the agent repeatedly into a window with hours left on it.
 //
-// Run with:  node --experimental-sqlite --experimental-test-module-mocks --test
+// Run with:  node --experimental-test-module-mocks --test
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { rateLimitFromResult, parseResetClock } from '../src/orchestrator.ts';
