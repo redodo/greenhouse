@@ -3,9 +3,11 @@ import React, { useId } from 'react';
 // Custom line icons for the nav rail. Stroke uses currentColor so each icon
 // inherits its rail-item's state color (muted → text on hover/active).
 
-// App mark: a greenhouse pane (rounded glass panel) with a sprout growing
-// inside — replaces the old plain 🌱 emoji with a bespoke vector logo in the
-// same line-icon language as the rest of the rail.
+// App mark: a greenhouse with a sprout inside, drawn as one uniform stroke to
+// match the logo artwork. It keeps SVG's default miter join, unlike the round
+// joins of the other icons here, because the leaf tips are pointed; every
+// stroke end lies inside another stroke, so the cap style never shows.
+// app/resources/icon.svg draws the same paths for the app icon.
 export function LogoIcon(): React.ReactElement {
   return (
     <svg
@@ -14,17 +16,14 @@ export function LogoIcon(): React.ReactElement {
       height="22"
       fill="none"
       stroke="currentColor"
-      strokeWidth="1.6"
-      strokeLinecap="round"
-      strokeLinejoin="round"
+      strokeWidth="1.25"
       aria-hidden="true"
     >
-      {/* glasshouse pane */}
-      <path d="M12 2.5 21 8v13H3V8Z" />
-      {/* sprout: stem + two curling leaves */}
-      <path d="M12 21v-8.8" />
-      <path d="M12 14.2c0-2.64 2.16-4.8 4.8-4.8-0.48 2.88-2.4 4.8-4.8 4.8Z" />
-      <path d="M12 16.2c0-2.97-2.43-5.4-5.4-5.4 0.54 3.24 2.7 5.4 5.4 5.4Z" />
+      {/* glasshouse */}
+      <path d="M12 21.47H4.61A1.74 1.74 0 0 1 2.87 19.73V8.76A1.32 1.32 0 0 1 3.5 7.63L11.55 2.66A0.86 0.86 0 0 1 12.45 2.66L20.5 7.63A1.32 1.32 0 0 1 21.13 8.76V19.73A1.74 1.74 0 0 1 19.39 21.47Z" />
+      {/* stem and right leaf in one path, then the left leaf, which meets the stem lower down */}
+      <path d="M12 21.47V14.41C12 12.21 13.84 9.34 17.38 9.34C17.38 15.04 12 13.58 12 17.4" />
+      <path d="M12 16.26C12 15.43 11.32 10.45 6.31 10.45C6.31 16.69 12 14.33 12 19" />
     </svg>
   );
 }
