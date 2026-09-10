@@ -159,7 +159,7 @@ The payload ran inside `widget://…` in a frame marked `sandbox="allow-scripts"
 | `window.origin` | `null` — opaque origin |
 | `parent.document`, `parent.api` | throws (cross-origin) |
 | `top.location = …` | throws — *"the frame is sandboxed and 'allow-top-navigation' is not set"* |
-| `localStorage` | throws — *"the document is sandboxed"* |
+| `localStorage` | throws — *"the document is sandboxed"* (see the note below the table) |
 | `require`, `process` | `undefined` (Electron gives subframes no node integration) |
 | `fetch('https://example.com')` | **blocked** by CSP |
 | `fetch('http://127.0.0.1:1/')` | **blocked** — the live-preview port range is unreachable |
@@ -167,6 +167,20 @@ The payload ran inside `widget://…` in a frame marked `sandbox="allow-scripts"
 | `<img src="https://…">` | **blocked** |
 | `AudioContext`, `<canvas>`, inline `<style>` | work |
 | `postMessage` to the parent | **works** |
+
+The storage row is the one that later needed a fix rather than a note. An opaque
+origin does not make `localStorage` and `sessionStorage` absent, it makes reading
+the property **throw**, and a bundle that reads one while it is starting up stops
+before it renders anything, so the frame is empty and the reason is only in
+DevTools.
+Every widget document is now served with a small prelude ahead of it
+(`widgetDocument` in `app/src/main/attachment-store.ts`) that replaces both with
+in-memory stand-ins, so a read answers `null` and a write survives as long as the
+frame does and no longer. Nothing is persisted, so the row above still holds for
+what a widget can *keep*: `document.cookie` and `caches` throw on access too and
+`indexedDB.open()` throws when called, and those keep throwing. The same prelude
+prints an uncaught error of any kind at the bottom of the frame, so a widget that
+fails says so instead of rendering nothing.
 
 The egress rows are the ones worth a control, since "nothing loaded" and "no
 network" look identical. Serving the *same* payload with a deliberately loose

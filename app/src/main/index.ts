@@ -29,6 +29,7 @@ import {
   attachmentsDir,
   imageBytes,
   parseRange,
+  widgetDocument,
   widgetFile,
 } from './attachment-store';
 import { launchEditor } from './editor';
@@ -1079,11 +1080,18 @@ app.whenReady().then(async () => {
   // attachments — is denied by that header, and the frame itself is sandboxed
   // without `allow-same-origin` on the renderer side, so the origin this scheme
   // gives it is opaque in practice.
+  //
+  // Each read prepends widgetDocument's prelude, which is what an opaque origin
+  // costs a bundle that never asked for one: the two storage globals throw on
+  // access there rather than being absent, and an uncaught error of any kind
+  // renders as nothing at all. Doing it here rather than at copy-out time keeps
+  // the stored file exactly as the agent wrote it, and applies to every bundle
+  // attached before the prelude existed.
   protocol.handle('widget', async (request) => {
     try {
       const file = widgetFile(request.url);
       if (!file) return new Response(null, { status: 400 });
-      const html = await fs.promises.readFile(file);
+      const html = widgetDocument(await fs.promises.readFile(file, 'utf8'));
       return new Response(html, {
         headers: {
           'Content-Type': 'text/html; charset=utf-8',

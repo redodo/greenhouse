@@ -922,7 +922,12 @@ handler stamps each bundle with `default-src 'none'; script-src 'unsafe-inline';
 … connect-src 'none'` — no network of any kind, not even the loopback ports a
 live preview publishes, and no reading of other attachments — and the frame adds
 `sandbox="allow-scripts"` (opaque origin, no parent access, no top navigation, no
-storage) and `allow=""` (no autoplay, camera, mic, clipboard). The uuid is the
+storage) and `allow=""` (no autoplay, camera, mic, clipboard). An opaque origin
+makes `localStorage` and `sessionStorage` *throw* on access rather than be
+absent, which kills a bundle that reads one as it starts up, so the handler also
+serves a prelude ahead of every bundle (`widgetDocument`) that gives each an
+in-memory stand-in — a widget still persists nothing, and it now says so at the
+foot of its own frame when any uncaught error stops it. The uuid is the
 URL's *hostname*, so two widgets are two origins and there is no path to
 traverse. `frame-src widget:` in `app/src/renderer/index.html` is what lets the
 frame exist at all; `?theme=light|dark` on the URL is a hint the bundle may read,

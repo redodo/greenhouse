@@ -23,7 +23,11 @@ import React, { useEffect, useRef, useState } from 'react';
 //    main process serves that scheme with the widget's own strict policy.
 //  - **`sandbox="allow-scripts"` and nothing else.** No `allow-same-origin`, so
 //    the frame runs at an opaque origin and can reach neither this window nor
-//    the store; no `allow-top-navigation`, `allow-popups`, `allow-forms`.
+//    the store; no `allow-top-navigation`, `allow-popups`, `allow-forms`. An
+//    opaque origin is also why the main process serves every bundle behind a
+//    prelude (`widgetDocument` in main/attachment-store.ts): there,
+//    `localStorage` throws when it is read rather than being absent, which
+//    leaves a bundle that reads it as a blank frame.
 //  - **`allow=""`.** No permission delegation: a widget scrolled past cannot
 //    start making noise or reach for a camera. Sound needs a click *inside* it.
 //

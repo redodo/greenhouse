@@ -163,3 +163,93 @@ describe('widgetFile', () => {
     expect(store.WIDGET_CSP).not.toContain('http');
   });
 });
+
+// The prelude a bundle is served with, and the two things it answers for: the
+// storage globals an opaque origin makes *throw* rather than makes absent, and
+// an uncaught error rendering as an empty box.
+describe('widgetDocument', () => {
+  const BUNDLE = '<!doctype html>\n<html><head><title>x</title></head><body><script>go()</script></body></html>';
+
+  it('runs its prelude before anything the bundle carries, and after the doctype', () => {
+    const doc = store.widgetDocument(BUNDLE);
+    expect(doc.indexOf('<script>(function()')).toBeGreaterThan(doc.indexOf('<head>'));
+    expect(doc.indexOf('<script>(function()')).toBeLessThan(doc.indexOf('<title>'));
+    // A script ahead of the doctype would put the document in quirks mode.
+    expect(doc.startsWith('<!doctype html>')).toBe(true);
+  });
+
+  it('finds an entry point in a bundle that is not a whole document', () => {
+    // <html> but no <head>, then neither, then a doctype and nothing else.
+    expect(store.widgetDocument('<html><body><script>go()</script>')).toMatch(
+      /^<html><script>\(function\(\)[\s\S]*<body>/,
+    );
+    expect(store.widgetDocument('<div>hi</div>')).toMatch(/^<script>\(function\(\)/);
+    expect(store.widgetDocument('<!DOCTYPE html>\n<div>hi</div>')).toMatch(
+      /^<!DOCTYPE html><script>\(function\(\)/,
+    );
+  });
+
+  // The prelude is the document's own script, so the way to check it is to run
+  // it — jsdom's window stands in for the frame's.
+  const runPrelude = () => {
+    const script = /<script>([\s\S]*?)<\/script>/.exec(store.widgetDocument(''))?.[1];
+    new Function(script || '')();
+  };
+  const denyStorage = (name: 'localStorage' | 'sessionStorage') => {
+    const original = Object.getOwnPropertyDescriptor(window, name);
+    Object.defineProperty(window, name, {
+      configurable: true,
+      get() {
+        throw new Error(`Failed to read the '${name}' property from 'Window'`);
+      },
+    });
+    return () => (original ? Object.defineProperty(window, name, original) : undefined);
+  };
+
+  it('stands in for the storage an opaque origin throws on, without persisting any of it', () => {
+    const restore = [denyStorage('localStorage'), denyStorage('sessionStorage')];
+    try {
+      runPrelude();
+      expect(window.localStorage.getItem('theme')).toBeNull();
+      window.localStorage.setItem('theme', 'dark');
+      // A bundle that stores a number reads a string back, as Storage does.
+      (window.localStorage.setItem as (k: string, v: unknown) => void)('rows', 12);
+      expect(window.localStorage.getItem('theme')).toBe('dark');
+      expect(window.localStorage.getItem('rows')).toBe('12');
+      expect(window.localStorage.length).toBe(2);
+      expect(window.localStorage.key(0)).toBe('theme');
+      expect(window.localStorage.key(9)).toBeNull();
+      window.localStorage.removeItem('theme');
+      expect(window.localStorage.getItem('theme')).toBeNull();
+      // Its own box: the two globals are separate, and nothing outlives the frame.
+      expect(window.sessionStorage.getItem('rows')).toBeNull();
+      window.localStorage.clear();
+      expect(window.localStorage.length).toBe(0);
+    } finally {
+      restore.forEach((r) => r());
+    }
+  });
+
+  it('leaves real storage alone', () => {
+    // Nothing serves a widget same-origin today, but the shim reads as "replace
+    // what throws", not "replace storage".
+    const real = window.localStorage;
+    runPrelude();
+    expect(window.localStorage).toBe(real);
+  });
+
+  it('names an uncaught error at the foot of the frame instead of rendering nothing', () => {
+    document.getElementById('gh-widget-error')?.remove();
+    runPrelude();
+    window.dispatchEvent(
+      new ErrorEvent('error', { message: 'Uncaught TypeError: x is not a function' }),
+    );
+    const bar = document.getElementById('gh-widget-error');
+    // Chromium's own "Uncaught" prefix is dropped; the strip says it already.
+    expect(bar?.textContent).toBe('widget error: TypeError: x is not a function');
+    // The first error is the one to read; a cascade behind it would bury it.
+    window.dispatchEvent(new ErrorEvent('error', { message: 'and again' }));
+    expect(document.querySelectorAll('#gh-widget-error')).toHaveLength(1);
+    bar?.remove();
+  });
+});

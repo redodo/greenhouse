@@ -132,6 +132,95 @@ export const WIDGET_CSP =
   "img-src data: blob:; media-src data: blob:; font-src data:; connect-src 'none'; " +
   "form-action 'none'; base-uri 'none'";
 
+// The script every widget document is served with, ahead of the bundle's own.
+// It is prepended when a bundle is read for a frame that is loading it, never
+// when it is stored: the file the orchestrator copied out of the container keeps
+// exactly the bytes the agent wrote, and the prelude exists once in this module
+// rather than once per stored bundle.
+//
+// A widget frame is sandboxed without `allow-same-origin`, so its document has
+// an opaque origin — and in an opaque origin Chromium does not make
+// `localStorage` and `sessionStorage` *absent*, it makes reading the property
+// throw a SecurityError. A bundle that reads one while it is starting up (a
+// React `useState` initializer, a component that remembers a collapsed section,
+// a library restoring its theme) therefore stops before it has rendered
+// anything, and a widget stopped that way renders as an empty box whose reason
+// is only in DevTools. So each is replaced with an in-memory stand-in: a read answers
+// null instead of throwing, and a write is kept for as long as the frame is on
+// screen. Nothing is persisted and no other document can read it — a reload
+// starts empty — so this loosens no part of the sandbox. It installs itself only
+// when the real property throws, which keeps a document that does have storage
+// on the real thing.
+//
+// The rest of that class stays as it was: `document.cookie` and `caches` throw
+// on access too, and `indexedDB.open()` throws when called. They get no
+// stand-in, because there is no honest small one to give them — which is what
+// the other half of this script is for. An uncaught error of any kind, this
+// one included, prints a strip at the bottom of the frame naming it, so a widget
+// that fails says so where the human is already reading rather than only in a
+// console they have to think to open.
+const WIDGET_PRELUDE = `<script>(function(){
+  function report(text) {
+    if (document.getElementById('gh-widget-error')) return; // the first error is the one to read
+    var bar = document.createElement('div');
+    bar.id = 'gh-widget-error';
+    bar.textContent = text;
+    bar.title = text;
+    bar.setAttribute('style', 'position:fixed;left:0;right:0;bottom:0;z-index:2147483647;' +
+      'box-sizing:border-box;margin:0;padding:5px 9px;background:#4a1d1d;color:#ffdada;' +
+      'border-top:1px solid #7d3030;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;' +
+      'font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12px;line-height:1.4');
+    (document.body || document.documentElement).appendChild(bar);
+  }
+  addEventListener('error', function (e) {
+    // Chromium's message already begins "Uncaught", and the line number it
+    // reports counts this prelude's own lines, so neither goes on the strip.
+    report('widget error: ' + String(e.message || 'script error').replace(/^Uncaught /, ''));
+  });
+  addEventListener('unhandledrejection', function (e) {
+    var r = e && e.reason;
+    report('widget error: ' + ((r && r.message) || r || 'unhandled promise rejection'));
+  });
+  try {
+    void window.localStorage;
+  } catch (denied) {
+    // Entries are the stand-in's own properties, so a bundle reaching for one as
+    // a property (localStorage.theme) and one calling getItem see the same store,
+    // and Object.keys is what length and key() count. The methods sit on its
+    // prototype, non-enumerable, exactly as a real Storage's do.
+    var api = {};
+    var own = function (store, key) { return Object.prototype.hasOwnProperty.call(store, key); };
+    Object.defineProperties(api, {
+      getItem: { value: function (k) { return own(this, String(k)) ? this[String(k)] : null; } },
+      setItem: { value: function (k, v) { this[String(k)] = String(v); } },
+      removeItem: { value: function (k) { delete this[String(k)]; } },
+      clear: { value: function () { var s = this; Object.keys(s).forEach(function (k) { delete s[k]; }); } },
+      key: { value: function (i) { var ks = Object.keys(this); return i >= 0 && i < ks.length ? ks[i] : null; } },
+      length: { get: function () { return Object.keys(this).length; } },
+    });
+    ['localStorage', 'sessionStorage'].forEach(function (name) {
+      Object.defineProperty(window, name, { configurable: true, value: Object.create(api) });
+    });
+  }
+}())</script>`;
+
+// Where in a bundle the prelude goes: immediately after the document's `<head>`
+// if it has one, else after `<html>`, else after the doctype, else at the very
+// start. All that matters is that it runs before any script in the bundle and
+// after the doctype, since a script ahead of that one would put the document
+// into quirks mode.
+const HTML_ENTRY = [/<head\b[^>]*>/i, /<html\b[^>]*>/i, /^\s*<!doctype[^>]*>/i];
+
+export function widgetDocument(html: string): string {
+  for (const re of HTML_ENTRY) {
+    const m = re.exec(html);
+    if (!m) continue;
+    const at = m.index + m[0].length;
+    return html.slice(0, at) + WIDGET_PRELUDE + html.slice(at);
+  }
+  return WIDGET_PRELUDE + html;
+}
+
 // Which bytes of a stored file a request asked for, or null for "all of it"
 // (no Range header, or one this doesn't need to honour). Only the single-range
 // forms a media element actually sends are supported — `bytes=N-`, `bytes=N-M`,
