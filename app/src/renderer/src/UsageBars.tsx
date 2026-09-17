@@ -4,6 +4,7 @@ import type { AccountUsage, UsageBucket } from './env';
 import { isTypingTarget } from './typing-target';
 import { overlayHoldsKeyboard } from './overlay-escape';
 import { useHoverBridge } from './hover-bridge';
+import { isLoginExpired } from './accounts';
 import { agoText } from './time-ago';
 
 // Usage widget: two or three thin progress bars (5h session / weekly /
@@ -73,7 +74,10 @@ function UsageRow({ title, bucket }: { title: string; bucket: UsageBucket | null
 // One account's slice of the popover: its label (only worth showing when
 // there's another column to tell it apart from), its buckets, and its own
 // error — a failed fetch or a setup-token's missing scope is per-account, not
-// per-install.
+// per-install. An error that says the login expired gets a link to
+// Configuration → Accounts, where that account's row can be signed in again:
+// nothing else in the app can repair the credential, and the message asking for
+// it is read here.
 //
 // `showScoped` is decided for the popover as a whole rather than per account,
 // so several accounts keep the same number of rows and their bars stay on the
@@ -116,7 +120,17 @@ function AccountColumn({
           ) : usage.error === SCOPE_ERROR ? (
             <>{SCOPE_ERROR}.</>
           ) : (
-            `Usage data unavailable (${usage.error})`
+            <>
+              Usage data unavailable ({usage.error}).
+              {isLoginExpired(usage.error) && onOpenLogin && (
+                <>
+                  {' '}
+                  <a onClick={onOpenLogin} role="button">
+                    Open Accounts
+                  </a>
+                </>
+              )}
+            </>
           )}
         </div>
       )}

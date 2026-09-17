@@ -49,7 +49,7 @@ import ConversationComposer from './ConversationComposer';
 import ConfirmDialog from './confirm-dialog';
 import { overlayHoldsKeyboard } from './overlay-escape';
 import { useActionError, type ActionError } from './action-error';
-import { defaultAccount, hasAccountChoice } from './accounts';
+import { defaultAccount, hasAccountChoice, isLoginExpired } from './accounts';
 import { useHoverTip } from './hover-tip';
 
 // The task's linear conversation: backfills from getConversation, then appends
@@ -1788,6 +1788,16 @@ export default function RequestDetail({
                 <section className="status-line">
                   {running && !task.paused && <span className="spinner" />}
                   <span className="err">{task.error}</span>
+                  {/* Retrying cannot help while the account's refresh token is
+                      dead, and the error says to sign in again without saying
+                      where: Configuration's Accounts section, whose row for this
+                      account replaces its credentials in place, so this request
+                      still names a working account afterwards. Opened as the
+                      popout window rather than the main window's modal, because
+                      this pane is also rendered standalone (RequestWindow). */}
+                  {isLoginExpired(task.error) && (
+                    <button onClick={() => window.api.openConfigWindow()}>Open Accounts</button>
+                  )}
                   {task.lifecycle === 'FAILED' && (
                     <button onClick={() => window.api.retryTask(task.id)}>Retry</button>
                   )}

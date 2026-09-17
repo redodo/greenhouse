@@ -66,10 +66,23 @@ describe('UsageBars error states', () => {
 
   it('falls back to the generic wrapper for an unrecognized error', async () => {
     installApi([account({ error: 'usage fetch failed: HTTP 500 — boom' })]);
-    render(<UsageBars />);
+    const onOpenLogin = vi.fn();
+    render(<UsageBars onOpenLogin={onOpenLogin} />);
     await hoverWidget();
 
-    expect(await screen.findByText('Usage data unavailable (usage fetch failed: HTTP 500 — boom)')).toBeInTheDocument();
+    expect(await screen.findByText(/Usage data unavailable \(usage fetch failed: HTTP 500 — boom\)/)).toBeInTheDocument();
+    // A transient fetch failure is not something Configuration can fix.
+    expect(screen.queryByRole('button', { name: 'Open Accounts' })).toBeNull();
+  });
+
+  it('points an expired login at the account row that can be signed in again', async () => {
+    installApi([account({ label: 'Personal', error: 'login expired — sign in again' })]);
+    const onOpenLogin = vi.fn();
+    render(<UsageBars onOpenLogin={onOpenLogin} />);
+    await hoverWidget();
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Open Accounts' }));
+    expect(onOpenLogin).toHaveBeenCalled();
   });
 });
 
