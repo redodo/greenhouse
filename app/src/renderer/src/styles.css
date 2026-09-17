@@ -7724,27 +7724,51 @@ section.convo-composer {
   align-items: center;
   gap: 4px;
 }
-/* The default badge and the button that makes another account it read as the
-   same small pill, so the row doesn't shift when the default moves. */
+/* The default badge, the button that makes another account it, and the button
+   that re-authenticates one read as the same small pill, so the row doesn't
+   shift when the default moves. */
 .account-default,
-.account-row button.account-make-default {
+.account-row button.account-make-default,
+.account-row button.account-signin {
   font-size: 11px;
   padding: 1px 7px;
   border-radius: 999px;
   border: 1px solid var(--border);
   color: var(--muted);
+  white-space: nowrap;
 }
 .account-default {
   color: var(--text);
   background: var(--panel2);
 }
-.account-row button.account-make-default:hover {
+.account-row button.account-make-default:hover,
+.account-row button.account-signin:hover {
   color: var(--text);
   border-color: var(--muted);
+}
+/* The account whose stored refresh token usage polling found dead: the row
+   reads as a warning and so does the one button that repairs it, which is what
+   makes the row the answer to the status bar's "login expired". Hover included,
+   because the plain hover rule above has the same specificity and would
+   otherwise win by coming first. */
+.account-row button.account-signin.expired,
+.account-row button.account-signin.expired:hover {
+  color: var(--status-warning);
+  border-color: var(--status-warning);
 }
 .account-rename {
   flex: 1;
   min-width: 0;
+}
+/* What a row says while its own sign-in is running, in place of the credential
+   it is replacing. Its own class rather than .note, which is the green
+   confirmation under the add-an-account form and carries that form's margin. */
+.account-progress {
+  min-width: 0;
+  color: var(--muted);
+}
+.account-row a {
+  color: var(--accent);
 }
 .account-add-head {
   margin: 16px 0 4px;

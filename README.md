@@ -111,7 +111,7 @@ The window opens on the welcome screen, which reports which of the prerequisites
 above this machine has, and offers the button for step 2.
 
 1. **Add your Claude subscription.** Open **⚙ Config → Accounts** and choose
-   **Sign in** under **Sign in to Claude**. The browser login is used for both
+   **Sign in** under **Add a Claude account**. The browser login is used for both
    requests and usage limits, and saved in `~/.greenhouse/accounts.json`.
 2. **Point it at a repo.** A project needs the **absolute path to the host repo's
    `.git`**, e.g. `/home/you/project/.git`.
@@ -120,8 +120,12 @@ above this machine has, and offers the button for step 2.
    and let Podman's layer cache decide what it costs.
 
 Claude access tokens refresh automatically, including during running requests.
-Setup tokens are no longer supported. For an old request that fails, sign in
-and use **Retry**, rebuilding its image and container as needed.
+When the stored refresh token itself stops working, because you revoked it from
+your account's session settings or because it expired from disuse, the account's
+own **Sign in again** in **⚙ Config → Accounts** replaces its credentials without
+changing the account the existing requests name. Setup tokens are no longer supported. For an old
+request that fails, sign in and use **Retry**, rebuilding its image and
+container as needed.
 Runtime data is stored under `~/.greenhouse/`: `orchestrator.db`, `tasks/` (one
 workspace per request), `settings.json`, `accounts.json`, `attachments/`,
 `diagnostics/`. Nothing runtime is written into this repo.

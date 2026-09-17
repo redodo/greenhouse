@@ -57,6 +57,7 @@ function installApi(
     saveSettings: vi.fn().mockResolvedValue(config),
     listDirs: vi.fn().mockResolvedValue([]),
     listAccounts: vi.fn().mockResolvedValue([]),
+    usageStatus: vi.fn().mockResolvedValue([]),
     // The host answers about the voice it was asked about, the way narrate.ts
     // does — so a row showing one voice's state can be told about another's.
     narrationStatus: vi.fn(async (voiceId?: string) => {

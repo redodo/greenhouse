@@ -99,6 +99,28 @@ export function isRunnable(a: Account): a is ClaudeLoginAccount | CodexLoginAcco
   return a.type === 'login' || a.type === 'codex';
 }
 
+// Sign an existing account in again: give `previous` the credentials of `next`
+// while keeping what belongs to the account rather than to the credential, which
+// is the id every task stores, the default flag, and the per-account model and
+// effort choices. (`next` carries the label, which the caller resolves from what
+// was typed, falling back to the label already there.)
+//
+// The record is rewritten rather than swapped for a fresh object because
+// Orchestrator#spawnAgentSession hands this object to a running session's
+// refresh closure, which has to see the new credential. The old keys are
+// deleted first because the record can change shape: a legacy setup-token
+// account signed in again becomes a full login and must not keep its `token`.
+export function reissueAccount<T extends Account>(previous: Account, next: T): T {
+  const kept = {
+    id: previous.id,
+    default: previous.default,
+    defaultModel: previous.defaultModel,
+    defaultEffort: previous.defaultEffort,
+  };
+  for (const key of Object.keys(previous)) delete (previous as unknown as Record<string, unknown>)[key];
+  return Object.assign(previous, next, kept) as T;
+}
+
 // Which runnable account a task gets when it names none: the one marked default,
 // else, including when that account has since been removed, the first runnable
 // one. Null when there are none.

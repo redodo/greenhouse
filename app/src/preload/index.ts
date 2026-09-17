@@ -517,8 +517,12 @@ const api = {
     ipcRenderer.invoke('orchestrator:cmd', 'unabandonTask', { taskId }),
   tokenStatus: () => ipcRenderer.invoke('orchestrator:cmd', 'tokenStatus', {}),
   prerequisites: () => ipcRenderer.invoke('orchestrator:cmd', 'prerequisites', {}),
-  beginLogin: (label?: string) => ipcRenderer.invoke('orchestrator:cmd', 'beginLogin', { label }),
-  beginCodexLogin: (label?: string) => ipcRenderer.invoke('orchestrator:cmd', 'beginCodexLogin', { label }),
+  // `accountId` signs that account in again in place; without one a new account
+  // is added under `label`.
+  beginLogin: (label?: string, accountId?: string) =>
+    ipcRenderer.invoke('orchestrator:cmd', 'beginLogin', { label, accountId }),
+  beginCodexLogin: (label?: string, accountId?: string) =>
+    ipcRenderer.invoke('orchestrator:cmd', 'beginCodexLogin', { label, accountId }),
   listAccounts: () => ipcRenderer.invoke('orchestrator:cmd', 'listAccounts', {}),
   removeAccount: (id: string) =>
     ipcRenderer.invoke('orchestrator:cmd', 'removeAccount', { id }),

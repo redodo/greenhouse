@@ -25,6 +25,7 @@ function installApi() {
     saveSettings: vi.fn().mockResolvedValue(config),
     listDirs: vi.fn().mockResolvedValue([]),
     listAccounts: vi.fn().mockResolvedValue([]),
+    usageStatus: vi.fn().mockResolvedValue([]),
     onEvent: vi.fn(() => () => {}),
   };
   (window as unknown as { api: typeof api }).api = api;

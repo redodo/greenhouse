@@ -64,6 +64,7 @@ import {
   isRunnable,
   defaultAccountId,
   accountVendor,
+  reissueAccount,
 } from './accounts.ts';
 import type { Account, CodexLoginAccount, ClaudeLoginAccount } from './accounts.ts';
 import { accessTokenFor, usageAccounts, usageForAccount } from './claude-usage.ts';
@@ -5038,8 +5039,20 @@ export class Orchestrator extends EventEmitter {
   // Run Claude's browser login in a scratch config directory, then save its
   // credentials for requests and usage. The host user's CLI config is untouched.
   // Refreshes are handled host-side by claude-usage.ts.
-  beginLogin({ label }: { label?: string } = {}) {
+  //
+  // With `accountId`, this signs that account in again rather than adding a
+  // second one: the credentials replace the ones on that record and everything
+  // else about it survives, so the tasks that selected it keep working and a
+  // running session picks the new token up at its next refresh (reissueAccount).
+  // A dead refresh token is the reason to do this, and it cannot be repaired any
+  // other way. The named account may be a legacy setup-token record, which this
+  // turns into the full login its row has been asking for.
+  beginLogin({ label, accountId }: { label?: string; accountId?: string } = {}) {
     if (this.loginProc) return { started: false, reason: 'already running' };
+    const previous = accountId ? this.accounts.find((a) => a.id === accountId) : undefined;
+    if (accountId && (!previous || accountVendor(previous) !== 'claude')) {
+      return { started: false, reason: `no such Claude account: ${accountId}` };
+    }
     const emit = (phase: string, extra: any = {}) => this.emit('login:setup', { phase, ...extra });
     const scratchDir = fs.mkdtempSync(path.join(os.tmpdir(), 'greenhouse-login-'));
     const cleanup = () => {
@@ -5092,7 +5105,7 @@ export class Orchestrator extends EventEmitter {
         }
         const acct: ClaudeLoginAccount = {
           id: newAccountId(),
-          label: String(label || '').trim() || 'Untitled',
+          label: String(label || '').trim() || previous?.label || 'Untitled',
           type: 'login',
           accessToken: creds.accessToken,
           refreshToken: creds.refreshToken,
@@ -5101,9 +5114,10 @@ export class Orchestrator extends EventEmitter {
           clientId: creds.clientId,
           savedAt: now(),
         };
-        this.accounts.push(acct);
+        const saved = previous ? reissueAccount(previous, acct) : acct;
+        if (!previous) this.accounts.push(acct);
         this.persistAccounts();
-        emit('done', { status: publicAccount(acct) });
+        emit('done', { status: publicAccount(saved, defaultAccountId(this.accounts)) });
       } catch (e) {
         emit('failed', { error: errorMessage(e) });
       } finally {
@@ -5140,9 +5154,14 @@ export class Orchestrator extends EventEmitter {
   // never read or written; the refresh token it holds then stays here on the
   // host and only short-lived access tokens ever enter a container
   // (codex-auth.ts). Emits `codex-login:setup` events mirroring login:setup's
-  // phases.
-  beginCodexLogin({ label = '' }: { label?: string } = {}) {
+  // phases, and takes the same optional `accountId` to sign an existing Codex
+  // account in again instead of adding a second one.
+  beginCodexLogin({ label = '', accountId }: { label?: string; accountId?: string } = {}) {
     if (this.codexLoginProc) return { started: false, reason: 'already running' };
+    const previous = accountId ? this.accounts.find((a) => a.id === accountId) : undefined;
+    if (accountId && previous?.type !== 'codex') {
+      return { started: false, reason: `no such Codex account: ${accountId}` };
+    }
     const emit = (phase: string, extra: any = {}) => this.emit('codex-login:setup', { phase, ...extra });
     const scratchDir = fs.mkdtempSync(path.join(path.dirname(this.config.accountsFile), 'codex-login-'));
     const cleanup = () => {
@@ -5191,7 +5210,7 @@ export class Orchestrator extends EventEmitter {
         if (!tokens) throw new Error('no credentials written; login did not complete');
         const acct: CodexLoginAccount = {
           id: newAccountId(),
-          label: String(label || '').trim() || 'Untitled',
+          label: String(label || '').trim() || previous?.label || 'Untitled',
           type: 'codex',
           accessToken: tokens.accessToken,
           refreshToken: tokens.refreshToken,
@@ -5200,9 +5219,10 @@ export class Orchestrator extends EventEmitter {
           expiresAt: tokens.expiresAt,
           savedAt: now(),
         };
-        this.accounts.push(acct);
+        const saved = previous ? reissueAccount(previous, acct) : acct;
+        if (!previous) this.accounts.push(acct);
         this.persistAccounts();
-        emit('done', { status: publicAccount(acct, defaultAccountId(this.accounts)) });
+        emit('done', { status: publicAccount(saved, defaultAccountId(this.accounts)) });
       } catch (e) {
         emit('failed', { error: errorMessage(e) });
       } finally {

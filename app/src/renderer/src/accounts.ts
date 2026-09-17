@@ -16,6 +16,19 @@ export function defaultAccountSuffix(accounts: Account[]): string {
   return a ? ` (${a.label})` : '';
 }
 
+// Whether a usage error means the account's refresh token no longer works, so
+// the only fix is signing that account in again. Both refresh paths report it
+// with a message ending in those words: orchestrator/src/claude-usage.ts throws
+// "login expired — sign in again" and codex-auth.ts throws "Codex login
+// expired; sign in again". Usage polling is what runs into them, so an
+// account's usage entry is where the renderer finds out. Matched so that the
+// status bar can offer a way in and Configuration → Accounts can mark the row
+// that needs one, without every other failure (an unreachable network, an HTTP
+// 500) getting the same treatment.
+export function isLoginExpired(error: string | null | undefined): boolean {
+  return !!error && error.endsWith('sign in again');
+}
+
 // Whether the human has an account choice to make at all. With one account
 // configured (or none), every request runs under it whatever the picker says,
 // so the picker and the request header's "account: X" badge are noise; both

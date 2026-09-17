@@ -23,6 +23,7 @@ function installApi(accounts: Account[] = []) {
     saveSettings: vi.fn().mockResolvedValue(config()),
     listDirs: vi.fn().mockResolvedValue([]),
     listAccounts: vi.fn().mockResolvedValue(accounts),
+    usageStatus: vi.fn().mockResolvedValue([]),
     beginLogin: vi.fn().mockResolvedValue({ started: true }),
     removeAccount: vi.fn().mockResolvedValue(accounts),
     claudeUpdateStatus: vi.fn().mockResolvedValue({

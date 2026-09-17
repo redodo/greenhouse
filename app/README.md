@@ -984,17 +984,29 @@ off the app. `scripts/check-external-link.ts` is its Electron half.
 ## Claude login (subscription auth)
 
 Open **⚙ Config → Accounts**, enter a name, then choose **Sign in** under
-**Sign in to Claude**. This runs `claude auth login --claudeai` on the host in a
-scratch configuration directory. The resulting login is saved in
+**Add a Claude account**. This runs `claude auth login --claudeai` on the host in
+a scratch configuration directory. The resulting login is saved in
 `~/.greenhouse/accounts.json` (mode 600) and used for both requests and usage
 limits. Multiple subscriptions can be named, renamed, removed and selected as
 the default for new requests.
 
 The host refreshes expiring credentials and sends updated access tokens to
-running Claude sessions. Refresh tokens remain on the host. Setup-token
-creation and manual token pasting are no longer supported; old token records
-are listed only for removal. Existing requests have no automatic migration:
-if one fails, use **Retry**, rebuilding its image and container as needed.
+running Claude sessions. Refresh tokens remain on the host. A refresh token can
+still stop working on its own, revoked from the account's session settings or
+expired from disuse, and usage polling reports that as
+`login expired — sign in again`.
+Each row in the list carries a **Sign in again** of its own for exactly that: it
+runs the same browser login and writes the result onto the existing record, so
+the account id every request stores, the label, the default flag and the
+per-account model and effort choices all survive. Removing the account and
+adding a new one does not, which is why the two are different buttons. The same
+button on a legacy setup-token row replaces it with a full login under its own
+id.
+
+Setup-token creation and manual token pasting are no longer supported; old token
+records are listed for removal, or for being signed in again as above. Existing
+requests have no automatic migration: if one fails, use **Retry**, rebuilding
+its image and container as needed.
 
 ## Status / gaps
 

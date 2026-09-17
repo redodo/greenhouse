@@ -1097,8 +1097,8 @@ declare global {
       tokenStatus(): Promise<TokenStatus>;
       /** Which of the host tools Greenhouse shells out to are installed and set up. */
       prerequisites(): Promise<Prerequisite[]>;
-      beginLogin(label?: string): Promise<{ started: boolean; reason?: string }>;
-      beginCodexLogin(label?: string): Promise<{ started: boolean; reason?: string }>;
+      beginLogin(label?: string, accountId?: string): Promise<{ started: boolean; reason?: string }>;
+      beginCodexLogin(label?: string, accountId?: string): Promise<{ started: boolean; reason?: string }>;
       listAccounts(): Promise<Account[]>;
       removeAccount(id: string): Promise<Account[]>;
       renameAccount(id: string, label: string): Promise<Account[]>;
