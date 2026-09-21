@@ -4558,7 +4558,9 @@ export class Orchestrator extends EventEmitter {
     // hashes — publish that as its own timeline item (listing the real merged
     // commits) just before the "merged" event, so the changelog doesn't read as
     // nothing-but-superseded commits (the pre-rebase set recorded at submit).
-    if (result.rebased) {
+    // Same rule as the submit changelog: an empty listing would render as
+    // "Auto-rebased 0 commits upon main" and say nothing.
+    if (result.rebased && result.rebased.commits.length > 0) {
       this.addMessage(taskId, {
         author: 'human', kind: 'commits', body: '',
         payload: { event: 'commits', action: 'auto-rebased', ...result.rebased },
@@ -6756,7 +6758,14 @@ export class Orchestrator extends EventEmitter {
         } catch {
           /* leave changelog null */
         }
-        if (changelog) {
+        // A changelog whose listing is empty means the branch tip moved without
+        // leaving any commit of the task's own above base: a submission where the
+        // agent committed nothing (head is still the base tip), or a rewrite that
+        // dropped everything it had. Its timeline item would read "Agent pushed 0
+        // commits" over an empty box, so don't record one. Nothing is lost —
+        // commits an earlier push introduced stay listed under that push, struck
+        // through once they are no longer on the chain.
+        if (changelog && changelog.commits.length > 0) {
           this.addMessage(taskId, {
             author: 'agent', kind: 'commits', body: '',
             payload: { event: 'commits', ...changelog },

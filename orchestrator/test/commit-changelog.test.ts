@@ -180,3 +180,56 @@ test('the first submission records a commits timeline item, not just later ones'
   orch.stop?.();
   fs.rmSync(home, { recursive: true, force: true });
 });
+
+// The other side of that contract: a submission that committed nothing leaves
+// the branch tip at the base tip, so the changelog's listing is empty and its
+// timeline item would read "Agent pushed 0 commits" over an empty box. No
+// commits message is recorded at all in that case.
+test('a submission with no commits records no commits timeline item', async () => {
+  const { Orchestrator } = await import('../src/orchestrator.ts');
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'changelog-empty-'));
+  const id = 'chg00002';
+  const ws = path.join(home, 'tasks', id);
+  const repo = path.join(ws, 'repo');
+  fs.mkdirSync(repo, { recursive: true });
+  git(repo, ['init', '-q', '-b', 'main']);
+  git(repo, ['config', 'user.name', 'Test']);
+  git(repo, ['config', 'user.email', 'test@example.com']);
+  const base = commit(repo, 'base one');
+  git(repo, ['checkout', '-q', '-b', `task/${id}`]); // branched, then nothing committed
+
+  const orch = new Orchestrator({
+    dbPath: path.join(home, 'db.sqlite'),
+    tasksRoot: path.join(home, 'tasks'),
+    attachmentsDir: path.join(home, 'attachments'),
+  });
+  orch.watcher.watch = () => {};
+  orch.hostRepoDir = () => repo;
+  const t0 = Date.now();
+  orch.db
+    .prepare(
+      `INSERT INTO task (id,title,request_text,base_branch,host_gitdir,project_id,session_id,
+         workspace_dir,lifecycle,run_state,created_at,updated_at)
+       VALUES (?,?,?,?,?,?,?,?, 'WORKING', 'running', ?, ?)`,
+    )
+    .run(id, 'T', 'req', 'main', path.join(repo, '.git'), 'proj', 's1', ws, t0, t0);
+
+  orch.applySignal(id, {
+    type: 'submit_for_review',
+    seq: 1,
+    payload: { base_branch: 'main', reason: 'initial', reply: 'nothing to do' },
+  });
+
+  const commitsMsg = orch.db
+    .prepare<{ payload: string }>(`SELECT payload FROM message WHERE task_id=? AND kind='commits'`)
+    .get(id);
+  assert.equal(commitsMsg, undefined, 'no commits timeline item for an empty listing');
+  // The submission itself still lands, and the head still tracks the branch.
+  const submission = orch.db
+    .prepare<{ kind: string }>(`SELECT kind FROM message WHERE task_id=? AND kind='submission'`)
+    .get(id);
+  assert.ok(submission, 'the submission reply is still recorded');
+  assert.equal(orch.db.prepare<{ head_commit: string }>(`SELECT head_commit FROM task WHERE id=?`).get(id)!.head_commit, base);
+  orch.stop?.();
+  fs.rmSync(home, { recursive: true, force: true });
+});

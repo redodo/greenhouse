@@ -273,7 +273,10 @@ GitHub-style **commit changelog** by comparing the new tip against the previousl
 recorded head: a fast-forward becomes a "committed N commits" timeline item, a
 rewritten history (amend / rebase / squash) becomes a "force-pushed from X to Y"
 item. Each is a standalone entry on the conversation timeline, listing the
-commits that moved. Commits a rewrite superseded are shown (crossed-out, behind
+commits that moved. A submission whose listing comes out empty appends no
+item at all, rather than one reading "pushed 0 commits": the branch tip moved
+without leaving any commit of the task's own above base, either because the
+agent committed nothing or because a rewrite dropped everything it had. Commits a rewrite superseded are shown (crossed-out, behind
 the "N commits" toggle) but only stay **clickable** while the task's clone is
 alive — git keeps the orphaned objects around during review, but Adopt/Merge pull
 only the final chain into the host repo and then destroy the clone, so afterward
