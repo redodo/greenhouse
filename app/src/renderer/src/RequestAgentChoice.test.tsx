@@ -1,5 +1,5 @@
 import React from 'react';
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import DraftDetail from './DraftDetail';
 import { makeConfig, makeProject, makeTask } from './test-fixtures';
@@ -39,7 +39,12 @@ function installApi(getConfig = vi.fn<() => Promise<Config>>().mockResolvedValue
   return api;
 }
 
-afterEach(() => vi.restoreAllMocks());
+// Unmounted before the mocks are restored: an unmount writes any queued
+// autosave, and a restored updateDraft returns no promise to catch.
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
 
 const draft = (model: string, effort = 'high', account_id: string | null = null) => makeTask({
   id: 'draft', lifecycle: 'DRAFT', title: 'Check the chosen model', request_text: 'Use the selected account and model.',

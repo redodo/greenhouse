@@ -150,16 +150,27 @@ export default function DraftDetail({
   // instead (so the sidebar label updates when you leave the field, per the
   // spec) — see the title input's onBlur below.
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const queuedPatch = useRef<DraftPatch | null>(null);
+  const flushSave = () => {
+    if (saveTimer.current) clearTimeout(saveTimer.current);
+    saveTimer.current = null;
+    const patch = queuedPatch.current;
+    queuedPatch.current = null;
+    if (patch) save(patch);
+  };
   const queueSave = (patch: DraftPatch) => {
     if (saveTimer.current) clearTimeout(saveTimer.current);
-    saveTimer.current = setTimeout(() => save(patch), 350);
+    queuedPatch.current = patch;
+    saveTimer.current = setTimeout(flushSave, 350);
   };
-  useEffect(
-    () => () => {
-      if (saveTimer.current) clearTimeout(saveTimer.current);
-    },
-    [],
-  );
+  // Leaving the draft within the debounce writes the queued edit now rather
+  // than dropping it: a screenshot that landed on the strip just before the
+  // human picked another request was otherwise gone from the draft on return,
+  // while its file stayed in the store with nothing naming it. After Cancel,
+  // Delete or Submit the row is gone or no longer a draft, and the
+  // orchestrator refuses the write, which save() ignores.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => flushSave, []);
 
   // Persist attachment changes (paste/drop/remove, and a drawing edited and
   // copied back) into the composed request text. addFiles resolves its data-URL

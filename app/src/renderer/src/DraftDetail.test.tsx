@@ -1,6 +1,6 @@
 import React from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import DraftDetail from './DraftDetail';
 import type { Config, Project } from './env';
@@ -59,7 +59,10 @@ async function mounted() {
   return api;
 }
 
+// Unmounted before the mocks are restored: an unmount writes any queued
+// autosave, and a restored updateDraft returns no promise to catch.
 afterEach(() => {
+  cleanup();
   vi.restoreAllMocks();
 });
 
@@ -109,6 +112,55 @@ describe('DraftDetail: leaving a fresh draft', () => {
       'd1',
       expect.objectContaining({ title: 'add a button', saved: true }),
     );
+  });
+});
+
+// The request text autosaves on a debounce. Leaving the draft inside it used to
+// cancel the pending write, which lost the last edit, and an attachment that
+// had just landed on the strip with it.
+describe('DraftDetail: an edit made just before leaving', () => {
+  it('is written when the form unmounts inside the debounce', async () => {
+    const api = await mounted();
+    const saveAttachment = vi.fn().mockResolvedValue('attachment://file/ab-1.txt');
+    Object.assign(window.api, { saveAttachment });
+    const file = new File(['notes'], 'notes.txt', { type: 'text/plain' });
+    Object.defineProperty(file, 'arrayBuffer', { value: async () => new ArrayBuffer(5) });
+
+    await userEvent.upload(document.querySelector('.cb-file-input') as HTMLInputElement, file);
+    await screen.findByText('notes.txt');
+    const textSaves = () => api.updateDraft.mock.calls.filter(([, patch]) => 'requestText' in patch);
+    expect(textSaves(), 'still inside the debounce').toEqual([]);
+
+    cleanup();
+    expect(textSaves()).toEqual([['d1', { requestText: '[notes.txt](attachment://file/ab-1.txt)\n' }]]);
+  });
+
+  // The draft row still names a chip's file when the chip is removed, so the
+  // orchestrator keeps the file then; the text saved without it is what
+  // unlinks it (Orchestrator#updateDraft). Leaving inside the debounce used to
+  // skip that save, and the file stayed in the store for good.
+  it('removes a chip taken off just before leaving from the saved text', async () => {
+    const api = installApi(makeConfig(), makeProject());
+    const deleteAttachment = vi.fn().mockResolvedValue(true);
+    Object.assign(window.api, { deleteAttachment });
+    render(
+      <DraftDetail
+        task={makeTask({
+          id: 'd1',
+          lifecycle: 'DRAFT',
+          title: 'kept',
+          request_text: 'look\n\n[notes.txt](attachment://file/ab-1.txt)\n',
+          base_branch: 'origin/main',
+          draft_saved: 1,
+        })}
+      />,
+    );
+    await screen.findByText('notes.txt');
+
+    await userEvent.click(screen.getByTitle('Remove attachment'));
+    expect(deleteAttachment).toHaveBeenCalledWith('attachment://file/ab-1.txt');
+    cleanup();
+    expect(api.updateDraft).toHaveBeenCalledWith('d1', { requestText: 'look' });
   });
 });
 
