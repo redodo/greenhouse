@@ -62,6 +62,8 @@ const MAX_FILE_BYTES = 15 * 1024 * 1024;
 // useAttachments.addFiles). A message composed before screenshots moved into the
 // store holds an inline `data:` URI there instead, and still renders.
 export type Attachment = { id: number; url: string; name?: string };
+// An attachment as a composed text holds it, before it has an id on a strip.
+type StoredAttachment = Omit<Attachment, 'id'>;
 
 const SCREENSHOT_LINE = /^!\[screenshot\]\((.+)\)$/;
 // A regular-file attachment line (withAttachments): a Markdown *link* (not an
@@ -76,15 +78,16 @@ const sanitizeName = (name: string) => name.replace(/[[\]\r\n]+/g, '_').trim() |
 
 // Reverse of withAttachments below: pull a trailing block of attachment
 // Markdown (screenshot images and file links) back off a composed text, e.g. a
-// draft's saved request_text. Used to re-seed the attachment strip when
-// reopening a draft, so a previously-attached screenshot shows as a thumbnail
+// draft request's saved request_text or a conversation composer's saved draft
+// (composer-draft.ts). Used to re-seed the attachment strip when reopening
+// either, so a previously-attached screenshot shows as a thumbnail
 // and a file as its chip again, instead of as raw Markdown in the text box.
 export function splitAttachments(text: string): {
   text: string;
-  attachments: Array<{ url: string; name?: string }>;
+  attachments: StoredAttachment[];
 } {
   const lines = text.replace(/\n+$/, '').split('\n');
-  const attachments: Array<{ url: string; name?: string }> = [];
+  const attachments: StoredAttachment[] = [];
   let end = lines.length;
   while (end > 0) {
     const line = lines[end - 1];
@@ -114,11 +117,17 @@ export function splitAttachments(text: string): {
 // (`attachment://file/…`). So the bytes stay out of the message text, the DB row,
 // the `task:updated` that row rides on and every IPC payload that carries it,
 // exactly like an agent-produced attachment.
-export function useAttachments(initial: Array<{ url: string; name?: string }> = []) {
+//
+// `initial` may be a function, for a caller that has to read its list from
+// somewhere (the conversation composer's saved draft) and should only pay for
+// that read once, at mount, rather than on every render.
+export function useAttachments(
+  initial: StoredAttachment[] | (() => StoredAttachment[]) = [],
+) {
   const [attachments, setAttachments] = useState<Attachment[]>(() =>
-    initial.map((a, i) => ({ id: i + 1, url: a.url, name: a.name })),
+    (typeof initial === 'function' ? initial() : initial).map((a, i) => ({ id: i + 1, url: a.url, name: a.name })),
   );
-  const seq = useRef(initial.length + 1);
+  const seq = useRef(attachments.length + 1);
   // Bumped on every change to the list, including one that leaves the *set* of
   // entries alone: re-editing a drawing already on the strip swaps that entry's
   // url in place under the same id (see `put`), so a surface that autosaves the

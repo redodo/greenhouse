@@ -3,7 +3,9 @@
 // silently threw away whatever hadn't been sent yet. What's pinned here is that
 // the text comes back on remount, that it comes back for the *right* request,
 // and that sending (or deleting the request) doesn't leave it behind to
-// reappear under an empty box.
+// reappear under an empty box. The attachment strip is part of the draft too:
+// it used to be left out, so a file attached and not yet sent was gone the next
+// time the request was opened.
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, render, screen } from '@testing-library/react';
@@ -26,6 +28,8 @@ function installApi(): Record<string, ReturnType<typeof vi.fn>> {
     getActivity: vi.fn().mockResolvedValue({ items: [] }),
     onEvent: vi.fn().mockReturnValue(() => {}),
     answerClarification: vi.fn().mockResolvedValue(undefined),
+    saveAttachment: vi.fn().mockResolvedValue('attachment://file/ab-1.txt'),
+    deleteAttachment: vi.fn().mockResolvedValue(true),
     deleteTask: vi.fn().mockResolvedValue(undefined),
   };
   (window as unknown as { api: typeof api }).api = new Proxy(api, {
@@ -136,5 +140,51 @@ describe('the conversation composer remembers what was typed', () => {
     expect(api.answerClarification).toHaveBeenCalledWith('t1', 'sent!');
     expect(loadComposerDraft('t1')).toBe('');
     expect(localStorage.getItem('composerDraft:t1'), 'and leaves no empty key behind').toBeNull();
+  });
+
+  // Picked through the box's own file input; a regular file, because an image
+  // is re-encoded on a canvas jsdom does not have. jsdom's File has no
+  // arrayBuffer(), which is how the strip reads the bytes it stores.
+  async function attachFile(): Promise<void> {
+    const file = new File(['notes'], 'notes.txt', { type: 'text/plain' });
+    Object.defineProperty(file, 'arrayBuffer', { value: async () => new ArrayBuffer(5) });
+    await userEvent.upload(document.querySelector('.convo-composer .cb-file-input') as HTMLInputElement, file);
+    await screen.findByText('notes.txt');
+  }
+
+  it('brings an unsent attachment back along with the text', async () => {
+    const api = installApi();
+    await openRequest('t1');
+
+    await userEvent.type(box(), 'see the file');
+    await attachFile();
+    expect(api.saveAttachment, 'the file went to the store').toHaveBeenCalledWith('notes.txt', expect.anything());
+    expect(loadComposerDraft('t1')).toBe('see the file\n\n[notes.txt](attachment://file/ab-1.txt)\n');
+
+    cleanup();
+    await openRequest('t1');
+    expect(box().textContent, 'the Markdown line is not put back in the box').toBe('see the file');
+    expect(screen.getByText('notes.txt')).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Send answers' }));
+    expect(api.answerClarification).toHaveBeenCalledWith(
+      't1',
+      'see the file\n\n[notes.txt](attachment://file/ab-1.txt)\n',
+    );
+    expect(loadComposerDraft('t1')).toBe('');
+  });
+
+  it('saves a strip change that no keystroke follows', async () => {
+    const api = installApi();
+    saveComposerDraft('t1', 'typed earlier');
+    await openRequest('t1');
+
+    await attachFile();
+    expect(loadComposerDraft('t1')).toBe('typed earlier\n\n[notes.txt](attachment://file/ab-1.txt)\n');
+
+    await userEvent.click(screen.getByTitle('Remove attachment'));
+    expect(loadComposerDraft('t1'), 'stored as typed again once the strip is empty').toBe('typed earlier');
+    // No row names a file on this strip, so the orchestrator unlinks it now.
+    expect(api.deleteAttachment).toHaveBeenCalledWith('attachment://file/ab-1.txt');
   });
 });

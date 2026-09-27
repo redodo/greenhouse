@@ -36,7 +36,7 @@ import { TaskSuggestionStrip } from './TaskSuggestion';
 import { Markdown } from './markdown';
 import { LiveRevisionButton } from './LiveRevision';
 import { BranchIcon, CommitIcon, IntegratedIcon } from './icons';
-import { useAttachments } from './attachments';
+import { splitAttachments, useAttachments } from './attachments';
 import { useStickyHead } from './sticky-head';
 import { TabBody } from './tab-body';
 import { clampScrollerToContent } from './overlay-scrollbars';
@@ -44,7 +44,7 @@ import { DrawingSinkProvider } from './drawing';
 import { ThreadSnippet, type ThreadCode } from './thread-code';
 import { SplitButton } from './split-button';
 import { playActionSound } from './sounds';
-import { saveComposerDraft } from './composer-draft';
+import { loadComposerDraft, saveComposerDraft } from './composer-draft';
 import ConversationComposer from './ConversationComposer';
 import ConfirmDialog from './confirm-dialog';
 import { overlayHoldsKeyboard } from './overlay-escape';
@@ -880,7 +880,8 @@ export default function RequestDetail({
   // The reply text itself lives in ConversationComposer, not here: it changes
   // on every keystroke, and this pane is not what a keystroke should re-render.
   // Its attachment strip stays here, because the drawing sink below needs it.
-  const answerAttach = useAttachments();
+  // The strip starts from the attachments saved in that composer's draft.
+  const answerAttach = useAttachments(() => splitAttachments(loadComposerDraft(task.id)).attachments);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [deleting, setDeleting] = useState(false);
   // The branch a base change is waiting to be confirmed for, or null. Held here
@@ -1136,9 +1137,9 @@ export default function RequestDetail({
     };
   }, [task.id, tab]);
 
-  // reset transient state when switching tasks
+  // reset transient state when switching tasks. The composer's attachment strip
+  // is not transient: it holds that request's saved draft, loaded at mount.
   useEffect(() => {
-    answerAttach.clear();
     setConfirmingDelete(false);
     setSheetKey(null);
     setEditingTitle(false);
@@ -1225,6 +1226,8 @@ export default function RequestDetail({
     try {
       await window.api.deleteTask(task.id);
       saveComposerDraft(task.id, '');
+      // Nothing but that draft named the files on the composer's strip.
+      for (const a of answerAttach.attachments) void window.api.deleteAttachment(a.url).catch(() => {});
       // the 'task:deleted' event clears selection in App
     } finally {
       setDeleting(false);

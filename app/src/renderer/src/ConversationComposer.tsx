@@ -24,10 +24,14 @@
 // itself, so an unmount (another request picked, the popout closed, the app
 // quit) can't take it with it. The attachment strip stays the caller's: a
 // drawing copied out of the editor lands in it, which needs a sink above this.
+// Its attachments are saved in the same draft, as the Markdown lines a sent
+// message would end with (useAttachments.withAttachments): each is only an
+// `attachment://` URL into the store, which already holds the file, and the
+// caller splits them back off the draft when it creates the strip.
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import CommentBox, { type CommentBoxCommands } from './comment-box';
 import { fmtTokens } from './ActivityPane';
-import type { Attachments } from './attachments';
+import { splitAttachments, type Attachments } from './attachments';
 import { loadComposerDraft, saveComposerDraft } from './composer-draft';
 import { useScrollFade } from './scroll-shadow';
 import { tabScroller } from './tab-body';
@@ -90,7 +94,7 @@ export default function ConversationComposer({
 }): React.ReactElement {
   const box = useRef<CommentBoxCommands | null>(null);
   const section = useRef<HTMLElement>(null);
-  const [answer, setAnswer] = useState(() => loadComposerDraft(taskId));
+  const [answer, setAnswer] = useState(() => splitAttachments(loadComposerDraft(taskId)).text);
   const [sending, setSending] = useState(false);
   // Set when the send was refused because the agent handed the request back in
   // the meantime (see below); cleared by the next send or edit.
@@ -130,14 +134,29 @@ export default function ConversationComposer({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, []);
 
+  // The text as it is typed while the strip is empty, so a draft without
+  // attachments is stored exactly as before; withAttachments trims.
+  const draftOf = (md: string): string => (attach.isEmpty ? md : attach.withAttachments(md));
+
   // Written through on the edit rather than from an effect on `answer`: an
   // effect would still be holding the previous request's text on a switch and
   // would save it under the new request's key.
   const editAnswer = (md: string): void => {
     setAnswer(md);
     setHandedBack(false);
-    saveComposerDraft(taskId, md);
+    saveComposerDraft(taskId, draftOf(md));
   };
+
+  // A change to the strip (a paste landing, a chip removed, a drawing copied in)
+  // is saved as well, since no keystroke follows it to do so. The revision the
+  // box mounted with is the draft it just loaded, so that one writes nothing.
+  const savedRevision = useRef(attach.revision);
+  useEffect(() => {
+    if (attach.revision === savedRevision.current) return;
+    savedRevision.current = attach.revision;
+    saveComposerDraft(taskId, draftOf(answer));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [attach.revision]);
 
   const canSend =
     !!answer.trim() || !attach.isEmpty || (mode === 'review' && pendingComments > 0);

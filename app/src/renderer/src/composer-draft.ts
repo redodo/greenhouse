@@ -7,8 +7,9 @@
 // localStorage rather than the task row, same call as the sidebar width and the
 // review's collapsed files (App.tsx, ReviewView.tsx): an unsent draft is local
 // to this machine's UI, never reaches the agent, and a write per keystroke
-// shouldn't be an IPC round-trip. Text only: the attachment strip's pasted
-// images aren't part of this.
+// shouldn't be an IPC round-trip. The attachment strip is saved in the same
+// text, as trailing Markdown lines naming files already in the attachments
+// store (ConversationComposer.tsx), so a draft holds URLs and never file bytes.
 //
 // Nothing storage-shaped happens on the keystroke itself. An edit only lands in
 // the module-level `pending` map (a Map.set, which is what makes the write
