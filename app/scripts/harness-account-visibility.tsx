@@ -36,7 +36,7 @@ const REQUEST = makeTask({
   id: 'bc445213',
   project_id: 'p1',
   lifecycle: 'CLARIFYING',
-  waiting_for: 'HUMAN',
+  is_waiting_on_user: 1,
   title: 'Retry a truncated signal line',
   base_branch: 'main',
   model: 'opus',

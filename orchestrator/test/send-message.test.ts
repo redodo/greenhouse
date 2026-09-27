@@ -100,7 +100,7 @@ test('with no live session to inject into, a message queues as a human_message t
   // Turn-take human -> ai: same row updates a clarification answer makes.
   const after = orch.requireTask(before.id);
   assert.equal(after.unread, 0);
-  assert.equal(after.waiting_for, null);
+  assert.equal(after.is_waiting_on_user, 0);
   assert.ok(after.updated_at >= before.updated_at);
   orch.stop?.();
 });

@@ -64,7 +64,7 @@ const row = (
   });
 
 const tasks: Task[] = [
-  row('b17c9e42', 'p1', 'open file in EDITOR', 'CLARIFYING', 4, { waiting_for: 'human' }),
+  row('b17c9e42', 'p1', 'open file in EDITOR', 'CLARIFYING', 4, { is_waiting_on_user: 1 }),
   row('e51d0a93', 'p1', 'strategy for private pypi installs', 'WORKING', 9, { run_state: 'running' }),
   row('7a3e19d5', 'p1', 'mark a range comment’s last line in the gutter', 'WORKING', 55, {
     run_state: 'running',

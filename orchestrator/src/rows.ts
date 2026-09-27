@@ -86,7 +86,7 @@ export type TaskRow = {
   abandoned_from: Lifecycle | null; // ABANDONED only: the lifecycle Abandon interrupted, so Unabandon can put it back
   run_state: RunState; // idle|running|blocked
   phase: string | null; // sub-status while run_state='running': building_image|launching|NULL (agent engaged)
-  waiting_for: string | null; // human|slot|NULL
+  is_waiting_on_user: number; // 1 while an ask_human question waits for the human's answer, else 0
   mergeability: Mergeability;
   tokens_used: number; // cumulative agent tokens (in+out+cache_creation) across turns — presentation total, derived from the raw columns below
   cache_read_tokens: number; // cumulative cache_read_input_tokens across turns (not part of tokens_used)

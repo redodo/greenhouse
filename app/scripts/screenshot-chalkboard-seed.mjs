@@ -58,7 +58,7 @@ REQUESTS.forEach(([title, lifecycle], i) => {
   const id = `task-${String(i).padStart(2, '0')}`;
   db.prepare(
     `INSERT INTO task (id, title, request_text, base_branch, host_gitdir, project_id, session_id,
-                       workspace_dir, lifecycle, run_state, waiting_for, created_at, updated_at,
+                       workspace_dir, lifecycle, run_state, is_waiting_on_user, created_at, updated_at,
                        draft_saved, mergeability)
      VALUES (?, ?, ?, 'main', ?, 'proj-greenhouse', ?, ?, ?, 'idle', ?, ?, ?, ?, 'CLEAN')`,
   ).run(
@@ -69,7 +69,7 @@ REQUESTS.forEach(([title, lifecycle], i) => {
     `sess-${id}`,
     path.join(dir, 'tasks', id),
     lifecycle,
-    lifecycle === 'AWAITING_REVIEW' ? 'human' : null,
+    lifecycle === 'AWAITING_REVIEW' ? 1 : 0,
     now - (REQUESTS.length - i) * 3600_000,
     now - (REQUESTS.length - i) * 3600_000,
     lifecycle === 'DRAFT' ? 1 : 0,

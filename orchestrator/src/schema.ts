@@ -42,7 +42,7 @@ export interface Database {
   project: Defaulted<ProjectRow, 'request_query_enabled' | 'memories_enabled' | 'github_prs_enabled'>;
   task: Defaulted<
     TaskRow,
-    | 'session_started' | 'paused' | 'system_paused' | 'unread'
+    | 'session_started' | 'is_waiting_on_user' | 'paused' | 'system_paused' | 'unread'
     | 'draft_saved' | 'mergeability' | 'tokens_used' | 'cache_read_tokens'
     | 'input_tokens' | 'output_tokens' | 'cache_creation_tokens' | 'context_tokens'
     | 'cost_usd'

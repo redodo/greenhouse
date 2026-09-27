@@ -37,7 +37,7 @@ const tasks: Task[] = [
     project_id: PROJECT_ID,
     title: 'Codebase tab: remember the selected statistic',
     lifecycle: 'CLARIFYING',
-    waiting_for: 'human',
+    is_waiting_on_user: 1,
     head_commit: null,
     updated_at: now - 240_000,
   }),
@@ -116,7 +116,7 @@ installStubApi({
   tokenStatus: async () => ({ present: true, validPrefix: true, label: null, accounts: [] }),
   listCodebaseFiles: async () => [],
   abandonTask: async (taskId: string) =>
-    moveTo(taskId, { lifecycle: 'ABANDONED', abandoned_from: rows.get(taskId)!.lifecycle, waiting_for: null }),
+    moveTo(taskId, { lifecycle: 'ABANDONED', abandoned_from: rows.get(taskId)!.lifecycle, is_waiting_on_user: 0 }),
   unabandonTask: async (taskId: string) =>
     moveTo(taskId, { lifecycle: rows.get(taskId)!.abandoned_from || 'QUEUED', abandoned_from: null }),
   onEvent: (cb) => {

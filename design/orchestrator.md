@@ -53,7 +53,7 @@ CREATE TABLE task (
 
   lifecycle      TEXT NOT NULL,          -- see §3 states
   run_state      TEXT NOT NULL,          -- 'idle' | 'running' | 'blocked'
-  waiting_for    TEXT,                    -- 'human' | 'slot' | NULL (what idle is waiting on)
+  is_waiting_on_user INTEGER NOT NULL DEFAULT 0, -- 1 while an ask_human question waits for the human's answer
   mergeability   TEXT NOT NULL DEFAULT 'UNKNOWN',  -- 'CLEAN' | 'CONFLICTS' | 'UNKNOWN'
 
   blocked_until  INTEGER,                 -- rate-limit backoff wake time (host clock)
@@ -208,7 +208,7 @@ Turn triggers (each creates a `turn` row with `status='queued'`):
 | Human asked about selected code    | `side_question`   | the selected snippet + that chat so far | *unchanged*† |
 
 \* The first turn starts in `WORKING`; if the agent calls `ask_human`, lifecycle
-moves to `CLARIFYING` and the task goes idle `waiting_for='human'`.
+moves to `CLARIFYING` and the task goes idle with `is_waiting_on_user=1`.
 
 † A side question ([`review-view.md`](./review-view.md) §7) asks for an
 explanation, not work, so it is the one turn that leaves `lifecycle` alone —
@@ -245,8 +245,7 @@ loop forever (event-driven; wakes on: new turn queued, turn ended, blocked_until
       start_turn(turn)                  # §5 (async; holds a slot)
 ```
 
-- Tasks beyond the cap sit as `QUEUED` / `waiting_for='slot'` and surface in the
-  inbox as "queued".
+- Tasks beyond the cap sit as `QUEUED` and appear in the inbox as "queued".
 - Ordering is FIFO by `enqueued_at`; a priority column could be added later.
 
 ---
@@ -295,7 +294,7 @@ Applied as each line lands in `signals.jsonl` (envelope from [`mcp-contract.md`]
 
 | signal `type`        | effect on state                                                                 |
 |----------------------|---------------------------------------------------------------------------------|
-| `ask_human`          | `lifecycle=CLARIFYING`, `waiting_for='human'`; store questions; notify inbox. Turn ends on exit. |
+| `ask_human`          | `lifecycle=CLARIFYING`, `is_waiting_on_user=1`; store questions; notify inbox. Turn ends on exit. |
 | `submit_for_review`  | resolve `head_commit` from the clone; `lifecycle=AWAITING_REVIEW`; append the derived commit changelog to the timeline (committed / force-pushed vs. the prior head), unless its listing is empty; **recompute mergeability** (§8); re-anchor open threads ([`review-view.md`](./review-view.md) §5); notify. |
 | `reply_to_comment`   | insert agent `comment`; `thread.agent_action='reply'`.                          |
 | `dispute_comment`    | insert agent `comment`; `thread.agent_action='dispute'`. Status untouched — the agent never marks a thread; only a human can resolve one, and the commits addressing a comment surface as the timeline changelog on the next `submit_for_review`. |

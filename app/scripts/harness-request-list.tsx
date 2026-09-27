@@ -54,7 +54,7 @@ const row = (
   });
 
 const tasks: Task[] = [
-  row('b17c9e42', 'open file in EDITOR', 'CLARIFYING', 4, { waiting_for: 'human' }),
+  row('b17c9e42', 'open file in EDITOR', 'CLARIFYING', 4, { is_waiting_on_user: 1 }),
   row('e51d0a93', 'strategy for private pypi installs', 'WORKING', 9, { run_state: 'running' }),
   row(SELECTED, 'request listing polishing', 'AWAITING_REVIEW', 21, {
     head_commit: '9f3c81b4d2a6e70518c3b4a5d6e7f8091a2b3c4d',

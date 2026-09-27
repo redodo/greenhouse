@@ -109,7 +109,7 @@ afterEach(() => {
 describe('the conversation composer', () => {
   it('answers the agent’s questions', async () => {
     const api = installApi();
-    render(<RequestDetail task={makeTask({ id: 't1', lifecycle: 'CLARIFYING', waiting_for: 'HUMAN' })} />);
+    render(<RequestDetail task={makeTask({ id: 't1', lifecycle: 'CLARIFYING', is_waiting_on_user: 1 })} />);
     await screen.findByLabelText(/Answer the agent/);
 
     await typeThenModEnter('.convo-composer', 'in the signal watcher, not its caller');
@@ -120,7 +120,7 @@ describe('the conversation composer', () => {
 
   it('replies to a submission, sending the pending comments with it', async () => {
     const api = installApi();
-    render(<RequestDetail task={makeTask({ id: 't1', lifecycle: 'AWAITING_REVIEW', waiting_for: 'HUMAN' })} />);
+    render(<RequestDetail task={makeTask({ id: 't1', lifecycle: 'AWAITING_REVIEW', is_waiting_on_user: 1 })} />);
     await screen.findByLabelText(/Reply to the agent/);
 
     await typeThenModEnter('.convo-composer', 'one more pass, so it agrees again');
@@ -134,7 +134,7 @@ describe('the conversation composer', () => {
     const api = installApi({
       answerClarification: vi.fn().mockImplementation(() => new Promise<void>((r) => (release = r))),
     });
-    render(<RequestDetail task={makeTask({ id: 't1', lifecycle: 'CLARIFYING', waiting_for: 'HUMAN' })} />);
+    render(<RequestDetail task={makeTask({ id: 't1', lifecycle: 'CLARIFYING', is_waiting_on_user: 1 })} />);
     await screen.findByLabelText(/Answer the agent/);
 
     await typeThenModEnter('.convo-composer', 'yes');

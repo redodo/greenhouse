@@ -123,7 +123,7 @@ describe('messaging a busy agent from the composer', () => {
     render(
       <RequestDetail
         key="u5"
-        task={makeTask({ id: 'u5', lifecycle: 'CLARIFYING', waiting_for: 'human' })}
+        task={makeTask({ id: 'u5', lifecycle: 'CLARIFYING', is_waiting_on_user: 1 })}
       />,
     );
     await screen.findByLabelText(/Answer the agent/);
@@ -151,7 +151,7 @@ describe('the fill item above the reply box', () => {
 
   it('sits in the timeline directly before the box', async () => {
     installApi();
-    render(<RequestDetail key="f1" task={makeTask({ id: 'f1', lifecycle: 'CLARIFYING', waiting_for: 'human' })} />);
+    render(<RequestDetail key="f1" task={makeTask({ id: 'f1', lifecycle: 'CLARIFYING', is_waiting_on_user: 1 })} />);
     await screen.findByLabelText(/Answer the agent/);
 
     const fill = document.querySelector('.convo-timeline > .convo-fill');
@@ -298,7 +298,7 @@ describe('the footnote row under the reply box', () => {
     render(
       <RequestDetail
         key="n2"
-        task={makeTask({ id: 'n2', lifecycle: 'CLARIFYING', waiting_for: 'human', context_tokens: 0 })}
+        task={makeTask({ id: 'n2', lifecycle: 'CLARIFYING', is_waiting_on_user: 1, context_tokens: 0 })}
       />,
     );
     await screen.findByLabelText(/Answer the agent/);
@@ -328,7 +328,7 @@ describe('the reply box scroll shadow', () => {
     installApi();
     render(
       <div className="detail">
-        <RequestDetail key="s1" task={makeTask({ id: 's1', lifecycle: 'CLARIFYING', waiting_for: 'human' })} />
+        <RequestDetail key="s1" task={makeTask({ id: 's1', lifecycle: 'CLARIFYING', is_waiting_on_user: 1 })} />
       </div>,
     );
     await screen.findByLabelText(/Answer the agent/);

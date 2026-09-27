@@ -114,7 +114,7 @@ describe('grouped-density sidebar animations', () => {
     const p1 = makeProject('p1', 'Project One', 0);
     localStorage.setItem('collapsedSections:requests:p1', JSON.stringify(['done']));
     const tasks = [
-      makeTask({ id: 't-attn', project_id: 'p1', waiting_for: 'human' }),
+      makeTask({ id: 't-attn', project_id: 'p1', is_waiting_on_user: 1 }),
       makeTask({ id: 't-done', project_id: 'p1', lifecycle: 'MERGED' }),
     ];
     const config = makeConfig({ lastProjectId: 'p1' });
@@ -152,7 +152,7 @@ describe('grouped-density sidebar animations', () => {
     const p2 = makeProject('p2', 'Project Two', 1);
     const tasks = [
       // p1: only "Needs you" + "Done" precede nothing — few rows above Done.
-      makeTask({ id: 'p1-attn', project_id: 'p1', waiting_for: 'human' }),
+      makeTask({ id: 'p1-attn', project_id: 'p1', is_waiting_on_user: 1 }),
       makeTask({ id: 'p1-done', project_id: 'p1', lifecycle: 'MERGED' }),
       // p2: Draft + Needs you + In progress all precede Done, so the shared
       // "section:done" header key sits at a very different offset than in p1.
@@ -164,7 +164,7 @@ describe('grouped-density sidebar animations', () => {
         title: 'a draft',
         request_text: 'stuff',
       }),
-      makeTask({ id: 'p2-attn', project_id: 'p2', waiting_for: 'human' }),
+      makeTask({ id: 'p2-attn', project_id: 'p2', is_waiting_on_user: 1 }),
       makeTask({ id: 'p2-active', project_id: 'p2', lifecycle: 'AWAITING_REVIEW', run_state: 'running' }),
       makeTask({ id: 'p2-done', project_id: 'p2', lifecycle: 'MERGED' }),
     ];
@@ -190,7 +190,7 @@ describe('grouped-density sidebar animations', () => {
 
   it('re-shows a section folded and unfolded again inside the exit animation', async () => {
     const p1 = makeProject('p1', 'Project One', 0);
-    const tasks = [makeTask({ id: 't-attn', project_id: 'p1', waiting_for: 'human' })];
+    const tasks = [makeTask({ id: 't-attn', project_id: 'p1', is_waiting_on_user: 1 })];
     const config = makeConfig({ lastProjectId: 'p1' });
     installApi({ tasks, projects: [p1], config });
 

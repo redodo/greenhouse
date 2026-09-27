@@ -88,7 +88,7 @@ CREATE TABLE IF NOT EXISTS task (
   abandoned_from TEXT,                     -- ABANDONED only: the lifecycle Abandon interrupted, so Unabandon can put it back
   run_state      TEXT NOT NULL,            -- idle|running|blocked
   phase          TEXT,                     -- sub-status while run_state='running': building_image|launching|NULL (agent engaged)
-  waiting_for    TEXT,                     -- human|slot|NULL
+  waiting_for    TEXT,                     -- 'human' or NULL ('slot' was never written); replaced by is_waiting_on_user in 0005
   mergeability   TEXT NOT NULL DEFAULT 'UNKNOWN',
   tokens_used    INTEGER NOT NULL DEFAULT 0, -- cumulative agent tokens (in+out+cache_creation) across turns — presentation total, derived from the raw columns below
   cache_read_tokens INTEGER NOT NULL DEFAULT 0, -- cumulative cache_read_input_tokens across turns (not part of tokens_used)
@@ -970,6 +970,21 @@ function chain(db: Db, ctx: MigrationContext): Record<string, Migration> {
         db.exec(`INSERT OR IGNORE INTO task_activity_log (task_id, items)
                  SELECT id, activity_log FROM task WHERE activity_log IS NOT NULL`);
         await kdb.schema.alterTable('task').dropColumn('activity_log').execute();
+      },
+    },
+
+    // task.waiting_for was documented as 'human' | 'slot' | NULL, but only
+    // 'human' (set by ask_human) and NULL were ever written, and every reader
+    // compares against 'human'. It becomes the flag it always was.
+    '0005_replace_waiting_for_with_a_flag': {
+      async up(kdb) {
+        if (!hasColumn(db, 'task', 'is_waiting_on_user')) {
+          await kdb.schema.alterTable('task')
+            .addColumn('is_waiting_on_user', 'integer', (c) => c.notNull().defaultTo(0)).execute();
+        }
+        if (!hasColumn(db, 'task', 'waiting_for')) return;
+        db.exec(`UPDATE task SET is_waiting_on_user = 1 WHERE waiting_for = 'human'`);
+        await kdb.schema.alterTable('task').dropColumn('waiting_for').execute();
       },
     },
   };

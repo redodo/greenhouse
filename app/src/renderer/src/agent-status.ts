@@ -30,7 +30,7 @@ export function agentStatus(task: Task): AgentStatus {
     return { label: (task.phase && PHASE_LABELS[task.phase]) || 'Agent is working…', spin: true };
   }
   if (task.run_state === 'blocked') return { label: 'Rate-limited — waiting', spin: false };
-  if (task.waiting_for === 'human') return { label: 'Waiting for your answer', spin: false };
+  if (task.is_waiting_on_user === 1) return { label: 'Waiting for your answer', spin: false };
   return { label: LIFECYCLE_LABELS[task.lifecycle] ?? 'Idle', spin: false };
 }
 

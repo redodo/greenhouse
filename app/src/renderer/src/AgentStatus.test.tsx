@@ -40,7 +40,7 @@ describe('agentStatus', () => {
     for (const task of [
       makeTask({ paused: 1 }),
       makeTask({ run_state: 'blocked' }),
-      makeTask({ waiting_for: 'human' }),
+      makeTask({ is_waiting_on_user: 1 }),
       makeTask({ lifecycle: 'AWAITING_REVIEW' }),
     ])
       expect(agentStatus(task).spin).toBe(false);
@@ -55,13 +55,13 @@ describe('agentStatus', () => {
 
   it('lets waiting on you outrank AWAITING_REVIEW', () => {
     expect(
-      agentStatus(makeTask({ waiting_for: 'human', lifecycle: 'AWAITING_REVIEW' })).label,
+      agentStatus(makeTask({ is_waiting_on_user: 1, lifecycle: 'AWAITING_REVIEW' })).label,
     ).toBe('Waiting for your answer');
   });
 
   it('names the resting lifecycles', () => {
     const label = (lifecycle: string): string =>
-      agentStatus(makeTask({ lifecycle, waiting_for: null })).label;
+      agentStatus(makeTask({ lifecycle, is_waiting_on_user: 0 })).label;
     expect(label('AWAITING_REVIEW')).toBe('Awaiting review');
     expect(label('ADOPTED')).toBe('Adopted');
     expect(label('MERGED')).toBe('Merged');

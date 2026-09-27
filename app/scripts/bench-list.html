@@ -42,11 +42,11 @@ function stateLabel(t) {
   if (t.paused) return 'paused';
   if (t.run_state === 'running') return 'working…';
   if (t.run_state === 'blocked') return 'rate-limited';
-  if (t.waiting_for === 'human') return 'needs you';
+  if (t.is_waiting_on_user === 1) return 'needs you';
   return t.lifecycle.replace(/_/g, ' ').toLowerCase();
 }
 function needsAttention(t) {
-  return t.waiting_for === 'human' || t.lifecycle === 'FAILED' || t.run_state === 'blocked';
+  return t.is_waiting_on_user === 1 || t.lifecycle === 'FAILED' || t.run_state === 'blocked';
 }
 function fmtCost(t) {
   if (!t.tokens_used) return null;
@@ -65,7 +65,7 @@ function makeTasks() {
       id, title: `Feature request number ${i} with a reasonably long title`,
       lifecycle: i % 7 === 0 ? 'AWAITING_REVIEW' : i % 11 === 0 ? 'FAILED' : 'RUNNING',
       run_state: i % 3 === 0 ? 'running' : 'idle',
-      waiting_for: i % 13 === 0 ? 'human' : null,
+      is_waiting_on_user: i % 13 === 0 ? 1 : 0,
       paused: false, unread: i % 5 === 0,
       tokens_used: 1000 + i, cost_usd: 0.01 * i,
       progress: i % 4 === 0 ? 'writing tests' : null,

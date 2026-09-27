@@ -258,7 +258,7 @@ const TASK_COLUMN_SET = {
   abandoned_from: true,
   run_state: true,
   phase: true,
-  waiting_for: true,
+  is_waiting_on_user: true,
   mergeability: true,
   tokens_used: true,
   cache_read_tokens: true,
@@ -2700,15 +2700,15 @@ export class Orchestrator extends EventEmitter {
     const task = this.requireTask(taskId);
     this.addMessage(taskId, { author: 'human', kind: 'answer', body: answers });
     this.enqueueTurn(taskId, 'clarify_answers', this.turnPrompt('clarify_answers', task, { answers }));
-    // Clear waiting_for: the human just answered, so the agent (not the human)
-    // owes the next action. waiting_for='human' is set by ask_human and was
+    // Clear is_waiting_on_user: the human just answered, so the agent (not the
+    // human) owes the next action. The flag is set by ask_human and was
     // previously cleared *only* by submit_for_review, so it survived the whole
     // clarify_answers turn. That's normally invisible (stateLabel shows
     // 'working…' while run_state='running'), but when that turn is requeued —
     // e.g. a usage-limit hit parks it 'queued' while run_state cycles
     // blocked -> idle and waits for a slot — the stale flag resurfaces as a
     // spurious "needs you" even though nothing is required from the human.
-    this.updateTask(taskId, { waiting_for: null, updated_at: now(), unread: 0 }); // turn-take: human -> ai
+    this.updateTask(taskId, { is_waiting_on_user: 0, updated_at: now(), unread: 0 }); // turn-take: human -> ai
     this.resumeIfPaused(task);
     this.emitTask(taskId);
     this.tick();
@@ -2787,7 +2787,7 @@ export class Orchestrator extends EventEmitter {
       author: 'human', kind: 'answer', body,
       turnId: interrupting ? this.runningTurnId(taskId) : null,
     });
-    this.updateTask(taskId, { waiting_for: null, updated_at: now(), unread: 0 }); // turn-take: human -> ai
+    this.updateTask(taskId, { is_waiting_on_user: 0, updated_at: now(), unread: 0 }); // turn-take: human -> ai
     this.resumeIfPaused(task);
     const injected = !interrupt && inFlight && session!.injectMessage(buildInjectedMessage(body), body);
     if (!injected) {
@@ -2853,7 +2853,7 @@ export class Orchestrator extends EventEmitter {
     this.updateTask(taskId, {
       lifecycle: 'ABANDONED',
       abandoned_from: task.lifecycle,
-      waiting_for: null, // nothing is owed by either side any more
+      is_waiting_on_user: 0, // nothing is owed by either side any more
       updated_at: now(),
     });
     if (task.container) {
@@ -2927,7 +2927,7 @@ export class Orchestrator extends EventEmitter {
       }
       this.updateTask(taskId, { system_paused: 0 });
     }
-    this.updateTask(taskId, { waiting_for: null, error: null, updated_at: now(), unread: 0 }); // turn-take: human -> ai
+    this.updateTask(taskId, { is_waiting_on_user: 0, error: null, updated_at: now(), unread: 0 }); // turn-take: human -> ai
     // Don't pile on a duplicate: if a prior retry already left a turn 'queued'
     // (e.g. it was blocked by the stale system_paused just cleared above), reuse
     // it — `last` is that queued turn — instead of enqueueing another copy.
@@ -5461,10 +5461,10 @@ export class Orchestrator extends EventEmitter {
       ...(START_LIFECYCLE[turn.reason] ? { lifecycle: START_LIFECYCLE[turn.reason] } : {}),
       // A queued human_message turn can start right after the previous turn
       // parked the task on ask_human (the message was sent before the
-      // questions landed): waiting_for='human' would then outlive this turn
+      // questions landed): is_waiting_on_user would then outlive this turn
       // and resurface as a spurious "needs you" if it is ever requeued; the
       // same stale flag answerClarification clears for the same reason.
-      ...(turn.reason === 'human_message' ? { waiting_for: null } : {}),
+      ...(turn.reason === 'human_message' ? { is_waiting_on_user: 0 } : {}),
       error: null,
     });
     this.emitTask(task.id);
@@ -6267,7 +6267,7 @@ export class Orchestrator extends EventEmitter {
       return;
     }
     this.updateTask(taskId, {
-      lifecycle: 'FAILED', error: why, waiting_for: null, updated_at: now(), unread: 1, // turn-take: ai -> human
+      lifecycle: 'FAILED', error: why, is_waiting_on_user: 0, updated_at: now(), unread: 1, // turn-take: ai -> human
     });
   }
 
@@ -6872,7 +6872,7 @@ export class Orchestrator extends EventEmitter {
     switch (signal.type) {
       case 'ask_human':
         this.updateTask(taskId, {
-          lifecycle: 'CLARIFYING', waiting_for: 'human', pending_payload: JSON.stringify(payload),
+          lifecycle: 'CLARIFYING', is_waiting_on_user: 1, pending_payload: JSON.stringify(payload),
           updated_at: now(), unread: 1, // turn-take: ai -> human
         });
         this.addMessage(taskId, {
@@ -6891,7 +6891,7 @@ export class Orchestrator extends EventEmitter {
         let head = git(repo, ['rev-parse', '--verify', '--quiet', `task/${taskId}`]).out || null;
         if (!head) head = payload.head_commit || prevHead; // odd states: fall back
         this.updateTask(taskId, {
-          lifecycle: 'AWAITING_REVIEW', waiting_for: null,
+          lifecycle: 'AWAITING_REVIEW', is_waiting_on_user: 0,
           head_commit: head, pending_payload: JSON.stringify(payload),
           updated_at: now(), unread: 1, // turn-take: ai -> human
         });

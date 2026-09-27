@@ -21,14 +21,14 @@ const TASKS = {
     id: 't1',
     title: 'Retry a truncated signal line',
     lifecycle: 'CLARIFYING',
-    waiting_for: 'HUMAN',
+    is_waiting_on_user: 1,
     context_tokens: 41203,
   }),
   t2: makeTask({
     id: 't2',
     title: 'Widen the commit list gutter',
     lifecycle: 'CLARIFYING',
-    waiting_for: 'HUMAN',
+    is_waiting_on_user: 1,
     context_tokens: 12800,
   }),
 };

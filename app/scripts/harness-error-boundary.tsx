@@ -61,7 +61,7 @@ const task = {
   lifecycle: 'AWAITING_REVIEW',
   run_state: 'idle',
   phase: null,
-  waiting_for: null,
+  is_waiting_on_user: 0,
   mergeability: 'CLEAN',
   tokens_used: 41200,
   cache_read_tokens: 0,

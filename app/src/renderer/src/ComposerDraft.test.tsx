@@ -52,7 +52,7 @@ function installDomStubs(): void {
   };
 }
 
-const CLARIFYING = { lifecycle: 'CLARIFYING' as const, waiting_for: 'HUMAN' as const };
+const CLARIFYING = { lifecycle: 'CLARIFYING' as const, is_waiting_on_user: 1 };
 
 const box = (): HTMLElement => document.querySelector('.convo-composer .rich-input') as HTMLElement;
 

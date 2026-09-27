@@ -56,7 +56,7 @@ const row = (
 // point is one project's Done being folded while the other's is not.
 const tasks: Task[] = [
   row('b17c9e42', 'p1', 'open the diff in $EDITOR at the line', 'CLARIFYING', 4, {
-    waiting_for: 'human',
+    is_waiting_on_user: 1,
   }),
   row('e51d0a93', 'p1', 'strategy for private pypi installs', 'WORKING', 9, { run_state: 'running' }),
   row('c4f1a20b', 'p1', 'request listing polishing', 'AWAITING_REVIEW', 21, {

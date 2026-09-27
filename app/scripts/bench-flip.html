@@ -63,8 +63,8 @@ const { useState, useRef, useEffect, useLayoutEffect, useMemo, useCallback } = R
 
 const LIFECYCLE_COLORS = { RUNNING:'#4a9', AWAITING_REVIEW:'#e9a23b', FAILED:'#e55', ADOPTED:'#666', MERGED:'#666', DRAFT:'#888' };
 function fmtWhen(ts){const d=new Date(ts);return d.toLocaleTimeString([], {hour:'2-digit',minute:'2-digit',hour12:false});}
-function stateLabel(t){ if(t.paused)return 'paused'; if(t.run_state==='running')return 'working…'; if(t.waiting_for==='human')return 'needs you'; return t.lifecycle.replace(/_/g,' ').toLowerCase(); }
-function needsAttention(t){ return t.waiting_for==='human'||t.lifecycle==='FAILED'||t.run_state==='blocked'; }
+function stateLabel(t){ if(t.paused)return 'paused'; if(t.run_state==='running')return 'working…'; if(t.is_waiting_on_user===1)return 'needs you'; return t.lifecycle.replace(/_/g,' ').toLowerCase(); }
+function needsAttention(t){ return t.is_waiting_on_user===1||t.lifecycle==='FAILED'||t.run_state==='blocked'; }
 function fmtCost(t){ if(!t.tokens_used)return null; const tok=t.tokens_used>=1000?`${Math.round(t.tokens_used/1000)}k tok`:`${t.tokens_used} tok`; return `$${t.cost_usd.toFixed(2)} · ${tok}`; }
 function isResolved(t){ return t.lifecycle==='ADOPTED'||t.lifecycle==='MERGED'; }
 function isDraft(t){ return t.lifecycle==='DRAFT'; }
@@ -184,7 +184,7 @@ function makeTasks(){
     const id=`t${i}`;
     out[id]={ id, title:`Feature request number ${i} with a reasonably long title`,
       lifecycle: i%7===0?'AWAITING_REVIEW':i%11===0?'FAILED':'RUNNING',
-      run_state: i===0?'running':'idle', waiting_for:null, paused:false, unread:i%5===0,
+      run_state: i===0?'running':'idle', is_waiting_on_user: 0, paused:false, unread:i%5===0,
       tokens_used: i===0?0:1000+i, cost_usd:0.01*i, updated_at: Date.now()-i*100000 };
   }
   return out;

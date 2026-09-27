@@ -514,7 +514,7 @@ export type Task = {
   lifecycle: string;
   run_state: string;
   phase: string | null; // sub-status while run_state='running': building_image|launching|null (agent engaged)
-  waiting_for: string | null;
+  is_waiting_on_user: number; // 1 while an ask_human question waits for the human's answer
   mergeability: string;
   tokens_used: number;
   cache_read_tokens: number; // cumulative cache_read_input_tokens across turns; not included in tokens_used

@@ -86,14 +86,14 @@ async function makeOrch() {
 let n = 0;
 function seedTask(
   orch: InstanceType<typeof Orchestrator>,
-  { lifecycle = 'AWAITING_REVIEW', headCommit = 'headsha', waitingFor = null, container = null }: any = {},
+  { lifecycle = 'AWAITING_REVIEW', headCommit = 'headsha', waitingFor = 0, container = null }: any = {},
 ) {
   const id = `aband${String(++n).padStart(3, '0')}`;
   const t = Date.now();
   orch.db
     .prepare(
       `INSERT INTO task (id,title,request_text,base_branch,host_gitdir,project_id,session_id,
-         container,workspace_dir,lifecycle,run_state,head_commit,waiting_for,created_at,updated_at)
+         container,workspace_dir,lifecycle,run_state,head_commit,is_waiting_on_user,created_at,updated_at)
        VALUES (?,?,?,?,?,?,?,?,?,?, 'idle', ?,?,?,?)`,
     )
     .run(id, 'T', 'req', 'main', '/tmp/host.git', 'proj', 's1', container,
@@ -103,14 +103,14 @@ function seedTask(
 
 test('abandoning records where it came from and stops owing the human anything', async () => {
   const orch = await makeOrch();
-  const task = seedTask(orch, { lifecycle: 'CLARIFYING', waitingFor: 'human' });
+  const task = seedTask(orch, { lifecycle: 'CLARIFYING', waitingFor: 1 });
 
   await orch.abandonTask(task.id);
 
   const after = orch.requireTask(task.id);
   assert.equal(after.lifecycle, 'ABANDONED');
   assert.equal(after.abandoned_from, 'CLARIFYING');
-  assert.equal(after.waiting_for, null); // no longer "needs you"
+  assert.equal(after.is_waiting_on_user, 0); // no longer "needs you"
   // Nothing was destroyed: the row, its workspace path and its head are intact.
   assert.equal(after.head_commit, 'headsha');
   assert.equal(after.workspace_dir, task.workspace_dir);

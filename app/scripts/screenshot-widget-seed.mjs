@@ -148,7 +148,7 @@ const clarifying = mode === 'clarify';
 
 db.prepare(
   `INSERT INTO task (id,title,request_text,base_branch,host_gitdir,project_id,session_id,
-     workspace_dir,lifecycle,run_state,waiting_for,head_commit,mergeability,created_at,updated_at)
+     workspace_dir,lifecycle,run_state,is_waiting_on_user,head_commit,mergeability,created_at,updated_at)
    VALUES (?,?,?,?,?,?,?,?,?, 'idle', ?, ?, 'CLEAN', ?, ?)`,
 ).run(
   TASK, 'more expressive sounds',
@@ -156,7 +156,7 @@ db.prepare(
   'main', path.join(REPO, '.git'), PROJECT, 'sess-w1',
   path.join(home, 'tasks', TASK),
   clarifying ? 'CLARIFYING' : 'AWAITING_REVIEW',
-  clarifying ? 'human' : null,
+  clarifying ? 1 : 0,
   clarifying ? null : 'deadbee',
   now - 80_000, now - 10_000,
 );

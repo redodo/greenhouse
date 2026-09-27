@@ -485,7 +485,7 @@ task({
   id: 'c3d4e5f6',
   title: 'Add a currency switcher',
   request_text: 'Let the customer pick EUR, GBP or USD in the header.',
-  lifecycle: 'QUEUED', run_state: 'idle', waiting_for: 'slot', mergeability: 'UNKNOWN',
+  lifecycle: 'QUEUED', run_state: 'idle', mergeability: 'UNKNOWN',
 });
 message('c3d4e5f6', 'human', 'request', 'Let the customer pick EUR, GBP or USD in the header.', now - 3e5);
 
@@ -657,7 +657,7 @@ const LIFECYCLES = [
 
 const insertTask = (() => {
   const cols = ['id', 'title', 'request_text', 'base_branch', 'host_gitdir', 'project_id',
-    'session_id', 'workspace_dir', 'lifecycle', 'run_state', 'waiting_for', 'phase',
+    'session_id', 'workspace_dir', 'lifecycle', 'run_state', 'is_waiting_on_user', 'phase',
     'mergeability', 'unread', 'paused', 'draft_saved', 'abandoned_from', 'error',
     'head_commit', 'pending_payload', 'adopted_branch', 'adopted_sha', 'adopted_base_sha',
     'tokens_used', 'cache_read_tokens', 'context_tokens', 'cost_usd', 'created_at', 'updated_at'];
@@ -696,7 +696,7 @@ const generate = (project, gitdir, review, ageDays, unread) => {
     workspace_dir: lifecycle === 'AWAITING_REVIEW' ? review.workspace : path.join(STATE, 'tasks', id),
     lifecycle,
     run_state: lifecycle === 'WORKING' ? 'running' : 'idle',
-    waiting_for: lifecycle === 'CLARIFYING' ? 'human' : lifecycle === 'QUEUED' ? 'slot' : null,
+    is_waiting_on_user: lifecycle === 'CLARIFYING' ? 1 : 0,
     mergeability: lifecycle === 'AWAITING_REVIEW' ? (rand() < 0.2 ? 'CONFLICTS' : 'CLEAN') : 'UNKNOWN',
     unread: unread ? 1 : 0,
     paused: lifecycle === 'WORKING' && rand() < 0.15 ? 1 : 0,

@@ -29,7 +29,7 @@ const TASK = makeTask({
   id: 't1',
   title: 'Retry a truncated signal line',
   lifecycle: 'CLARIFYING',
-  waiting_for: 'HUMAN',
+  is_waiting_on_user: 1,
   context_tokens: 41203,
 });
 

@@ -257,7 +257,7 @@ function RailProject({
 // all; each group stays newest-first by updated_at. isResolved/isAbandoned are
 // lifecycle.ts's, shared with the title bar's search box; abandoned is checked
 // *before* needsAttention everywhere below, since a request abandoned while it
-// was waiting on the human keeps `waiting_for` and "needs you" is exactly what
+// was waiting on the human keeps `is_waiting_on_user` and "needs you" is exactly what
 // it no longer does.
 function inboxRank(t: Task): number {
   return isAbandoned(t) ? 2 : isResolved(t) ? 1 : 0;
@@ -272,7 +272,7 @@ function byInboxOrder(a: Task, b: Task): number {
 // The only cases worth spending contrast on: everything else relies on the
 // (already-present) muted dot/text, so color stays scarce and meaningful.
 function needsAttention(t: Task): boolean {
-  return t.waiting_for === 'human' || t.lifecycle === 'FAILED' || t.run_state === 'blocked';
+  return t.is_waiting_on_user === 1 || t.lifecycle === 'FAILED' || t.run_state === 'blocked';
 }
 
 const GROUPS: { key: string; label: string; filter: (t: Task) => boolean }[] = [

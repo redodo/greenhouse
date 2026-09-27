@@ -4,7 +4,7 @@
 // pinned here is that the safe action is the default one, that the same button
 // undoes it, and that an abandoned request stops asking for the human's
 // attention — it sinks to its own section below Done even when it was abandoned
-// mid-question, with `waiting_for` still set on the row.
+// mid-question, with `is_waiting_on_user` still set on the row.
 import React from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, render, screen } from '@testing-library/react';
@@ -95,14 +95,14 @@ describe('the sidebar’s Abandoned section', () => {
     const tasks = [
       makeTask({ id: 't-active', title: 'still working', project_id: 'p1', lifecycle: 'WORKING' }),
       makeTask({ id: 't-done', title: 'landed', project_id: 'p1', lifecycle: 'MERGED' }),
-      // Abandoned mid-question: the row still carries waiting_for='human', which
+      // Abandoned mid-question: the row still has is_waiting_on_user=1, which
       // would otherwise file it under "Needs you" — the one thing it no longer does.
       makeTask({
         id: 't-gone',
         title: 'given up on',
         project_id: 'p1',
         lifecycle: 'ABANDONED',
-        waiting_for: 'human',
+        is_waiting_on_user: 1,
       }),
     ];
     installApi(tasks, [makeProject({ id: 'p1', name: 'Project One', host_gitdir: '/repo/p1' })]);
