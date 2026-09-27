@@ -920,6 +920,19 @@ function chain(db: Db, ctx: MigrationContext): Record<string, Migration> {
           .on('github_pr').column('project_id').execute();
       },
     },
+
+    // Eight queries look up a request's turns by task_id: the running turn in
+    // getTask's listing subqueries, the latest turn for Retry and for signal
+    // checks, the container idle clock at boot. The only index on turn was
+    // (status, enqueued_at), so every query that filters by task_id alone read
+    // the whole table. (task_id, enqueued_at) also serves the "latest turn"
+    // orderings, which sort by enqueued_at.
+    '0002_index_turns_by_request': {
+      async up(kdb) {
+        await kdb.schema.createIndex('idx_turn_task').ifNotExists()
+          .on('turn').columns(['task_id', 'enqueued_at']).execute();
+      },
+    },
   };
 }
 
