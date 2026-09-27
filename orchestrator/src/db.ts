@@ -71,7 +71,7 @@ CREATE TABLE IF NOT EXISTS task (
   adopted_branch TEXT,                     -- set on Adopt (for read-only history)
   adopted_sha    TEXT,
   adopted_base_sha TEXT,
-  activity_log   TEXT,                     -- JSON activity items, snapshotted on Adopt/Merge before the workspace is destroyed
+  activity_log   TEXT,                     -- JSON activity items, snapshotted on Adopt/Merge; moved to task_activity_log by 0004
   -- Dropped by 0001_drop_dead_columns. It stays declared here because this
   -- string is the baseline rather than the current schema: an install created
   -- before the ledger has this column, and the migration that removes it can
@@ -848,7 +848,7 @@ function hasColumn(db: Db, table: string, column: string): boolean {
 // The migrations that free enough pages to be worth returning to the
 // filesystem. The migrator reports which entries it executed, and openDb runs
 // VACUUM when that list intersects this set.
-const RECLAIMS = new Set(['0001_drop_dead_columns']);
+const RECLAIMS = new Set(['0001_drop_dead_columns', '0004_move_activity_log_to_its_own_table']);
 
 function chain(db: Db, ctx: MigrationContext): Record<string, Migration> {
   return {
@@ -952,6 +952,24 @@ function chain(db: Db, ctx: MigrationContext): Record<string, Migration> {
         await kdb.schema.alterTable('host_port').dropColumn('owner_kind').execute();
         await kdb.schema.createIndex('host_port_owner').unique().ifNotExists()
           .on('host_port').column('owner_key').execute();
+      },
+    },
+
+    // task.activity_log held the tool-by-tool agent log, snapshotted on
+    // Adopt/Merge, and was usually the largest value in a task row while being
+    // read in exactly one place, the finished request's activity view. Every
+    // query that selected whole task rows had to leave it out by hand. It moves
+    // to a table of its own, deleted with its request through the foreign key.
+    '0004_move_activity_log_to_its_own_table': {
+      async up(kdb) {
+        await kdb.schema.createTable('task_activity_log').ifNotExists()
+          .addColumn('task_id', 'text', (c) => c.primaryKey().references('task.id').onDelete('cascade'))
+          .addColumn('items', 'text', (c) => c.notNull())
+          .execute();
+        if (!hasColumn(db, 'task', 'activity_log')) return;
+        db.exec(`INSERT OR IGNORE INTO task_activity_log (task_id, items)
+                 SELECT id, activity_log FROM task WHERE activity_log IS NOT NULL`);
+        await kdb.schema.alterTable('task').dropColumn('activity_log').execute();
       },
     },
   };

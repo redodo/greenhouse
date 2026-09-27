@@ -76,7 +76,6 @@ export type TaskRow = {
   adopted_branch: string | null; // set on Adopt (for read-only history)
   adopted_sha: string | null;
   adopted_base_sha: string | null;
-  activity_log: string | null; // JSON activity items, snapshotted on Adopt/Merge before the workspace is destroyed
   paused: number; // agent paused (container frozen / scheduler skips)
   system_paused: number; // container frozen by app shutdown, not the human — resume() on next boot, and only these
   unread: number; // set on ai->human turn-take, cleared by markTaskRead; both directions also settable by hand (markTaskUnread, the row's right-click menu)
@@ -240,6 +239,14 @@ export type HostPortRow = {
   count: number; // how many consecutive ports it holds
   owner_key: string; // a Live Revision source key, or demo:<archive>
   created_at: number;
+};
+
+// A finished request's agent log: the activity items getActivity serves once the
+// workspace that held the live log has been destroyed. Snapshotted on
+// Adopt/Merge by persistActivity, one row per request.
+export type TaskActivityLogRow = {
+  task_id: string;
+  items: string; // JSON array of activity items, without their pictures
 };
 
 // The migration ledger. Kysely's `Migrator` creates and writes both of these

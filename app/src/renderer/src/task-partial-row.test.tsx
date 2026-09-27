@@ -33,7 +33,7 @@ const CONFIG = {
 // `head_commit`: everything except the withheld columns, stamped with their write
 // counts (emitTask/taskUpdatePayload).
 function partialUpdate(t: Task, patch: Partial<Task>): TaskUpdate {
-  const { request_text: _r, pending_payload: _p, ...rest } = t as Task & { activity_log?: string };
+  const { request_text: _r, pending_payload: _p, ...rest } = t;
   return { ...rest, ...patch, bulk_rev: { request_text: 0, pending_payload: 0 } };
 }
 

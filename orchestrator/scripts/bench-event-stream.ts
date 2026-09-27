@@ -76,7 +76,6 @@ const taskRow = (tokens: number) => ({
   phase: null,
   mergeability: 'CLEAN',
   pending_payload: null,
-  activity_log: null,
   tokens_used: tokens,
   cache_read_tokens: tokens * 20,
   cost_usd: tokens / 1e6,
@@ -109,9 +108,9 @@ const activity = (i: number) => ({
 // fields, which only the first event carries (shape must match
 // orchestrator.ts's BULK_TASK_FIELDS/taskUpdatePayload).
 const partialRow = (tokens: number, first: boolean) => {
-  const { request_text, pending_payload, activity_log, ...rest } = taskRow(tokens);
-  const out = { ...rest, bulk_rev: { request_text: 0, pending_payload: 0, activity_log: 0 } };
-  if (first) Object.assign(out, { request_text, pending_payload, activity_log });
+  const { request_text, pending_payload, ...rest } = taskRow(tokens);
+  const out = { ...rest, bulk_rev: { request_text: 0, pending_payload: 0 } };
+  if (first) Object.assign(out, { request_text, pending_payload });
   return out;
 };
 

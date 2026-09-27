@@ -320,7 +320,9 @@ test('the snapshot Adopt/Merge keeps has the steps, but not their pictures', asy
   assert.equal(orch.getActivity({ taskId: id }).items[1].image, url);
 
   orch.persistActivity(id);
-  const snapshot = JSON.parse(orch.requireTask(id).activity_log!);
+  const snapshot = JSON.parse(
+    orch.db.prepare<{ items: string }>(`SELECT items FROM task_activity_log WHERE task_id=?`).get(id)!.items,
+  );
   // …snapshotted, it has every step, and every step's text, and no picture.
   assert.deepEqual(
     snapshot.map((i: ActivityItem) => [i.kind, i.text]),

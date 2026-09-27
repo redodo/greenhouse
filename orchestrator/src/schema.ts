@@ -28,6 +28,7 @@ import type {
   SideQuestionRow,
   SignalRow,
   TaskRow,
+  TaskActivityLogRow,
   TaskSuggestionRow,
   ThreadRow,
   TurnRow,
@@ -59,6 +60,7 @@ export interface Database {
   side_message: SideMessageRow;
   check_run: CheckRunRow;
   task_suggestion: Defaulted<TaskSuggestionRow, 'dismissed'>;
+  task_activity_log: TaskActivityLogRow;
   github_pr: GithubPrRow;
   chalkboard: ChalkboardRow;
   host_port: HostPortRow;

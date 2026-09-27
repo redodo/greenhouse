@@ -536,12 +536,12 @@ waits for before it can paint its inbox. On a 199-request install that reply was
 16.1 MB.
 
 So there is a second, stronger filter, at the protocol boundary rather than in the
-event stream: three columns don't reach the app on a row at all, or reach it only
-for the one lifecycle whose surface reads them.
+event stream: two columns reach the app on a row only for the one lifecycle whose
+surface reads them. The activity log is not a task column: it is stored in the
+`task_activity_log` table, and the activity pane reads it with `getActivity`.
 
 | column | who reads it | on an app-facing row |
 | --- | --- | --- |
-| `activity_log` | the activity pane, via `getActivity` | never — that command reads this column server-side |
 | `request_text` | the draft editor (`DraftDetail`) | `DRAFT` only; afterwards the request is the conversation's first message |
 | `pending_payload` | the legacy clarify-questions fallback | `CLARIFYING` only; an agent's reply is its `submission` message |
 

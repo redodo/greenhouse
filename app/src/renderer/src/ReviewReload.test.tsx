@@ -76,7 +76,7 @@ function installApi(task: Task) {
       await act(async () => {
         emit?.({
           name: 'task:updated',
-          data: { ...rest, bulk_rev: { request_text: 0, pending_payload: 0, activity_log: 0 } },
+          data: { ...rest, bulk_rev: { request_text: 0, pending_payload: 0 } },
         });
       });
     },
@@ -126,7 +126,7 @@ describe('review reloads while the agent works', () => {
   });
 
   it('reads a partial row directly — a withheld fat field is not a change', async () => {
-    // `task:updated` withholds request_text/pending_payload/activity_log while
+    // `task:updated` withholds request_text and pending_payload while
     // they haven't changed, and the review derives nothing from any of them: the
     // signature it compares must be unaffected by their absence (no reload), and
     // still catch a commit in the same partial shape.

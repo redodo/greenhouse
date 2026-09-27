@@ -6,8 +6,9 @@
 //
 // On top of that, appTaskRow (and listAppTaskRows, its bulk-query sibling used
 // for the list itself) decides what an app-facing row may contain at all:
-// `activity_log` never (the app asks getActivity for it) and `request_text` only
-// for a DRAFT (the only surface that renders it). That's the launch path too —
+// the agent's activity log never (it is not a task column; the app asks
+// getActivity for it) and `request_text` only for a DRAFT (the only surface
+// that renders it). That's the launch path too —
 // `listTasks` is one reply holding every request in the install — so this pins the
 // list shape alongside the events.
 //
@@ -84,7 +85,8 @@ test('what the app is handed drops the columns it cannot use, in the list and in
   const working = seedTask(orch, { id: 'part000w' }); // request already in the conversation
   const draft = seedTask(orch, { id: 'part000d', lifecycle: 'DRAFT' }); // still being composed
   const asking = seedTask(orch, { id: 'part000c', lifecycle: 'CLARIFYING' });
-  orch.updateTask(working, { activity_log: JSON.stringify([{ kind: 'tool', name: 'Edit' }]) });
+  orch.db.prepare(`INSERT INTO task_activity_log (task_id, items) VALUES (?, ?)`)
+    .run(working, JSON.stringify([{ kind: 'tool', name: 'Edit' }]));
   // A submitted request keeps its last reply here; a clarifying one its questions.
   orch.updateTask(working, { pending_payload: JSON.stringify({ reply: SHOT }) });
   orch.updateTask(asking, { pending_payload: JSON.stringify({ questions: [{ text: 'which?' }] }) });
@@ -97,8 +99,8 @@ test('what the app is handed drops the columns it cannot use, in the list and in
   assert.equal(String(row(draft).request_text).includes('data:image/png'), true);
   assert.equal('activity_log' in row(draft), false);
   assert.match(String(row(asking).pending_payload), /which\?/); // legacy questions still reach the app
-  // The columns are still there to be read — this is about what crosses the wire.
-  assert.match(String(orch.requireTask(working).activity_log), /Edit/);
+  // The request's text is still there to be read; this is about what crosses the wire.
+  assert.match(String(orch.requireTask(working).request_text), /data:image\/png/);
 
   // Same for the event stream, including the first event for a task (the one that
   // has nothing withheld yet): a screenshot-carrying request that isn't a draft

@@ -99,10 +99,9 @@ export type IndexedRequest = {
 
 // The task-row columns buildRequestIndex actually reads. writeRequestIndex
 // (orchestrator.ts) runs on every turn's start path and used to hand this a
-// `SELECT *` row. That row's `activity_log` column alone measured 23 MB across
-// one project's 438 requests, read from SQLite and discarded on every turn.
-// Naming the subset it needs keeps that column (and the other bulky ones) out of
-// the query, and keeps the function honest about its inputs.
+// `SELECT *` row, whose bulky columns were read from SQLite and discarded on
+// every turn. Naming the subset it needs keeps them out of the query, and keeps
+// the function honest about its inputs.
 export type IndexInputTask = Pick<
   TaskRow,
   | 'id'

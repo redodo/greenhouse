@@ -6,7 +6,7 @@
 // Sized off this repo's own install rather than invented: ~40 requests across 2
 // projects, most of them long finished, a handful carrying the things that make
 // a task row fat — a request_text with a pasted screenshot as an inline `data:`
-// URI, an activity_log snapshotted on Adopt/Merge — plus a conversation on the
+// URI, an activity log snapshotted on Adopt/Merge — plus a conversation on the
 // request that's restored as selected (the app fetches that one's messages on
 // mount too).
 //
@@ -72,9 +72,9 @@ for (let i = 0; i < TASKS; i++) {
       : null;
   db.prepare(
     `INSERT INTO task (id, title, request_text, base_branch, host_gitdir, project_id, session_id,
-                       workspace_dir, lifecycle, run_state, activity_log, created_at, updated_at,
+                       workspace_dir, lifecycle, run_state, created_at, updated_at,
                        tokens_used, cost_usd, draft_saved, mergeability, head_commit)
-     VALUES (?, ?, ?, 'main', ?, ?, ?, ?, ?, 'idle', ?, ?, ?, ?, ?, ?, 'CLEAN', 'deadbeef')`,
+     VALUES (?, ?, ?, 'main', ?, ?, ?, ?, ?, 'idle', ?, ?, ?, ?, ?, 'CLEAN', 'deadbeef')`,
   ).run(
     id,
     `Request ${i}: make the thing better in some specific way`,
@@ -84,13 +84,15 @@ for (let i = 0; i < TASKS; i++) {
     `sess-${id}`,
     path.join(dir, 'tasks', id),
     lifecycle,
-    activity,
     now - (TASKS - i) * 3600_000,
     now - (TASKS - i) * 3600_000,
     120_000 + i * 1000,
     1.5,
     lifecycle === 'DRAFT' ? 1 : 0,
   );
+  if (activity) {
+    db.prepare(`INSERT INTO task_activity_log (task_id, items) VALUES (?, ?)`).run(id, activity);
+  }
 }
 
 // The restored-selected request's conversation: RequestDetail fetches it on

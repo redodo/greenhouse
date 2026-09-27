@@ -3,15 +3,15 @@
 // verb a client following an install calls over and over.
 //
 // It used to answer by reading `listTasks()` — `SELECT *` over every task in the
-// install, activity_log and payloads included — filtering it in JS, and then
+// install, payloads included — filtering it in JS, and then
 // resolving each request's filed text with a `getTask` (whole row again, plus the
 // running-turn subqueries) per row. So the cheapest possible poll, "has anything
 // changed", cost the same as the most expensive one.
 //
 // Now it is one projected statement with a `since` watermark (updated_at, indexed
 // by idx_task_updated), and this compares the two over a synthetic install of the
-// size the listAppTaskRows comment measured against: wide task rows, an
-// activity_log on each.
+// size the listAppTaskRows comment measured against: wide task rows, and an
+// agent activity log for each request.
 //
 //   node scripts/bench-list-requests.ts [requests]
 import fs from 'node:fs';
@@ -34,19 +34,25 @@ orch.watcher.unwatch = () => {};
 orch.tick = () => {}; // no scheduler, no container
 const repo = path.join(home, 'repo');
 fs.mkdirSync(repo, { recursive: true });
-execFileSync('git', ['-C', repo, 'init', '-q']);
+// createTask refuses a base branch the repository doesn't have, so the scratch
+// repository needs a `main` with a commit on it. Hooks are off because this is a
+// throwaway repository, not one a commit identity check applies to.
+execFileSync('git', ['-C', repo, 'init', '-q', '-b', 'main']);
+execFileSync('git', [
+  '-C', repo, '-c', 'core.hooksPath=/dev/null', '-c', 'user.name=Bench', '-c', 'user.email=bench@host.local',
+  'commit', '-q', '--allow-empty', '-m', 'base',
+]);
 const project = orch.createProject({ name: 'repo', hostGitDir: path.join(repo, '.git') });
 
-const activityLog = 'x'.repeat(80 * 1024); // the column that dominates a task's bytes
+const activityLog = 'x'.repeat(80 * 1024); // each request's agent log, stored beside its row
 const pendingPayload = 'y'.repeat(8 * 1024);
 const requestText = 'the request, as the human filed it. '.repeat(24);
 for (let i = 0; i < N; i++) {
   const id = orch.createTask({
     projectId: project.id, title: `request ${i}`, requestText, baseBranch: 'main',
   });
-  orch.updateTask(id, {
-    activity_log: activityLog, pending_payload: pendingPayload, updated_at: 1_000_000 + i,
-  });
+  orch.updateTask(id, { pending_payload: pendingPayload, updated_at: 1_000_000 + i });
+  orch.db.prepare(`INSERT INTO task_activity_log (task_id, items) VALUES (?, ?)`).run(id, activityLog);
 }
 const dbBytes = fs.statSync(path.join(home, 'db.sqlite')).size;
 console.log(`install: ${N} requests, ${(dbBytes / 1e6).toFixed(1)} MB of SQLite\n`);

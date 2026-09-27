@@ -211,9 +211,9 @@ function codexTokensOf(a: CodexLoginAccount): CodexTokens {
 // written before a paste became a store URL, their screenshots as inline `data:`
 // URIs too, so megabytes — and the last ask_human/submit_for_review payload.
 // `emitTask` withholds each one until it actually changes; everything else about
-// the row still goes out every time. See taskUpdatePayload. (`activity_log`, the
-// third fat column, isn't here because it doesn't reach the app at all — see
-// appTaskRow.)
+// the row still goes out every time. See taskUpdatePayload. (The agent's activity
+// log, the other large value, is not a task column at all: it is stored in
+// task_activity_log and served by getActivity.)
 const BULK_TASK_FIELDS = ['request_text', 'pending_payload'];
 
 // The one lifecycle each of those columns is *for*, past which the app has no
@@ -223,6 +223,63 @@ const BULK_TASK_FIELDS = ['request_text', 'pending_payload'];
 // human-authored text with attachments in it, so on a real install they are the
 // two biggest columns in the table — and every launch was sending all of both.
 const APP_ROW_LIFECYCLE = { request_text: 'DRAFT', pending_payload: 'CLARIFYING' };
+
+// Every column of the task table, for the queries that select them all by name
+// (listAppTaskRows). `satisfies` makes this exhaustive in both directions: a
+// column added to TaskRow and not listed here, or listed here and not in
+// TaskRow, is a compile error.
+const TASK_COLUMN_SET = {
+  id: true,
+  title: true,
+  request_text: true,
+  base_branch: true,
+  host_gitdir: true,
+  project_id: true,
+  session_id: true,
+  session_started: true,
+  container: true,
+  workspace_dir: true,
+  context_dirs: true,
+  model: true,
+  resolved_model: true,
+  effort: true,
+  account_id: true,
+  vendor: true,
+  adopted_branch: true,
+  adopted_sha: true,
+  adopted_base_sha: true,
+  paused: true,
+  system_paused: true,
+  unread: true,
+  viewed_files: true,
+  viewed_hunks: true,
+  draft_saved: true,
+  lifecycle: true,
+  abandoned_from: true,
+  run_state: true,
+  phase: true,
+  waiting_for: true,
+  mergeability: true,
+  tokens_used: true,
+  cache_read_tokens: true,
+  input_tokens: true,
+  output_tokens: true,
+  cache_creation_tokens: true,
+  context_tokens: true,
+  cost_usd: true,
+  head_commit: true,
+  pending_payload: true,
+  blocked_until: true,
+  error: true,
+  created_at: true,
+  updated_at: true,
+  conversation_scroll_top: true,
+  commits_scroll_top: true,
+  checks_scroll_top: true,
+  files_scroll_top: true,
+  tip: true,
+} satisfies Record<keyof TaskRow, true>;
+const TASK_COLUMNS = Object.keys(TASK_COLUMN_SET) as (keyof TaskRow)[];
 
 // The request as it was filed, as one SQL expression over `task` — the single
 // definition `filedRequestText` and `listRequestRows` both read it through, so a
@@ -926,7 +983,6 @@ export class Orchestrator extends EventEmitter {
   declare loginProc: any;
   declare codexLoginProc: any;
   declare baseCommitIndexes: Map<string, any>;
-  declare _appTaskRowsSql: string;
   declare cloneReadyTimeoutMs: number;
 
   // How to construct one. `openDb` is async (Kysely's migrator executes through
@@ -4106,9 +4162,12 @@ export class Orchestrator extends EventEmitter {
     if (!task) return { items: [] };
     const items = this.readActivityItems(task);
     if (items.length) return { items };
-    if (task.activity_log) {
+    const snapshot = this.db.get(
+      q.selectFrom('task_activity_log').select('items').where('task_id', '=', taskId),
+    );
+    if (snapshot) {
       try {
-        return { items: JSON.parse(task.activity_log) };
+        return { items: JSON.parse(snapshot.items) };
       } catch {
         /* corrupt snapshot → empty */
       }
@@ -4170,9 +4229,15 @@ export class Orchestrator extends EventEmitter {
   // step stays what it always was — the path the agent looked at.
   persistActivity(taskId: string) {
     const task = this.getTask(taskId);
-    if (!task || task.activity_log) return; // already snapshotted
+    if (!task) return;
+    const snapshotted = this.db.get(
+      q.selectFrom('task_activity_log').select('task_id').where('task_id', '=', taskId),
+    );
+    if (snapshotted) return;
     const items = this.readActivityItems(task).map(({ image, ...it }) => it);
-    if (items.length) this.updateTask(taskId, { activity_log: JSON.stringify(items) });
+    if (items.length) {
+      this.db.run(q.insertInto('task_activity_log').values({ task_id: taskId, items: JSON.stringify(items) }));
+    }
   }
 
   // The picture behind one activity step, for the Greenhouse API's
@@ -5945,9 +6010,8 @@ export class Orchestrator extends EventEmitter {
       }
       // Only the columns buildRequestIndex reads (request-index.ts's
       // IndexInputTask), never `SELECT *`. This runs on every turn's start path,
-      // and the whole-row select pulled each task's `activity_log` with it: 23 MB
-      // across this project's 438 requests, read out of SQLite and thrown away
-      // every turn, for an index that names none of it.
+      // and a whole-row select reads every request's text and payloads, most of
+      // which the index never names.
       const tasks = this.db.all(
         q.selectFrom('task')
           .select([
@@ -7609,70 +7673,45 @@ export class Orchestrator extends EventEmitter {
     return this.db.all(q.selectFrom('task').selectAll().orderBy('created_at', 'desc'));
   }
 
-  // A task row as the *app* sees it — which is not the whole row. Three columns
-  // dominate a task's bytes and none of them is read off the row by the app:
-  //
-  //   - `activity_log`: the tool-by-tool agent log, snapshotted here on
-  //     Adopt/Merge before the workspace goes. The app asks `getActivity` for it
-  //     (which reads this column, or the live log while the workspace is still
-  //     around), so shipping it on the row was pure weight.
-  //   - `request_text` and `pending_payload`: only meaningful for one lifecycle
-  //     each (APP_ROW_LIFECYCLE above). Past it, the same text is in the
-  //     conversation — the request as its first message, an agent's reply as its
-  //     submission message — which is what the request view actually renders.
-  //
-  // That matters most at launch, where `listTasks` is one reply holding every
-  // request in the install: it was the largest single thing the app waited for
-  // before it could paint its inbox, and it grew with every request ever filed —
-  // 17 MB across 199 requests on the install this was measured against, ~1 MB of
-  // which is the columns anything reads. Applied at the protocol boundary
-  // (bin/server.ts, and taskUpdatePayload for the event stream); the
-  // orchestrator's own getTask/listTasks stay complete rows, since the code in
-  // here does read these columns.
+  // A task row as the *app* sees it, which is not the whole row. Two columns are
+  // only meaningful for one lifecycle each (APP_ROW_LIFECYCLE above):
+  // `request_text` and `pending_payload`. Past that lifecycle the same text is in
+  // the conversation, the request as its first message and an agent's reply as
+  // its submission message, which is what the request view renders. They are
+  // also the largest values in the row, so at launch, where `listTasks` is one
+  // reply holding every request in the install, sending them for every request
+  // was most of the bytes the app waited for before it could paint its inbox.
+  // Applied at the protocol boundary (bin/server.ts, and taskUpdatePayload for
+  // the event stream); the orchestrator's own getTask/listTasks stay complete
+  // rows, since the code in here does read these columns.
   appTaskRow(task: TaskRow) {
     if (!task) return task;
-    const { activity_log: _activityLog, ...row } = task;
+    const row: Partial<TaskRow> = { ...task };
     for (const [field, lifecycle] of Object.entries(APP_ROW_LIFECYCLE)) {
       if (row.lifecycle !== lifecycle) delete (row as Record<string, unknown>)[field];
     }
-    return row;
+    return row as TaskRow;
   }
 
-  // Same shape as `listTasks().map(appTaskRow)`, but never reads the bytes
-  // appTaskRow throws away: activity_log isn't selected at all, and
-  // request_text/pending_payload are selected under the same CASE a row's
-  // lifecycle would keep them for, so SQLite skips the other rows' TEXT
-  // payloads on disk instead of materialising and then discarding them (the
-  // 26.8 MB of a 349-row/85.9 MB install that plain `SELECT *` was paying for
-  // on every listTasks call — see the request this landed for). The column
-  // list is built from PRAGMA table_info rather than hand-listed, because
-  // `SELECT *`'s order is the table's actual on-disk column order, and that
-  // is NOT the fresh CREATE TABLE text's order on any DB old enough to have
-  // picked up a column via the ALTER-TABLE migrations below (they always
-  // append) — e.g. `scroll_top`/`tip`, added after the columns around them
-  // in the schema comment (scroll_top is conversation_scroll_top now, still
-  // where it was appended). Reading it from the DB itself is the only way to
-  // reproduce `SELECT *`'s order on a real, migrated install. The delete loop
-  // below is appTaskRow's own off-lifecycle check (not a null check, since a
-  // conditional column can be legitimately null while still on its
-  // lifecycle, e.g. a CLARIFYING row whose pending_payload hasn't been
-  // written yet) so the two stay identical by construction.
+  // Same result as `listTasks().map(appTaskRow)`, without reading the bytes
+  // appTaskRow throws away: `request_text` and `pending_payload` are selected
+  // inside the same CASE a row's lifecycle would keep them for, so SQLite skips
+  // the other rows' TEXT payloads instead of materialising and then discarding
+  // them. The delete loop below is appTaskRow's own off-lifecycle check (not a
+  // null check, since a conditional column can be legitimately null while still
+  // on its lifecycle, for example a CLARIFYING row whose pending_payload hasn't
+  // been written yet), so the two stay identical.
   listAppTaskRows() {
-    if (!this._appTaskRowsSql) {
-      const cols = this.db
-        .prepare<{ name: string }>(`PRAGMA table_info(task)`)
-        .all()
-        .map((c) => c.name);
-      const selected = cols
-        .filter((c) => c !== 'activity_log')
-        .map((c) => {
-          if (c === 'request_text') return `CASE WHEN lifecycle = 'DRAFT' THEN request_text END AS request_text`;
-          if (c === 'pending_payload') return `CASE WHEN lifecycle = 'CLARIFYING' THEN pending_payload END AS pending_payload`;
-          return c;
-        });
-      this._appTaskRowsSql = `SELECT ${selected.join(', ')} FROM task ORDER BY created_at DESC`;
-    }
-    const rows = this.db.prepare<TaskRow>(this._appTaskRowsSql).all();
+    const plain = TASK_COLUMNS.filter((c) => !(c in APP_ROW_LIFECYCLE));
+    const rows = this.db.all(
+      q.selectFrom('task')
+        .select(plain)
+        .select((eb) => [
+          eb.case().when('lifecycle', '=', 'DRAFT').then(eb.ref('request_text')).end().as('request_text'),
+          eb.case().when('lifecycle', '=', 'CLARIFYING').then(eb.ref('pending_payload')).end().as('pending_payload'),
+        ])
+        .orderBy('created_at', 'desc'),
+    ) as TaskRow[];
     for (const row of rows) {
       for (const [field, lifecycle] of Object.entries(APP_ROW_LIFECYCLE)) {
         if (row.lifecycle !== lifecycle) delete (row as Record<string, unknown>)[field];
@@ -7680,6 +7719,7 @@ export class Orchestrator extends EventEmitter {
     }
     return rows;
   }
+
 
   // Every `task:updated` goes out through here, and it is a **partial row**: the
   // whole row minus the BULK_TASK_FIELDS columns that haven't changed since the
@@ -7736,13 +7776,13 @@ export class Orchestrator extends EventEmitter {
   // to USAGE_EVENT_INTERVAL_MS with a trailing emit (so the value that lands
   // last is always the current one, not whichever one the throttle swallowed).
   //
-  // Deliberately not `task:updated`: this fires once per assistant message, and
-  // a task row carries `request_text` — which holds the human's pasted
-  // screenshots as inline `data:` URIs — plus `pending_payload` and
-  // `activity_log`, so the fat version ships megabytes per event, hundreds of
-  // times a turn, to say that a number went up. The renderer merges these
-  // counters into the row it already has (App.tsx / RequestWindow.tsx); a
-  // missed one is harmless, the next event carries the whole current total.
+  // This is not a `task:updated` event because it is sent once per assistant
+  // message. A task row has `request_text`, which stores the human's pasted
+  // screenshots as inline `data:` URIs, and `pending_payload`, so a whole row
+  // can be megabytes, sent hundreds of times a turn to report that a counter
+  // increased. The renderer merges these counters into the row it already has
+  // (App.tsx / RequestWindow.tsx). A missed event does no harm, because the
+  // next one contains the whole current total.
   emitUsage(taskId: string) {
     let st = this.usageEmits.get(taskId);
     if (!st) {

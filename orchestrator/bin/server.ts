@@ -95,11 +95,11 @@ for (const ev of [
 type Args = Record<string, any>;
 
 const handlers = {
-  // listAppTaskRows, not listTasks+appTaskRow: the app gets no activity_log and
-  // no request_text/pending_payload it can't use (see orchestrator.ts), and
-  // unlike appTaskRow the SQL itself never reads those columns for a row that's
-  // going to discard them — on a real install that's most of the bytes, and
-  // most of the time, of the launch's opening listTasks.
+  // listAppTaskRows, not listTasks+appTaskRow: the app gets no request_text or
+  // pending_payload it can't use (see orchestrator.ts), and unlike appTaskRow
+  // the SQL itself never reads those columns for a row that's going to discard
+  // them, which on a real install is most of the bytes of the launch's opening
+  // listTasks.
   listTasks: () => orch.listAppTaskRows(),
   getTask: ({ id }: { id: string }) => orch.appTaskRow(orch.requireTask(id)),
   getConfig: () => orch.getConfig(),
