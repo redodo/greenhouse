@@ -392,14 +392,14 @@ test('collecting a live revision hands its host port back to the pool', async ()
   const source: CodeSource = { kind: 'codebase', projectId: 'p1', revision: sha };
   const { hostPort } = await orch.launchLiveRevision(source);
   const key = orch.liveRevisionAvailability(source).key;
-  assert.equal(orch.db.prepare<{ c: number }>(`SELECT COUNT(*) c FROM host_port WHERE owner_kind='live_revision'`).get()!.c, 1);
+  assert.equal(orch.db.prepare<{ c: number }>(`SELECT COUNT(*) c FROM host_port`).get()!.c, 1);
 
   ctl.argv = [];
   await orch.liveRevisions.reap(key);
   assert.ok(ctl.argv.some((a) => a[0] === 'rmi'), 'the image is collected, which is the disk');
-  assert.equal(orch.db.prepare<{ c: number }>(`SELECT COUNT(*) c FROM host_port WHERE owner_kind='live_revision'`).get()!.c, 0);
+  assert.equal(orch.db.prepare<{ c: number }>(`SELECT COUNT(*) c FROM host_port`).get()!.c, 0);
   // …and the freed number is handed to the next thing that asks.
-  assert.equal(await orch.reserveHostPorts('live_revision', 'someone-else', 1), hostPort);
+  assert.equal(await orch.reserveHostPorts('someone-else', 1), hostPort);
   orch.stop().catch(() => {});
 });
 
@@ -420,7 +420,7 @@ test('a revision whose held port the host took while its container was away rela
   const second = await orch.launchLiveRevision(source);
   assert.notEqual(second.hostPort, first.hostPort, 'the relaunch steps off the taken port');
   assert.equal(
-    orch.db.prepare<{ port: number }>(`SELECT port FROM host_port WHERE owner_kind='live_revision'`).get()!.port,
+    orch.db.prepare<{ port: number }>(`SELECT port FROM host_port`).get()!.port,
     second.hostPort,
     'and the pool records the port actually served on',
   );

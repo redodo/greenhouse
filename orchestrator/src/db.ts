@@ -325,10 +325,11 @@ CREATE TABLE IF NOT EXISTS chalkboard (
 CREATE TABLE IF NOT EXISTS host_port (
   port       INTEGER PRIMARY KEY,  -- first host port of the block
   count      INTEGER NOT NULL,     -- how many consecutive ports it holds
-  owner_kind TEXT NOT NULL,        -- 'live_revision' (a task no longer holds one)
+  owner_kind TEXT NOT NULL,        -- always 'live_revision' once task blocks were released; dropped by 0003_key_host_ports_by_owner
   owner_key  TEXT NOT NULL,        -- a live-revision source key, or demo:<archive>
   created_at INTEGER NOT NULL
 );
+-- 0003_key_host_ports_by_owner rebuilds this on owner_key alone.
 CREATE UNIQUE INDEX IF NOT EXISTS host_port_owner ON host_port (owner_kind, owner_key);
 `;
 
@@ -584,7 +585,12 @@ function migrateProjectOrder(db: Db) {
 // recreated, since a publish is fixed at `run` time, which is harmless: nothing
 // serves on those ports any more, and the pool no longer hands the same numbers
 // to two owners because it stopped tracking the old one at all.
+//
+// Checks for the column first because the baseline must be safe to run again on
+// a database that has already been through the chain, and
+// 0003_key_host_ports_by_owner drops owner_kind.
 function migrateHostPorts(db: Db) {
+  if (!hasColumn(db, 'host_port', 'owner_kind')) return;
   db.prepare(`DELETE FROM host_port WHERE owner_kind='task'`).run();
 }
 
@@ -931,6 +937,21 @@ function chain(db: Db, ctx: MigrationContext): Record<string, Migration> {
       async up(kdb) {
         await kdb.schema.createIndex('idx_turn_task').ifNotExists()
           .on('turn').columns(['task_id', 'enqueued_at']).execute();
+      },
+    },
+
+    // host_port.owner_kind told task blocks from Live Revision and live demo
+    // blocks. Task containers stopped reserving ports, and the baseline released
+    // their blocks, so every row now holds 'live_revision' and the owner key alone
+    // identifies a reservation. SQLite refuses to drop an indexed column, so the
+    // unique index is dropped first and recreated on owner_key.
+    '0003_key_host_ports_by_owner': {
+      async up(kdb) {
+        if (!hasColumn(db, 'host_port', 'owner_kind')) return;
+        await kdb.schema.dropIndex('host_port_owner').ifExists().execute();
+        await kdb.schema.alterTable('host_port').dropColumn('owner_kind').execute();
+        await kdb.schema.createIndex('host_port_owner').unique().ifNotExists()
+          .on('host_port').column('owner_key').execute();
       },
     },
   };

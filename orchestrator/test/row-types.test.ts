@@ -101,4 +101,5 @@ test('the dead columns are gone, and stay gone', async () => {
   assert.ok(!live.get('github_pr')!.has('fetched_at'), 'github_pr.fetched_at was dropped');
   assert.ok(!live.get('signal')!.has('seq'), 'signal.seq was dropped');
   assert.ok(!live.get('signal')!.has('ts'), 'signal.ts was dropped');
+  assert.ok(!live.get('host_port')!.has('owner_kind'), 'host_port.owner_kind was dropped');
 });

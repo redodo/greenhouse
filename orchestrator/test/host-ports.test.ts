@@ -71,7 +71,7 @@ test('a port the host already listens on is skipped by the bind probe', async ()
   const busy = (listener.address() as net.AddressInfo).port;
   orch.config.hostPreviewPortBase = busy - 1;
   try {
-    const base = await orch.reserveHostPorts('live_revision', 'probe-test', 3);
+    const base = await orch.reserveHostPorts('probe-test', 3);
     assert.ok(base > busy, `block base ${base} stepped past the occupied port ${busy}`);
   } finally {
     listener.close();
@@ -82,12 +82,12 @@ test('a port the host already listens on is skipped by the bind probe', async ()
 test('a held block its owner has outgrown is reallocated clear of its neighbour', async () => {
   const orch = await makeOrch();
   orch.hostPortFree = async () => true;
-  const first = await orch.reserveHostPorts('live_revision', 'A', 11);
-  const neighbour = await orch.reserveHostPorts('live_revision', 'B', 11);
+  const first = await orch.reserveHostPorts('A', 11);
+  const neighbour = await orch.reserveHostPorts('B', 11);
   assert.equal(first, orch.config.hostPreviewPortBase);
   assert.equal(neighbour, first + 11);
   // The same owner asks again, for a block wider than the one it holds.
-  const widened = await orch.reserveHostPorts('live_revision', 'A', 20);
+  const widened = await orch.reserveHostPorts('A', 20);
   assert.ok(
     widened >= neighbour + 11,
     `widened block [${widened}, ${widened + 20}) is clear of the neighbour's [${neighbour}, ${neighbour + 11})`,
@@ -100,6 +100,6 @@ test('a held block its owner has outgrown is reallocated clear of its neighbour'
 test('an exhausted range is a clear error, not a port past 65535', async () => {
   const orch = await makeOrch({ hostPreviewPortBase: 65530 });
   orch.hostPortFree = async () => true;
-  await assert.rejects(() => orch.reserveHostPorts('live_revision', 'X', 11), /no free block of 11 host ports/);
+  await assert.rejects(() => orch.reserveHostPorts('X', 11), /no free block of 11 host ports/);
   orch.stop?.();
 });

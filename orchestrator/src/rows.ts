@@ -28,7 +28,6 @@ export type ThreadStatus = 'open' | 'resolved' | 'outdated';
 export type CheckStatus = 'pending' | 'running' | 'passed' | 'failed' | 'error';
 export type Author = 'human' | 'agent';
 export type Side = 'LEFT' | 'RIGHT';
-export type PortOwnerKind = 'task' | 'live_revision';
 
 // ---- one type per table -----------------------------------------------------
 
@@ -239,8 +238,7 @@ export type ChalkboardRow = {
 export type HostPortRow = {
   port: number; // first host port of the block
   count: number; // how many consecutive ports it holds
-  owner_kind: PortOwnerKind; // 'task' | 'live_revision'
-  owner_key: string; // task id, or a live-revision source key
+  owner_key: string; // a Live Revision source key, or demo:<archive>
   created_at: number;
 };
 

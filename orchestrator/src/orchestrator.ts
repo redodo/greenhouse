@@ -15,7 +15,6 @@ import type { LspQueryParams } from './lsp.ts';
 import type {
   Author,
   Side,
-  PortOwnerKind,
   Lifecycle,
   Mergeability,
   TurnReason,
@@ -1005,14 +1004,14 @@ export class Orchestrator extends EventEmitter {
       config: this.config,
       emit: (status: LiveRevisionStatus) => this.emit('live_revision:status', status),
       waitForPort: (port: number, timeout: number) => this.waitForPort(port, timeout),
-      release: (key: string) => this.releaseHostPorts('live_revision', key),
+      release: (key: string) => this.releaseHostPorts(key),
       gpuDevices: () => this.gpuDevices(),
     });
     // No Live Revision survives this process (their containers are removed on
     // shutdown, and anything left behind is an orphan nothing can reach), so
     // their host-port reservations are session-scoped: drop them at boot rather
     // than letting a restart per launched revision creep up the range.
-    this.releaseHostPorts('live_revision');
+    this.releaseHostPorts();
     // taskId -> {rev, sent} per BULK_TASK_FIELDS column: `rev` counts writes to
     // it (bumped by updateTask), `sent` is the rev the last `task:updated` we
     // emitted carried. A column whose two numbers agree is one every consumer
@@ -6262,14 +6261,13 @@ export class Orchestrator extends EventEmitter {
   // block narrower than what the owner now asks for is released and reallocated
   // instead, because publishing `count` ports from its base would spill into the
   // neighbouring block.
-  async reserveHostPorts(ownerKind: PortOwnerKind, ownerKey: string, count: number) {
+  async reserveHostPorts(ownerKey: string, count: number) {
     for (;;) {
       const held = this.db.get(
-        q.selectFrom('host_port').select(['port', 'count'])
-          .where('owner_kind', '=', ownerKind).where('owner_key', '=', ownerKey),
+        q.selectFrom('host_port').select(['port', 'count']).where('owner_key', '=', ownerKey),
       );
       if (held && held.count >= count) return held.port;
-      if (held) this.releaseHostPorts(ownerKind, ownerKey);
+      if (held) this.releaseHostPorts(ownerKey);
       const used = this.db.all(q.selectFrom('host_port').select(['port', 'count']));
       // A candidate collides if its [port, port+count) window touches a reserved
       // one's — robust for blocks of different widths sharing the range.
@@ -6297,7 +6295,7 @@ export class Orchestrator extends EventEmitter {
       try {
         this.db.run(
           q.insertInto('host_port').values({
-            port, count, owner_kind: ownerKind, owner_key: ownerKey, created_at: now(),
+            port, count, owner_key: ownerKey, created_at: now(),
           }),
         );
       } catch {
@@ -6312,15 +6310,13 @@ export class Orchestrator extends EventEmitter {
     }
   }
 
-  // Release one owner's block, or (with no key) every block of that kind.
-  releaseHostPorts(ownerKind: PortOwnerKind, ownerKey: string | null = null) {
+  // Release one owner's block, or (with no key) every block.
+  releaseHostPorts(ownerKey: string | null = null) {
     if (ownerKey == null) {
-      this.db.run(q.deleteFrom('host_port').where('owner_kind', '=', ownerKind));
+      this.db.run(q.deleteFrom('host_port'));
       return;
     }
-    this.db.run(
-      q.deleteFrom('host_port').where('owner_kind', '=', ownerKind).where('owner_key', '=', ownerKey),
-    );
+    this.db.run(q.deleteFrom('host_port').where('owner_key', '=', ownerKey));
   }
 
   // Answers the container's name, which is what every caller actually wants —
@@ -7065,7 +7061,7 @@ export class Orchestrator extends EventEmitter {
     // One port per launched container, reserved here rather than at resolve time,
     // so merely *looking* at a revision or a demo reserves nothing. One pool for
     // both kinds, since neither can see the other's bookkeeping otherwise (§4.1).
-    let hostPort = await this.reserveHostPorts('live_revision', src.key, 1);
+    let hostPort = await this.reserveHostPorts(src.key, 1);
     // The reservation deliberately outlives the container (stop() keeps it so a
     // reopen serves on the same port), and while nothing of ours is bound to it
     // the host can hand the port to an unrelated process. Only a revision whose
@@ -7073,8 +7069,8 @@ export class Orchestrator extends EventEmitter {
     // that port is (or is about to be) our own container, which the launch
     // below reuses or replaces on the same port.
     if (['idle', 'error'].includes(this.liveRevisions.status(src.key).phase) && !(await this.hostPortFree(hostPort))) {
-      this.releaseHostPorts('live_revision', src.key);
-      hostPort = await this.reserveHostPorts('live_revision', src.key, 1);
+      this.releaseHostPorts(src.key);
+      hostPort = await this.reserveHostPorts(src.key, 1);
     }
     return this.liveRevisions.launch({ ...src, hostPort });
   }
