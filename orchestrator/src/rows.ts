@@ -16,6 +16,11 @@
 // this process wrote through the same schema — not on every read.
 
 // ---- enumerated columns -----------------------------------------------------
+//
+// Each of these is also a CHECK constraint on the columns that use it
+// (db.ts, 0006_declare_foreign_keys_and_value_checks), so the database refuses
+// a value the code has no branch for. Adding a value here therefore needs a
+// migration that rebuilds the table with the larger set.
 
 export type Lifecycle =
   | 'DRAFT' | 'QUEUED' | 'CLARIFYING' | 'WORKING' | 'AWAITING_REVIEW'
@@ -27,6 +32,9 @@ export type TurnStatus = 'queued' | 'running' | 'done' | 'failed';
 export type ThreadStatus = 'open' | 'resolved' | 'outdated';
 export type CheckStatus = 'pending' | 'running' | 'passed' | 'failed' | 'error';
 export type Author = 'human' | 'agent';
+// 'reply' is no longer written. It is kept for rows from the removed reply tool.
+export type MessageKind =
+  | 'request' | 'answer' | 'review' | 'rebase' | 'questions' | 'reply' | 'submission' | 'commits' | 'integration';
 export type Side = 'LEFT' | 'RIGHT';
 
 // ---- one type per table -----------------------------------------------------
@@ -163,7 +171,7 @@ export type MessageRow = {
   id: string;
   task_id: string;
   author: Author; // human | agent
-  kind: string; // request | answer | review | rebase | questions | reply | submission | commits | integration
+  kind: MessageKind;
   body: string; // markdown
   payload: string | null; // JSON extras (questions, thread ids, …)
   turn_id: string | null; // agent messages: the turn that produced this reply; human messages: the turn this one interrupted (sendMessage)

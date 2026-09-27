@@ -845,10 +845,75 @@ function hasColumn(db: Db, table: string, column: string): boolean {
     .some((c) => c.name === column);
 }
 
+// Rebuilds a table under the same name with per-column CHECK and REFERENCES
+// constraints added. SQLite cannot add either to an existing table, so this is
+// the rebuild procedure from https://sqlite.org/lang_altertable.html#otheralter:
+// create the new definition under a temporary name, copy every row, drop the
+// old table, rename the new one, and recreate the indexes. The column list,
+// types, NOT NULL, defaults and primary key are read from the table itself
+// rather than restated, so the copy has exactly the columns the table has on
+// this install. The new definition has only the constraints in `rules`: a CHECK
+// or REFERENCES the table already had is not kept, so a later rebuild of the
+// same table must restate them.
+//
+// Before copying, each CHECK is tested against the existing rows, so a value
+// outside the allowed set is reported by table, column and value instead of as
+// a bare constraint failure. The caller turns foreign keys off and holds the
+// transaction, because SQLite cannot change foreign_keys inside one.
+type ColumnRules = Record<string, { check?: string; references?: string }>;
+function rebuildTable(db: Db, table: string, rules: ColumnRules) {
+  const cols = db.prepare<{ name: string; type: string; notnull: number; dflt_value: string | null; pk: number }>(
+    `PRAGMA table_xinfo(${table})`,
+  ).all();
+  const names = cols.map((c) => c.name);
+  for (const col of Object.keys(rules)) {
+    if (!names.includes(col)) throw new Error(`${table}.${col} does not exist`);
+  }
+  for (const [col, rule] of Object.entries(rules)) {
+    if (!rule.check) continue;
+    const bad = db.prepare<{ v: unknown; n: number }>(
+      `SELECT "${col}" AS v, count(*) AS n FROM "${table}" WHERE NOT (${rule.check}) GROUP BY "${col}"`,
+    ).all();
+    if (bad.length) {
+      throw new Error(`${table}.${col} holds values outside its allowed set: ${bad.map((b) => `${JSON.stringify(b.v)} (${b.n} rows)`).join(', ')}`);
+    }
+  }
+  const create = db.prepare<{ sql: string }>(`SELECT sql FROM sqlite_master WHERE type='table' AND name=?`).get(table)!.sql;
+  const autoincrement = /AUTOINCREMENT/i.test(create);
+  const indexes = db.prepare<{ sql: string }>(
+    `SELECT sql FROM sqlite_master WHERE type='index' AND tbl_name=? AND sql IS NOT NULL`,
+  ).all(table).map((r) => r.sql);
+  const defs = cols.map((c) => [
+    `"${c.name}"`,
+    c.type,
+    c.pk ? `PRIMARY KEY${autoincrement ? ' AUTOINCREMENT' : ''}` : '',
+    c.notnull ? 'NOT NULL' : '',
+    c.dflt_value != null ? `DEFAULT ${c.dflt_value}` : '',
+    rules[c.name]?.check ? `CHECK (${rules[c.name].check})` : '',
+    rules[c.name]?.references ? `REFERENCES ${rules[c.name].references}` : '',
+  ].filter(Boolean).join(' '));
+  const list = names.map((n) => `"${n}"`).join(', ');
+  db.exec(`CREATE TABLE "${table}__rebuild" (${defs.join(', ')})`);
+  db.exec(`INSERT INTO "${table}__rebuild" (${list}) SELECT ${list} FROM "${table}"`);
+  db.exec(`DROP TABLE "${table}"`);
+  db.exec(`ALTER TABLE "${table}__rebuild" RENAME TO "${table}"`);
+  for (const sql of indexes) db.exec(sql);
+}
+
+// `column IN (...)`, or also NULL when the column is nullable.
+function oneOf(column: string, values: readonly string[], nullable = false) {
+  const set = `"${column}" IN (${values.map((v) => `'${v}'`).join(', ')})`;
+  return nullable ? `"${column}" IS NULL OR ${set}` : set;
+}
+
 // The migrations that free enough pages to be worth returning to the
 // filesystem. The migrator reports which entries it executed, and openDb runs
 // VACUUM when that list intersects this set.
-const RECLAIMS = new Set(['0001_drop_dead_columns', '0004_move_activity_log_to_its_own_table']);
+const RECLAIMS = new Set([
+  '0001_drop_dead_columns',
+  '0004_move_activity_log_to_its_own_table',
+  '0006_declare_foreign_keys_and_value_checks',
+]);
 
 function chain(db: Db, ctx: MigrationContext): Record<string, Migration> {
   return {
@@ -985,6 +1050,108 @@ function chain(db: Db, ctx: MigrationContext): Record<string, Migration> {
         if (!hasColumn(db, 'task', 'waiting_for')) return;
         db.exec(`UPDATE task SET is_waiting_on_user = 1 WHERE waiting_for = 'human'`);
         await kdb.schema.alterTable('task').dropColumn('waiting_for').execute();
+      },
+    },
+
+    // Foreign keys and value checks, which SQLite can only add by rebuilding a
+    // table (see rebuildTable).
+    //
+    // The foreign keys make a request's rows depend on it: deleting a task now
+    // deletes its turns, signals, threads, messages, side questions, check runs
+    // and suggestions, and through those the comments and side messages, which
+    // deleteTask used to do by hand across nine tables. A suggestion that was
+    // turned into another request has its created_task_id set to NULL when that
+    // request is deleted. A project's pull request rows and chalkboard are
+    // deleted with it; the chalkboard used to be left behind. task.project_id is
+    // deliberately not a foreign key: deleteProject deletes a project's requests
+    // through deleteTask first, which also removes their containers and
+    // workspaces, and a cascade from the project row would skip that.
+    //
+    // The checks restrict each enumerated column to the values the code writes,
+    // the same sets as the unions in rows.ts. The sets are written out here, not
+    // read from rows.ts, because a migration has to mean the same thing on every
+    // install: adding a value later is a new migration that rebuilds the table
+    // with the larger set.
+    //
+    // Rows whose parent is already gone are deleted first, since nothing can
+    // read them and the foreign key check would refuse them.
+    '0006_declare_foreign_keys_and_value_checks': {
+      async up() {
+        const LIFECYCLES = ['DRAFT', 'QUEUED', 'CLARIFYING', 'WORKING', 'AWAITING_REVIEW', 'REBASING', 'ADOPTED', 'MERGED', 'ABANDONED', 'FAILED'];
+        const AUTHORS = ['human', 'agent'];
+        const task = 'task(id) ON DELETE CASCADE';
+        db.exec('PRAGMA foreign_keys = OFF');
+        try {
+          db.exec('BEGIN');
+          try {
+            for (const t of ['thread', 'side_question', 'turn', 'signal', 'message', 'check_run', 'task_suggestion', 'task_activity_log']) {
+              db.exec(`DELETE FROM ${t} WHERE task_id NOT IN (SELECT id FROM task)`);
+            }
+            db.exec(`DELETE FROM comment WHERE thread_id NOT IN (SELECT id FROM thread)`);
+            db.exec(`DELETE FROM side_message WHERE question_id NOT IN (SELECT id FROM side_question)`);
+            db.exec(`DELETE FROM github_pr WHERE project_id NOT IN (SELECT id FROM project)`);
+            db.exec(`DELETE FROM chalkboard WHERE project_id NOT IN (SELECT id FROM project)`);
+            db.exec(`UPDATE task_suggestion SET created_task_id = NULL
+                     WHERE created_task_id IS NOT NULL AND created_task_id NOT IN (SELECT id FROM task)`);
+
+            rebuildTable(db, 'task', {
+              lifecycle: { check: oneOf('lifecycle', LIFECYCLES) },
+              abandoned_from: { check: oneOf('abandoned_from', LIFECYCLES, true) },
+              run_state: { check: oneOf('run_state', ['idle', 'running', 'blocked']) },
+              mergeability: { check: oneOf('mergeability', ['UNKNOWN', 'CLEAN', 'CONFLICTS']) },
+              phase: { check: oneOf('phase', ['building_image', 'launching'], true) },
+              vendor: { check: oneOf('vendor', ['claude', 'codex'], true) },
+              is_waiting_on_user: { check: '"is_waiting_on_user" IN (0, 1)' },
+            });
+            rebuildTable(db, 'turn', {
+              task_id: { references: task },
+              reason: { check: oneOf('reason', ['initial', 'clarify_answers', 'review_batch', 'rebase', 'human_message', 'side_question']) },
+              status: { check: oneOf('status', ['queued', 'running', 'done', 'failed']) },
+            });
+            rebuildTable(db, 'signal', { task_id: { references: task } });
+            rebuildTable(db, 'thread', {
+              task_id: { references: task },
+              anchor_side: { check: oneOf('anchor_side', ['LEFT', 'RIGHT']) },
+              status: { check: oneOf('status', ['open', 'resolved', 'outdated']) },
+              agent_action: { check: oneOf('agent_action', ['reply', 'dispute', 'resolve'], true) },
+            });
+            rebuildTable(db, 'comment', {
+              thread_id: { references: 'thread(id) ON DELETE CASCADE' },
+              author: { check: oneOf('author', AUTHORS) },
+            });
+            rebuildTable(db, 'message', {
+              task_id: { references: task },
+              author: { check: oneOf('author', AUTHORS) },
+              // 'reply' was written by the removed non-terminal reply tool. Older
+              // databases still hold such rows and the app still renders them.
+              kind: { check: oneOf('kind', ['request', 'answer', 'review', 'rebase', 'questions', 'reply', 'submission', 'commits', 'integration']) },
+            });
+            rebuildTable(db, 'side_question', { task_id: { references: task } });
+            rebuildTable(db, 'side_message', {
+              question_id: { references: 'side_question(id) ON DELETE CASCADE' },
+              author: { check: oneOf('author', AUTHORS) },
+            });
+            rebuildTable(db, 'check_run', {
+              task_id: { references: task },
+              status: { check: oneOf('status', ['pending', 'running', 'passed', 'failed', 'error']) },
+            });
+            rebuildTable(db, 'task_suggestion', {
+              task_id: { references: task },
+              created_task_id: { references: 'task(id) ON DELETE SET NULL' },
+            });
+            rebuildTable(db, 'github_pr', { project_id: { references: 'project(id) ON DELETE CASCADE' } });
+            rebuildTable(db, 'chalkboard', { project_id: { references: 'project(id) ON DELETE CASCADE' } });
+
+            const broken = db.prepare('PRAGMA foreign_key_check').all();
+            if (broken.length) throw new Error(`foreign key check failed: ${JSON.stringify(broken.slice(0, 5))}`);
+            db.exec('COMMIT');
+          } catch (e) {
+            db.exec('ROLLBACK');
+            throw e;
+          }
+        } finally {
+          db.exec('PRAGMA foreign_keys = ON');
+        }
       },
     },
   };

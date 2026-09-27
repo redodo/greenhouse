@@ -33,6 +33,13 @@ async function seedOldDb(dir: string) {
   db.exec(`CREATE TABLE IF NOT EXISTS widget (
     id TEXT PRIMARY KEY, task_id TEXT NOT NULL, turn_id TEXT, label TEXT NOT NULL,
     url TEXT NOT NULL, height INTEGER NOT NULL, created_at INTEGER NOT NULL)`);
+  // The request the message belongs to: a message needs its task row, which the
+  // foreign key on message.task_id enforces.
+  db.prepare(
+    `INSERT INTO task (id,title,request_text,base_branch,host_gitdir,project_id,session_id,
+       workspace_dir,lifecycle,run_state,created_at,updated_at)
+     VALUES ('t1','T','req','main','/tmp/host.git','proj','s1','/tmp/t1','AWAITING_REVIEW','idle',1,1)`,
+  ).run();
   db.prepare(
     `INSERT INTO message (id,task_id,author,kind,body,payload,turn_id,created_at)
      VALUES (?,?,?,?,?,?,?,?)`,

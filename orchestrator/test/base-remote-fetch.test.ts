@@ -113,7 +113,7 @@ test('changing a request’s base to a remote branch fetches that remote first',
     .prepare(
       `INSERT INTO task (id,title,request_text,base_branch,host_gitdir,project_id,session_id,
          workspace_dir,lifecycle,run_state,created_at,updated_at)
-       VALUES (?,?,?,?,?,?,?,?, 'IN_PROGRESS', 'idle', ?, ?)`,
+       VALUES (?,?,?,?,?,?,?,?, 'WORKING', 'idle', ?, ?)`,
     )
     .run('basefetch', 'T', 'req', 'main', host, 'proj', 's1', path.join(orch.config.tasksRoot, 'basefetch'), t, t);
 

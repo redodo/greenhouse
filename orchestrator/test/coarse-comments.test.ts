@@ -15,7 +15,6 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
-import Sqlite from 'better-sqlite3';
 import { Orchestrator } from '../src/orchestrator.ts';
 import { openDb } from '../src/db.ts';
 import { migrateFile } from '../src/git.ts';
@@ -67,9 +66,19 @@ function seedClone(_orch: Orchestrator, task: TaskRow, { branch = `task/${task.i
 test('a NOT NULL thread table is rebuilt into a nullable one, rows intact', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'greenhouse-rebuild-test-'));
   const dbPath = path.join(dir, 'db.sqlite');
-  // The pre-rebuild schema, exactly as it shipped: anchor_file/anchor_line
-  // NOT NULL, and anchor_start_line arriving later as an ALTER.
-  const legacy = new Sqlite(dbPath);
+  // A database from before the ledger, whose thread table has the pre-rebuild
+  // schema exactly as it shipped: anchor_file/anchor_line NOT NULL, and
+  // anchor_start_line arriving later as an ALTER. It starts as a current
+  // database so every other table exists, including the task row the thread
+  // belongs to (the foreign key on thread.task_id needs it), then the ledger is
+  // dropped so the next open runs the baseline, and its rebuild, again.
+  const legacy = await openDb(dbPath);
+  legacy.prepare(
+    `INSERT INTO task (id,title,request_text,base_branch,host_gitdir,project_id,session_id,
+       workspace_dir,lifecycle,run_state,created_at,updated_at)
+     VALUES ('t1','T','req','main','/tmp/host.git','proj','s1','/tmp/t1','AWAITING_REVIEW','idle',1,1)`,
+  ).run();
+  legacy.exec(`DROP TABLE thread`);
   legacy.exec(`CREATE TABLE thread (
     id TEXT PRIMARY KEY, task_id TEXT NOT NULL, anchor_commit TEXT NOT NULL,
     anchor_file TEXT NOT NULL, anchor_side TEXT NOT NULL, anchor_line INTEGER NOT NULL,
@@ -83,6 +92,7 @@ test('a NOT NULL thread table is rebuilt into a nullable one, rows intact', asyn
        VALUES ('old','t1','sha','src/a.js','RIGHT',12,10,14,'open','dispute',1,99)`,
     )
     .run();
+  legacy.exec(`DROP TABLE schema_migration`);
   legacy.close();
 
   const db = await openDb(dbPath);

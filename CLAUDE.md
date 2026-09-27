@@ -121,6 +121,11 @@ new entry in `chain()` plus the matching edit to `rows.ts`, never an edit to
 `SCHEMA`. Kysely's `Migrator` executes those entries, creates and writes the
 `schema_migration` ledger, and makes `openDb` async, which is why an
 Orchestrator is constructed with `await Orchestrator.open(…)` rather than `new`.
+A request's rows are deleted with it through foreign keys, and each enumerated
+column has a `CHECK` constraint matching its union in `rows.ts`. SQLite can add
+neither without rebuilding the table, so adding a value to one of those unions
+needs a migration that calls `rebuildTable` in `db.ts`, restating that table's
+existing constraints along with the new set.
 
 The host provides `rg` for codebase text search and `gh` for GitHub pull request
 listing. Each feature reports when its binary is absent. `scc` is installed in

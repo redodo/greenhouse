@@ -83,7 +83,7 @@ test('the migration rewrites every column a compose box can reach', async () => 
   db.prepare(`INSERT INTO message (id,task_id,author,kind,body,created_at) VALUES (?,?,?,?,?,?)`)
     .run('m1', 't1', 'human', 'request', body, t);
   db.prepare(`INSERT INTO thread (id,task_id,anchor_commit,anchor_side,status,created_at) VALUES (?,?,?,?,?,?)`)
-    .run('th1', 't1', 'abc', 'new', 'open', t);
+    .run('th1', 't1', 'abc', 'RIGHT', 'open', t);
   db.prepare(`INSERT INTO comment (id,thread_id,author,body,created_at) VALUES (?,?,?,?,?)`)
     .run('c1', 'th1', 'human', body, t);
   db.prepare(

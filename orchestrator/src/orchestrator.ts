@@ -14,14 +14,15 @@ import type { Database } from './schema.ts';
 import type { LspQueryParams } from './lsp.ts';
 import type {
   Author,
-  Side,
+  CheckStatus,
   Lifecycle,
   Mergeability,
-  TurnReason,
-  CheckStatus,
+  MessageKind,
   ProjectRow,
+  Side,
   SideQuestionRow,
   TaskRow,
+  TurnReason,
   TurnRow,
 } from './rows.ts';
 import {
@@ -1523,7 +1524,6 @@ export class Orchestrator extends EventEmitter {
     fs.rmSync(path.join(this.config.lspTreesRoot, `cb-${id}`), { recursive: true, force: true });
     await this.lsp.closeProjectPrs(id).catch(() => {});
     fs.rmSync(path.join(this.config.lspTreesRoot, `pr-${id}`), { recursive: true, force: true });
-    this.db.run(q.deleteFrom('github_pr').where('project_id', '=', id));
     this._githubRemotes.delete(project.host_gitdir);
     this._prLists.delete(id);
     // Drop this project's own persistent state (currently just its Claude Code
@@ -2679,8 +2679,12 @@ export class Orchestrator extends EventEmitter {
   // chalkboard should leave the DB as it was before anyone drew on it. The
   // renderer sends null for an empty board, so deciding that stays with the side
   // that understands the format.
+  //
+  // A project that no longer exists (deleted from another window) has nowhere to
+  // keep a board, and the foreign key on chalkboard.project_id refuses the row,
+  // so saving to one does nothing.
   saveChalkboard(projectId: string, data: string | null) {
-    if (!projectId) return;
+    if (!projectId || !this.getProject(projectId)) return;
     const board = typeof data === 'string' ? data : '';
     if (!board) {
       this.db.run(q.deleteFrom('chalkboard').where('project_id', '=', projectId));
@@ -2940,7 +2944,11 @@ export class Orchestrator extends EventEmitter {
 
   // Append one time-stamped message to the task's linear conversation. Agent
   // messages pass turnId so the UI can attach that turn's activity to the reply.
-  addMessage(taskId: string, { author, kind, body, payload, turnId, ts }: any) {
+  addMessage(
+    taskId: string,
+    { author, kind, body, payload, turnId, ts }:
+      { author: Author; kind: MessageKind; body?: string; payload?: unknown; turnId?: string | null; ts?: number },
+  ) {
     const id = randomUUID().slice(0, 8);
     this.db.run(
       q.insertInto('message').values({
@@ -6802,6 +6810,9 @@ export class Orchestrator extends EventEmitter {
   // ---- signal → state transition (mcp-contract.md §6) ----------------------
 
   applySignal(taskId: string, signal: Signal) {
+    // A request deleted while its container was still writing has nothing left
+    // to apply a signal to, and the signal row's foreign key would refuse it.
+    if (!this.getTask(taskId)) return;
     // The attachment pass reads one named free-text field per tool, and each
     // handler below reads its own; both go through the payload as a plain bag
     // of fields, which is what the discriminated union is narrowed *from*.
@@ -7584,45 +7595,25 @@ export class Orchestrator extends EventEmitter {
       this.deleting.delete(taskId);
       throw e;
     }
-    // Every child of the request, deepest first: a comment hangs off a thread
-    // and a side message off a side question, so those two go before their
-    // parents. No foreign keys are declared, so this cascade is the whole of it.
-    const threadIds = this.db.all(q.selectFrom('thread').select('id').where('task_id', '=', taskId));
-    for (const { id } of threadIds) {
-      this.db.run(q.deleteFrom('comment').where('thread_id', '=', id));
-    }
-    this.db.run(q.deleteFrom('thread').where('task_id', '=', taskId));
-    const questionIds = this.db.all(
-      q.selectFrom('side_question').select('id').where('task_id', '=', taskId),
-    );
-    for (const { id } of questionIds) {
-      this.db.run(q.deleteFrom('side_message').where('question_id', '=', id));
-    }
-    this.db.run(q.deleteFrom('side_question').where('task_id', '=', taskId));
-    for (const table of ['message', 'signal', 'check_run', 'turn'] as const) {
-      this.db.run(q.deleteFrom(table).where('task_id', '=', taskId));
-    }
-    // Suggestions this task made die with it. Suggestions this task was ITSELF
-    // spun off from (another task's suggestion whose created_task_id points
-    // here) get un-linked instead of deleted, so that originating comment/
-    // message offers its "Create request" button again rather than a link to
-    // a task that no longer exists.
-    this.db.run(q.deleteFrom('task_suggestion').where('task_id', '=', taskId));
+    // Suggestions this task was itself created from (another task's suggestion
+    // whose created_task_id points here) are read before the delete, so their
+    // requests can be told the suggestion changed: the delete sets their
+    // created_task_id to NULL, and the originating comment or message then
+    // offers its "Create request" button again rather than a link to a task
+    // that no longer exists.
     const spunFrom = this.db.all(
       q.selectFrom('task_suggestion').select(['id', 'task_id', 'comment_id'])
         .where('created_task_id', '=', taskId),
     );
-    if (spunFrom.length) {
-      this.db.run(
-        q.updateTable('task_suggestion').set({ created_task_id: null })
-          .where('created_task_id', '=', taskId),
-      );
-      for (const s of spunFrom) {
-        this.emit('task_suggestion:updated', { taskId: s.task_id, suggestion: this.getTaskSuggestion(s.id) });
-        if (s.comment_id) this.emit('thread:updated', { taskId: s.task_id, threadId: s.comment_id });
-      }
-    }
+    // One statement: every row that belongs to the request (turns, signals,
+    // threads and their comments, messages, side questions and their messages,
+    // check runs, its own suggestions, its activity log) is deleted through the
+    // foreign keys that 0006_declare_foreign_keys_and_value_checks declared.
     this.db.run(q.deleteFrom('task').where('id', '=', taskId));
+    for (const s of spunFrom) {
+      this.emit('task_suggestion:updated', { taskId: s.task_id, suggestion: this.getTaskSuggestion(s.id) });
+      if (s.comment_id) this.emit('thread:updated', { taskId: s.task_id, threadId: s.comment_id });
+    }
     this.reclaimAttachments(attachmentNames); // after the rows, so the check sees what survives
     this.bulkRevs.delete(taskId); // nothing left to withhold a column from
     this.deleting.delete(taskId); // the row is gone; getTask now guards on its own

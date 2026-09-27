@@ -89,6 +89,6 @@ test('an unknown project is a no-op, not a crash', async () => {
   const { orch } = await makeOrch([]);
   orch.saveChalkboard('', board(10));
   orch.saveChalkboard('nope', board(10));
-  assert.equal(orch.getChalkboard('nope'), board(10)); // no FK: an orphan row is harmless
+  assert.equal(orch.getChalkboard('nope'), null); // no project, so nothing is stored for it
   assert.equal(orch.getChalkboard('missing'), null);
 });
