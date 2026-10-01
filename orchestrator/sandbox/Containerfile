@@ -250,9 +250,16 @@ ENTRYPOINT ["/usr/local/bin/entrypoint-base.sh"]
 # pin rebuilds this step, an unchanged one reuses it. Empty = no pin resolved
 # yet (registry unreachable), which installs an unpinned `latest` and the next
 # build re-resolves.
+#
+# The package's `claude` is a placeholder that its postinstall replaces with the
+# native binary from a platform optional dependency. npm treats a failed optional
+# download as a warning, so the install can succeed and leave the placeholder,
+# which then fails every turn with "exec format error". Running the CLI fails
+# the build instead of caching that layer under the pin.
 FROM base AS claude
 ARG CLAUDE_CODE_VERSION=
-RUN npm install -g "@anthropic-ai/claude-code${CLAUDE_CODE_VERSION:+@$CLAUDE_CODE_VERSION}"
+RUN npm install -g "@anthropic-ai/claude-code${CLAUDE_CODE_VERSION:+@$CLAUDE_CODE_VERSION}" \
+    && claude --version
 COPY entrypoint-claude.sh /usr/local/bin/entrypoint-claude.sh
 RUN chmod +x /usr/local/bin/entrypoint-claude.sh
 ENTRYPOINT ["/usr/local/bin/entrypoint-claude.sh"]
