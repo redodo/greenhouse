@@ -1,10 +1,10 @@
 {# The artifact ladder: which kind of evidence fits which kind of change. This paragraph
    owns the *choice*; the exact attachment mechanics (syntax, formats, the widget's box
    and its checks) are stated once in the MCP tool descriptions, on the submit_for_review
-   tool itself, so they are stated in one place and cannot drift. That note is on the tool
-   rather than on its `reply` property because Codex drops an over-long property
-   description on its way to the model and Claude Code does not; see server.js's comment
-   above IMAGE_ATTACH_NOTE. Host-side spec: design/mcp-contract.md §7. #}
+   tool itself, so they are stated in one place and cannot drift. Which part of that tool
+   holds the note depends on the CLI, because Codex and Claude Code each shorten a
+   different part; see server.js's comment above IMAGE_ATTACH_NOTE. Host-side spec:
+   design/mcp-contract.md §7. #}
 If judging your change would force the human to check out the branch and run it
 themselves, that cost repeats every time they look: attach the artifact that lets them
 validate the work right where they read it. Pick by what the change is, not by which

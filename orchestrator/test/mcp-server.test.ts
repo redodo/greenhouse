@@ -259,8 +259,10 @@ test('add_comment: a coarse anchor passes, a malformed one is refused', async ()
   assert.deepEqual(signalTypes(), ['add_comment', 'add_comment', 'add_comment']);
 });
 
-// One tools/list against a fresh server, returning the tools as the CLI reads them.
-function listTools() {
+// One tools/list against a fresh server, returning the tools as the CLI reads
+// them. `client` is the clientInfo name the CLI sends in `initialize`; without
+// one the server answers with the shape it gives Codex.
+function listTools(client?: string) {
   return new Promise<any[]>((resolve, reject) => {
     const p = spawn('node', [serverJs], {
       env: { ...process.env, SIGNAL_FILE: signalFile(), TASK_ID: 'task1' },
@@ -279,6 +281,10 @@ function listTools() {
       }
     });
     p.on('error', reject);
+    if (client) {
+      const clientInfo = { name: client, version: '0.0.0' };
+      p.stdin!.write(JSON.stringify({ jsonrpc: '2.0', id: 0, method: 'initialize', params: { clientInfo } }) + '\n');
+    }
     p.stdin!.write(JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} }) + '\n');
   });
 }
@@ -288,9 +294,9 @@ function listTools() {
 // its `exec` sandbox with every property description as a `//` comment, and it
 // drops the comments from a declaration that comes out too large. On
 // codex-cli 0.153.4 the cutoff sits just under 4,900 characters of description
-// text for one tool. Claude Code passes the schema through untouched, so an
-// over-long description reads fine in a Claude task and silently reaches no
-// Codex one: that is exactly how the attachment mechanics, then a 5,198
+// text for one tool. Claude Code passes property descriptions through
+// unchanged, so an over-long description reads fine in a Claude task and
+// silently reaches no Codex one: that is exactly how the attachment mechanics, then a 5,198
 // character description on submit_for_review's `reply`, came to be invisible to
 // every Codex task while the turn prompt told it to attach a review artifact.
 // Anything that long belongs in the tool's own description, which is not
@@ -298,7 +304,7 @@ function listTools() {
 // the measured cutoff, so a description growing toward it is caught here rather
 // than by a reviewer wondering where the screenshots went.
 test('no property description is long enough for Codex to drop the declaration', async () => {
-  const tools = await listTools();
+  const tools = await listTools('codex-mcp-client');
   const budget = 2400;
   for (const tool of tools) {
     let total = 0;
@@ -315,4 +321,28 @@ test('no property description is long enough for Codex to drop the declaration',
       `${tool.name}'s property descriptions total ${total} characters; move them to the tool description`,
     );
   }
+});
+
+// Claude Code shortens the other half of a tool: it cuts every MCP tool
+// description at 2,048 characters and appends "… [truncated]", measured on
+// 2.1.220 through 2.1.287. With the attachment mechanics on submit_for_review's
+// description, a Claude task read them up to terminal recordings and never saw
+// widgets, live demos or doc links; agents then linked widget bundles as plain
+// files and sized them without knowing the box. For Claude Code the mechanics
+// are on the `reply` property instead, which it passes through whole.
+test('Claude Code gets every tool description whole, and the mechanics on `reply`', async () => {
+  const tools = await listTools('claude-code');
+  for (const tool of tools) {
+    assert.ok(
+      tool.description.length <= 2048,
+      `${tool.name}'s description is ${tool.description.length} characters; Claude Code truncates past 2048`,
+    );
+  }
+  const submit = tools.find((t) => t.name === 'submit_for_review');
+  assert.match(submit.inputSchema.properties.reply.description, /widget:/);
+  assert.match(submit.inputSchema.properties.reply.description, /demo:/);
+  // Codex is unchanged: the mechanics stay on its tool description.
+  const codex = (await listTools('codex-mcp-client')).find((t) => t.name === 'submit_for_review');
+  assert.match(codex.description, /widget:/);
+  assert.doesNotMatch(codex.inputSchema.properties.reply.description, /widget:/);
 });

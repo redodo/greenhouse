@@ -158,30 +158,35 @@ const DEMO_MAX_BYTES = DEMO_MAX_MB * 1024 * 1024;
 const GZIP_MAGIC = [0x1f, 0x8b];
 const TAR_MAGIC_OFF = 257;
 
-// The full attachment mechanics, stated ONCE, in submit_for_review's own tool
-// description (the tool artifacts most often land on); every other free-text
-// field points there with ATTACH_LIKE_REPLY below. One statement instead of six
-// because the whole TOOLS array reaches the model in a single tools/list reply,
-// where a cross-reference is readable at the same moment: the wording cannot
-// drift between fields, and the list stops paying ~500 words five extra times
-// per session. The detail that keeps costing agents work when it goes missing:
-// **`.svg` is a first-class attachment type**, so a diagram or any other
-// vector artwork is attached as the SVG file itself. Every field used to name
-// only `.png`, which read as "raster only" and had agents rendering an SVG
-// they already had through a browser just to attach a screenshot of it.
+// The full attachment mechanics, stated ONCE, on submit_for_review (the tool
+// artifacts most often land on); every other free-text field points there with
+// ATTACH_LIKE_REPLY below. One statement instead of six because the whole TOOLS
+// array reaches the model in a single tools/list reply, where a cross-reference
+// is readable at the same moment: the wording cannot drift between fields, and
+// the list stops paying ~500 words five extra times per session. The detail that
+// keeps costing agents work when it goes missing: **`.svg` is a first-class
+// attachment type**, so a diagram or any other vector artwork is attached as the
+// SVG file itself. Every field used to name only `.png`, which read as "raster
+// only" and had agents rendering an SVG they already had through a browser just
+// to attach a screenshot of it.
 //
-// It is on the TOOL and not on the `reply` property because a property
-// description this long does not reach a Codex model at all. Codex runs MCP
-// tools in code mode: it renders each one as a TypeScript declaration for its
-// `exec` sandbox, writing every property description as a `//` comment above
-// the field, and it drops the comments from any declaration that comes out too
-// large. Measured on codex-cli 0.153.4, a single property description of about
-// 4,900 characters is already over that limit, and this note is longer. Claude
-// Code passes the JSON Schema through untouched, so the note used to reach a
-// Claude task and no Codex task: Codex was told by the turn prompt to attach a
-// review artifact and had no description anywhere of how to do it. A tool
-// description is not rendered into that declaration and is never truncated, so
-// both CLIs deliver this in full from here.
+// Where on the tool depends on the CLI asking (toolsFor), because each CLI
+// shortens a different part of a tool and this note is over both limits:
+//
+//  - Codex runs MCP tools in code mode: it renders each one as a TypeScript
+//    declaration for its `exec` sandbox, writing every property description as
+//    a `//` comment above the field, and it drops the comments from any
+//    declaration that comes out too large (about 4,900 characters of property
+//    text, measured on codex-cli 0.153.4). Its tool descriptions are never
+//    truncated, so for Codex the note is on the tool description.
+//  - Claude Code cuts every MCP tool description at 2,048 characters and
+//    appends "… [truncated]" (measured on 2.1.220 through 2.1.287 by capturing
+//    the request it posts), while passing property descriptions through
+//    unchanged. On the tool description a Claude task read the note up to the
+//    terminal recordings and never saw widgets, live demos or doc links, so for
+//    Claude Code the note is on the `reply` property.
+//
+// test/mcp-server.test.ts holds each shape to its CLI's limit.
 const IMAGE_ATTACH_NOTE =
   'The `reply` may include an image as a plain Markdown image pointing at an absolute path to a file in ' +
   'your container — `![state](/workspace/repo/.agent/state.png)` or `![state](/tmp/state.png)`; ' +
@@ -241,8 +246,8 @@ const IMAGE_ATTACH_NOTE =
   'the reply itself, not behind a link. A doc outside the checkout (e.g. /tmp) is rejected — the ' +
   'human has to be able to find the same file in the diff.';
 
-// What every free-text field says in place of the note above, submit_for_review's
-// `reply` included: the note is on that tool, not on any one field.
+// What every other free-text field says in place of the note above, which is on
+// submit_for_review (its description or its `reply`, depending on the CLI).
 const ATTACH_LIKE_REPLY =
   'Free-text: images, clips, terminal recordings, Excalidraw scenes, widget demos and live ' +
   'demos all attach here exactly as described on the `submit_for_review` tool (a plain ' +
@@ -944,6 +949,24 @@ function findRequests(args) {
 // --- Tool definitions (schemas mirror design/mcp-contract.md §4) ------------
 const TERMINAL = new Set(['ask_human', 'submit_for_review', 'answer_side_question']);
 
+const SUBMIT_DESCRIPTION =
+  'Hand off the branch for review. Put your sign-off message to the human in the `reply` ' +
+  'field here, along with whatever review artifact lets them judge the change in place; a ' +
+  'change whose interactivity is the whole point wants a live demo attached as a tar archive ' +
+  'with the `demo:` scheme. A long write-up that would bloat the reply belongs in a Markdown ' +
+  'file in the repo instead: commit it on the branch, link it ' +
+  '(`[Design notes](design/notes.md)`), and the human opens it rendered in a side sheet. ' +
+  'Terminal: this ends your turn — stop immediately after it returns, and do not call it (or ' +
+  'any other tool) again.';
+const REPLY_DESCRIPTION =
+  'Conversational reply addressed directly to the human, posted as your comment in ' +
+  'the request conversation; the turn that asked you to submit says what this ' +
+  'reply\'s job is. Speak to them ("I did X because Y — take a look at ' +
+  'Z"); the diff and commits carry the detail, so a reply that ' +
+  'restates them spends their attention twice. Free-text: images, clips, terminal ' +
+  'recordings, Excalidraw scenes, widget demos, live demos and Markdown docs all ' +
+  'attach here, ';
+
 const TOOLS = [
   {
     name: 'ask_human',
@@ -985,30 +1008,14 @@ const TOOLS = [
   },
   {
     name: 'submit_for_review',
-    description:
-      'Hand off the branch for review. Put your sign-off message to the human in the `reply` ' +
-      'field here, along with whatever review artifact lets them judge the change in place; a ' +
-      'change whose interactivity is the whole point wants a live demo attached as a tar archive ' +
-      'with the `demo:` scheme. A long write-up that would bloat the reply belongs in a Markdown ' +
-      'file in the repo instead: commit it on the branch, link it ' +
-      '(`[Design notes](design/notes.md)`), and the human opens it rendered in a side sheet. ' +
-      'Terminal: this ends your turn — stop immediately after it returns, and do not call it (or ' +
-      'any other tool) again.\n\n' +
-      IMAGE_ATTACH_NOTE,
+    description: SUBMIT_DESCRIPTION + '\n\n' + IMAGE_ATTACH_NOTE,
     inputSchema: {
       type: 'object',
       required: ['base_branch', 'reason'],
       properties: {
         reply: {
           type: 'string',
-          description:
-            'Conversational reply addressed directly to the human, posted as your comment in ' +
-            'the request conversation; the turn that asked you to submit says what this ' +
-            'reply\'s job is. Speak to them ("I did X because Y — take a look at ' +
-            'Z"); the diff and commits carry the detail, so a reply that ' +
-            'restates them spends their attention twice. Free-text: images, clips, terminal ' +
-            'recordings, Excalidraw scenes, widget demos, live demos and Markdown docs all ' +
-            "attach here, exactly as this tool's own description spells out.",
+          description: REPLY_DESCRIPTION + "exactly as this tool's own description spells out.",
         },
         base_branch: { type: 'string' },
         reason: { enum: ['initial', 'addressed_comments', 'rebased'] },
@@ -1303,6 +1310,38 @@ function callTool(name, args) {
 function send(obj) {
   process.stdout.write(JSON.stringify(obj) + '\n');
 }
+// The MCP client that started this server, from the `initialize` request's
+// clientInfo: `claude-code` for Claude Code, `codex-mcp-client` for Codex.
+let clientName = '';
+
+// The tool list as one CLI should receive it. The two CLIs shorten different
+// parts of a tool (see the comment above IMAGE_ATTACH_NOTE), so the attachment
+// note goes where the asking CLI delivers it whole: on the tool description by
+// default, which is where Codex reads it, and on submit_for_review's `reply`
+// property for Claude Code, which cuts every tool description at 2,048
+// characters but passes property descriptions through unchanged.
+function toolsFor(client) {
+  if (client !== 'claude-code') return TOOLS;
+  return TOOLS.map((tool) => {
+    if (tool.name !== 'submit_for_review') return tool;
+    const { properties } = tool.inputSchema;
+    return {
+      ...tool,
+      description: SUBMIT_DESCRIPTION,
+      inputSchema: {
+        ...tool.inputSchema,
+        properties: {
+          ...properties,
+          reply: {
+            ...properties.reply,
+            description: REPLY_DESCRIPTION + 'as follows.\n\n' + IMAGE_ATTACH_NOTE,
+          },
+        },
+      },
+    };
+  });
+}
+
 function reply(id, result) {
   send({ jsonrpc: '2.0', id, result });
 }
@@ -1314,6 +1353,7 @@ function handle(msg) {
   const { id, method, params } = msg;
   switch (method) {
     case 'initialize':
+      clientName = String((params && params.clientInfo && params.clientInfo.name) || '');
       return reply(id, {
         protocolVersion: PROTOCOL_VERSION,
         capabilities: { tools: {} },
@@ -1324,7 +1364,7 @@ function handle(msg) {
     case 'ping':
       return reply(id, {});
     case 'tools/list':
-      return reply(id, { tools: TOOLS });
+      return reply(id, { tools: toolsFor(clientName) });
     case 'tools/call':
       try {
         return reply(id, callTool(params && params.name, params && params.arguments));

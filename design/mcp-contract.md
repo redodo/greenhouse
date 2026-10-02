@@ -574,17 +574,25 @@ shared `IMAGE_ATTACH_NOTE`) say explicitly that `svg` is a supported type and th
 zooms in (`ImageModal`). Prior wording only ever showed `.png` examples, and agents duly
 rendered SVGs they already had through a browser to screenshot them.
 
-**Where that note is stated matters, because the two CLIs deliver a tool differently.** It sits
-in `submit_for_review`'s own **tool description**, and every free-text field points there rather
-than repeating it. It was on the `reply` property until an audit of why Codex tasks attached no
-artifacts: Claude Code hands the model the MCP JSON Schema untouched, but Codex runs MCP tools in
-code mode, rendering each one as a TypeScript declaration for its `exec` sandbox with every
-property description as a `//` comment, and it drops the comments from a declaration that comes
-out too large. Measured against codex-cli 0.153.4, one property description of about 4,900
-characters is already over that limit and this note is longer, so the entire menu of artifact
-kinds reached a Claude task and no Codex task, while the turn prompt told both to attach one.
-A tool description is not rendered into that declaration and survives whole, so keep the
-mechanics there and keep each property description short.
+**Where that note is stated matters, because the two CLIs each shorten a different part of a
+tool.** It is stated once, on `submit_for_review`, and every free-text field points there rather
+than repeating it. Codex runs MCP tools in code mode, rendering each one as a TypeScript
+declaration for its `exec` sandbox with every property description as a `//` comment, and it
+drops the comments from a declaration that comes out too large: measured against codex-cli
+0.153.4, about 4,900 characters of property text is over that limit, and this note is longer.
+Codex never truncates a tool description. Claude Code does the opposite: it cuts every MCP tool
+description at 2,048 characters and appends "… [truncated]" (measured on 2.1.220 through 2.1.287),
+and passes property descriptions through unchanged.
+
+So the server reads the `clientInfo.name` of the `initialize` request and places the note where
+that CLI delivers it whole: on the **tool description** by default, which is what Codex
+(`codex-mcp-client`) gets, and on the **`reply` property** for Claude Code (`claude-code`).
+The note was first on `reply` for both, which left Codex tasks with no description of how to
+attach anything; it was then moved to the tool description for both, which left Claude tasks
+reading it only as far as terminal recordings, so they linked widget bundles as plain files and
+built them without knowing the frame's size. `test/mcp-server.test.ts` holds each shape to its
+CLI's limit: every other tool description stays under 2,048 characters, and every property
+description under half the Codex cutoff.
 
 Whatever is attached is looked at in **the human's own light or dark mode**, which the agent
 otherwise has no way to know — so the guardrails name it: `Orchestrator#turnPrompt` reads
