@@ -93,7 +93,21 @@ type PsEntry = {
   Status?: string;
   Image?: string;
   StartedAt?: number;
+  // Unix seconds on podman 6, an RFC 3339 timestamp on some earlier versions.
+  Created?: number | string;
 };
+
+// `Created` either way, in unix seconds, or null when podman answered with
+// neither. Null is what makes the boot sweep keep the container, so a field
+// shape nobody here anticipated costs a leftover rather than a live container.
+function createdSeconds(value: number | string | undefined): number | null {
+  if (typeof value === 'number') return value;
+  if (typeof value === 'string') {
+    const ms = Date.parse(value);
+    if (!Number.isNaN(ms)) return Math.floor(ms / 1000);
+  }
+  return null;
+}
 
 // Every running or paused container this install created, in the order podman
 // lists them. `fallback` is asked about a container that has no labels of ours,
@@ -130,4 +144,41 @@ export async function listRunningContainers(
     });
   }
   return rows;
+}
+
+// One container podman holds, as the boot sweep for leftovers needs it
+// (Orchestrator#reapUnclaimedState). `ref` is null for a container that carries
+// none of our labels, which that sweep matches by name instead, so this listing
+// cannot be narrowed to our labels the way the overview's is.
+export type ExistingContainer = {
+  name: string;
+  ref: ContainerRef | null;
+  // When podman says the container was created, in unix seconds, or null when it
+  // reported no creation time. The sweep refuses to remove a container it cannot
+  // date, because the test that keeps it from removing one this process just
+  // started is that the container predates the process.
+  createdAt: number | null;
+};
+
+// Every container on this podman, running or not, ours or not. `podman ps -a`
+// rather than the overview's status filters: what a sweep is looking for is
+// exactly the stopped and exited ones, and a container of ours that no longer
+// has an owner is as likely to have exited as to still be running.
+export async function listAllContainers(): Promise<ExistingContainer[]> {
+  const { code, out, err } = await run(['ps', '-a', '--format', 'json']);
+  if (code !== 0) throw new Error(`podman ps failed: ${err.trim() || `exited ${code}`}`);
+  let entries: PsEntry[];
+  try {
+    entries = JSON.parse(out || '[]') as PsEntry[];
+  } catch {
+    throw new Error('podman ps did not answer JSON');
+  }
+  if (!Array.isArray(entries)) return [];
+  return entries
+    .filter((e) => e.Names?.[0])
+    .map((e) => ({
+      name: e.Names![0],
+      ref: refFromLabels(e.Labels),
+      createdAt: createdSeconds(e.Created),
+    }));
 }

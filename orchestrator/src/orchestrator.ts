@@ -117,7 +117,7 @@ import {
   fetchRemotesFor,
 } from './git.ts';
 import { countTree } from './scc.ts';
-import { labelArgs, listRunningContainers } from './containers.ts';
+import { labelArgs, listAllContainers, listRunningContainers } from './containers.ts';
 import type { RunningContainer } from './containers.ts';
 import { distillLog } from './activity.ts';
 import type { SQLInputValue } from 'node:sqlite';
@@ -1091,9 +1091,20 @@ export class Orchestrator extends EventEmitter {
     this.resumeContainerIdleStops(); // ...and bound the containers it left behind
     // ...finish the teardowns a previous run did not, and collect the Live
     // Revision images it left. Both are disk work nothing at boot waits on.
-    this.finishInterruptedTeardowns().catch((e) => {
-      process.stderr.write(`[teardown] boot sweep failed: ${e?.stack || e}\n`);
-    });
+    this.finishInterruptedTeardowns()
+      // ...then the containers, cache volumes and directories that no request
+      // claims at all, which the teardown retry cannot see because it reads the
+      // task table and these are what a deleted row, a crash or the rebrand left
+      // with no row to be found from. After rather than alongside: both remove
+      // containers, and podman serializes those on its storage lock, so two
+      // streams of them would only hold each other up.
+      .catch((e) => {
+        process.stderr.write(`[teardown] boot sweep failed: ${e?.stack || e}\n`);
+      })
+      .then(() => this.reapUnclaimedState())
+      .catch((e) => {
+        process.stderr.write(`[reap] boot sweep failed: ${e?.stack || e}\n`);
+      });
     this.liveRevisions.reapLeftovers(this.liveRevisionImageTimeoutMs()).catch((e) => {
       process.stderr.write(`[live-revision] boot sweep failed: ${e?.stack || e}\n`);
     });
@@ -3065,12 +3076,17 @@ export class Orchestrator extends EventEmitter {
   // The LSP "source" (lsp.ts) for a task's reviewed tree. Container/cache names
   // are derived from the task id rather than stored, so renaming the scheme
   // (`adoption-lsp-<id>` → `greenhouse-lsp-<id>`) leaves any container created
-  // under the old name unmatched: it is neither reused nor torn down, and has to
-  // be removed by hand once. Cheap by design — an LSP container is a rebuildable
-  // cache, not state — but it is the one place the rename orphans something.
+  // under the old name unmatched: nothing reuses it and no teardown derives its
+  // name to remove it. Cheap by design — an LSP container is a rebuildable
+  // cache, not state — but it is the one place the rename orphans something, and
+  // what collects those now is reapUnclaimedState, which matches the old prefix
+  // by name precisely because nothing here produces it any more.
   // hostDir is resolved lazily (may materialize a finished task's tree),
   // so use taskLspNames — not this — where only the names are needed (teardown).
-  taskLspNames(task: TaskRow) {
+  // Takes the id alone rather than a whole row, because the boot sweep
+  // (finishInterruptedTeardowns) asks for these names about a row it selected
+  // only three columns of.
+  taskLspNames(task: Pick<TaskRow, 'id'>) {
     return {
       key: `task:${task.id}`,
       containerName: `greenhouse-lsp-${task.id}`,
@@ -7139,7 +7155,10 @@ export class Orchestrator extends EventEmitter {
   // (design/container-disk-usage.md). A finished request's clone and container
   // hold nothing the app reads (the work is in the host repo, the activity feed
   // was snapshotted at integration), so what deferDestroyTask promised is
-  // finished here on the next boot. Sequential, not parallel: each `podman rm`
+  // finished here on the next boot. The language-server cache volume and the
+  // materialized review tree are owed by the same teardown and tested for the
+  // same way, but they are not only left behind by a teardown that was
+  // interrupted — see the comment on the volume listing below. Sequential, not parallel: each `podman rm`
   // deletes a whole writable layer, and podman serializes them on its storage
   // lock anyway, so running them together would only hold the boot's other
   // podman calls behind all of them at once. Returns how many it retried.
@@ -7154,8 +7173,28 @@ export class Orchestrator extends EventEmitter {
     // alone.
     const { code, out } = await run(['ps', '-a', '--format', '{{.Names}}']);
     const containers = new Set(code === 0 ? out.split('\n') : []);
+    // The language server's index volume is the third thing a teardown owes, and
+    // the one that outlives the other two. A finished request's cache volume is
+    // not only what a teardown interrupted midway leaves: a review peek works on
+    // a request after it is integrated, materializing the reviewed tree and
+    // indexing it, and every teardown that could reclaim what the peek created
+    // is one that spares the cache on purpose — the idle sweep and app shutdown
+    // both pass keepCache, because re-indexing a tree is slow and the volume is
+    // only disk. So a volume created after the teardown ran had nothing left
+    // that would ever remove it, which is how one install reached 92 of them.
+    // Asking about it here is what gives it the same bound as the clone and the
+    // container: destroyTask runs again, and its lsp.close drops the volume.
+    const { code: volumeCode, out: volumeOut } = await run(['volume', 'ls', '--format', '{{.Name}}']);
+    const volumes = new Set(volumeCode === 0 ? volumeOut.split('\n') : []);
     const pending = finished.filter(
-      (t) => fs.existsSync(t.workspace_dir) || (t.container != null && containers.has(t.container)),
+      (t) =>
+        fs.existsSync(t.workspace_dir) ||
+        (t.container != null && containers.has(t.container)) ||
+        volumes.has(this.taskLspNames(t).cacheVol) ||
+        // The reviewed revision the peek checked out to index, which
+        // removeTaskRevision drops and a later peek rebuilds, for the same
+        // reason and with the same consequence as the cache volume above.
+        fs.existsSync(path.join(this.config.lspTreesRoot, t.id)),
     );
     for (const { id } of pending) {
       await this.destroyTask(id).catch((e) => {
@@ -7163,6 +7202,152 @@ export class Orchestrator extends EventEmitter {
       });
     }
     return pending.length;
+  }
+
+  // Podman state and on-disk trees that no request claims any more. This is not
+  // the interrupted teardown the sweep above retries, where a row still names
+  // what was left behind. Three things produce it:
+  //
+  //   - **A process that died rather than quit.** A language server, Live
+  //     Revision or demo container is detached and holds no process of ours, and
+  //     every one of them is removed when the app shuts down cleanly
+  //     (LspManager#closeAll, LiveRevisionManager#stopAll). Nothing in a new
+  //     process reaches one that a previous process started, so a container of
+  //     those kinds existing at boot is one that outlived a crash.
+  //   - **A removal that failed under a request that then went away.**
+  //     destroyTask reports a failed `podman rm` and carries on, and deleteTask
+  //     removes the row afterwards either way, so the container is left with
+  //     nothing naming it and nothing able to try again. A workspace clone and a
+  //     materialized review tree are left the same way.
+  //   - **The rebrand.** Container and volume names used to be built with an
+  //     `adoption-` prefix. Runtime state under `~/.adoption` is still read
+  //     (config.ts's resolveHomeDir), but no name this code derives carries that
+  //     prefix any more, so anything still wearing one is unreachable by
+  //     construction. This was recorded next to taskLspNames as a cleanup to do
+  //     by hand once, which is to say it never happened: one install still held
+  //     66 of the old cache volumes and eleven of the old images.
+  //
+  // What counts as ours is read conservatively, because this podman is the
+  // human's own and holds their containers too. A container is identified by the
+  // labels every one of ours is created with (containers.ts), and the only
+  // containers matched by name instead are language-server ones, whose name no
+  // other kind shares and whose entire content is a rebuildable index. Returns
+  // what it removed, for the boot log.
+  // Whether a name keyed by a task id — a language-server cache volume's suffix,
+  // or a directory under either per-request root — belongs to a request this
+  // install no longer holds. The Codebase tab's checkouts and caches and a pull
+  // request review's are keyed by *project* rather than by request (`cb-<project
+  // id>`, `pr-<project id>`), so the absence of a task row says nothing about
+  // them. They are not swept here at all: there is one per project rather than
+  // one per thing browsed, deleteProject is what removes them, and they are what
+  // makes the first peek after a restart fast.
+  _unclaimedByTask(id: string, taskIds: Set<string>) {
+    if (id.startsWith('cb-') || id.startsWith('pr-')) return false;
+    return !taskIds.has(id);
+  }
+
+  async reapUnclaimedState() {
+    // Names are built from a task id, so the empty id yields exactly the prefix
+    // each one starts with. Derived rather than written out again, so a change to
+    // the naming scheme cannot leave this sweep matching the old one — which is
+    // the mistake the rebrand made.
+    const { containerName: LSP_CONTAINER, cacheVol: LSP_CACHE } = this.taskLspNames({ id: '' });
+    const LEGACY = 'adoption-';
+    // A container created after this process started belongs to this run: the
+    // app answers commands while start() is still working, so a peek can launch
+    // a language server before this sweep's listing comes back.
+    const bootedAt = Date.now() - process.uptime() * 1000;
+
+    const claimed = new Set(
+      this.db
+        .prepare<Pick<TaskRow, 'container'>>(`SELECT container FROM task WHERE container IS NOT NULL`)
+        .all()
+        .map((r) => r.container as string),
+    );
+    const taskIds = new Set(
+      this.db.prepare<Pick<TaskRow, 'id'>>(`SELECT id FROM task`).all().map((r) => r.id),
+    );
+    const removed = { containers: 0, volumes: 0, trees: 0 };
+
+    // Sequential throughout, for the reason finishInterruptedTeardowns gives:
+    // podman serializes removals on its storage lock anyway, and running them
+    // together only holds the boot's other podman calls behind all of them.
+    for (const c of await listAllContainers().catch(() => [])) {
+      if (c.createdAt == null || c.createdAt * 1000 >= bootedAt) continue;
+      const kind = c.ref?.kind;
+      const unclaimed =
+        c.name.startsWith(LSP_CONTAINER) ||
+        c.name.startsWith(`${LEGACY}lsp-`) ||
+        (kind != null && kind !== 'agent') ||
+        (kind === 'agent' && !claimed.has(c.name));
+      if (!unclaimed) continue;
+      // rm() also collects the image this container was the last thing holding,
+      // which is how the images the rebrand orphaned finally go.
+      await rm(c.name).catch((e) => {
+        process.stderr.write(`[reap] podman rm ${c.name} failed: ${e?.message || e}\n`);
+      });
+      removed.containers += 1;
+    }
+
+    const { code, out } = await run(['volume', 'ls', '--format', '{{.Name}}']);
+    for (const name of (code === 0 ? out.split('\n') : []).filter(Boolean)) {
+      // A language-server index cache nothing can name again: one belonging to a
+      // request this install no longer holds, or any volume still wearing the
+      // pre-rebrand prefix.
+      const suffix = name.startsWith(LSP_CACHE) ? name.slice(LSP_CACHE.length) : null;
+      const unclaimed = name.startsWith(`${LEGACY}lsp-cache-`)
+        || (suffix != null && this._unclaimedByTask(suffix, taskIds));
+      if (!unclaimed) continue;
+      // A volume a container still uses is one podman refuses to remove, which
+      // is the right outcome and the reason there is no -f here.
+      const { code: rmCode, err } = await run(['volume', 'rm', name]);
+      if (rmCode !== 0) process.stderr.write(`[reap] podman volume rm ${name} failed: ${err.trim()}\n`);
+      else removed.volumes += 1;
+    }
+
+    // The two per-request directories. A workspace clone is only created once
+    // its row exists (ensureContainer), so a directory named by no row can never
+    // gain a claim. A workspace goes through rmWorkspace, which re-enters the
+    // user namespace the nested dockerd wrote its files in; a materialized
+    // review tree is a plain read-only checkout owned by this user, removed the
+    // way removeTaskRevision removes it. lspTreesRoot also holds the per-project
+    // browsing checkouts, which _unclaimedByTask is what keeps out of this.
+    // Nothing is removed from either root while the task table is empty. A
+    // directory there is named by a task id and nothing else, so an empty table
+    // would make every one of them unclaimed — which is the right reading for a
+    // fresh install, where both roots are empty anyway, and the wrong one for a
+    // database that failed to open or was pointed somewhere new while the
+    // directories of a real install sat under it.
+    for (const [root, viaPodman] of (taskIds.size ? [
+      [this.config.tasksRoot, true],
+      [this.config.lspTreesRoot, false],
+    ] : []) as readonly (readonly [string, boolean])[]) {
+      let entries: string[];
+      try {
+        entries = fs.readdirSync(root);
+      } catch {
+        continue; // nothing created one yet
+      }
+      for (const id of entries) {
+        if (!this._unclaimedByTask(id, taskIds)) continue;
+        const dir = path.join(root, id);
+        try {
+          if (viaPodman) await rmWorkspace(dir);
+          else await fs.promises.rm(dir, { recursive: true, force: true });
+          removed.trees += 1;
+        } catch (e) {
+          process.stderr.write(`[reap] removing ${dir} failed: ${errorMessage(e)}\n`);
+        }
+      }
+    }
+
+    if (removed.containers || removed.volumes || removed.trees) {
+      process.stderr.write(
+        `[reap] removed ${removed.containers} unclaimed container(s), ` +
+        `${removed.volumes} cache volume(s), ${removed.trees} director(ies)\n`,
+      );
+    }
+    return removed;
   }
 
   // Which files in the attachments store this request's own rows name. Read

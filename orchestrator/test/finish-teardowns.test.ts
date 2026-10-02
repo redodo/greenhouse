@@ -4,12 +4,20 @@
 // and clone on disk for good. These pin what start() now does about it: a
 // finished request whose workspace or container is still there is destroyed, an
 // open request is left alone, and a finished one with nothing left costs no
-// podman call beyond the one `ps` that lists what exists.
+// podman call beyond the listings of what exists.
+//
+// The language-server cache volume and the materialized review tree are the
+// other two things a teardown owes, and they are tested for here as well —
+// not because a teardown is the only thing that leaves them, but because it is
+// the only thing that removes them. A review peek works on a request after it is
+// integrated, which recreates both after destroyTask has already run, and every
+// other teardown that reaches them spares them on purpose (keepCache). Those
+// cases are the reason the last two tests below exist.
 //
 // Run with:  node --experimental-sqlite --experimental-test-module-mocks --test
 //
-// podman is mocked (as in container-idle-stop.test.ts); `ps -a` answers with
-// the container names the test says podman still holds.
+// podman is mocked (as in container-idle-stop.test.ts); `ps -a` and `volume ls`
+// answer with the names the test says podman still holds.
 import { test, mock } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -18,11 +26,13 @@ import path from 'node:path';
 
 const ctl = {
   containers: [] as string[], // what `podman ps -a` lists
+  volumes: [] as string[], // what `podman volume ls` lists
   rm: [] as string[], // containers handed to rm()
   rmWorkspace: [] as string[], // dirs handed to rmWorkspace()
   argv: [] as string[][],
   reset() {
     this.containers = [];
+    this.volumes = [];
     this.rm = [];
     this.rmWorkspace = [];
     this.argv = [];
@@ -35,6 +45,12 @@ mock.module(podmanUrl, {
     run: async (args: string[]) => {
       ctl.argv.push(args);
       if (args[0] === 'ps') return { code: 0, out: ctl.containers.join('\n'), err: '', truncated: false };
+      if (args[0] === 'volume' && args[1] === 'ls')
+        return { code: 0, out: ctl.volumes.join('\n'), err: '', truncated: false };
+      if (args[0] === 'volume' && args[1] === 'rm') {
+        ctl.volumes = ctl.volumes.filter((v) => v !== args[2]);
+        return { code: 0, out: '', err: '', truncated: false };
+      }
       return { code: 0, out: '', err: '', truncated: false };
     },
     rm: async (c: string) => {
@@ -70,6 +86,7 @@ function makeOrch() {
     tasksRoot: path.join(home, 'tasks'),
     attachmentsDir: path.join(home, 'attachments'),
     settingsFile: path.join(home, 'settings.json'),
+    lspTreesRoot: path.join(home, 'lsp-trees'),
   });
   orch.watcher.watch = () => {};
   orch.watcher.unwatch = () => {};
@@ -79,14 +96,18 @@ function makeOrch() {
 let n = 0;
 // A task row in `lifecycle`, with its workspace directory on disk unless
 // `workspace` is false, and its container column set unless `container` is false.
+// `tree` puts the materialized reviewed revision on disk, the way a review peek
+// on an integrated request does.
 function seed(
   orch: InstanceType<typeof Orchestrator>,
   lifecycle: string,
-  { workspace = true, container = true }: { workspace?: boolean; container?: boolean } = {},
+  { workspace = true, container = true, tree = false }:
+    { workspace?: boolean; container?: boolean; tree?: boolean } = {},
 ) {
   const id = `td${String(++n).padStart(6, '0')}`;
   const dir = path.join(orch.config.tasksRoot, id);
   if (workspace) fs.mkdirSync(path.join(dir, 'repo'), { recursive: true });
+  if (tree) fs.mkdirSync(path.join(orch.config.lspTreesRoot, id, 'repo'), { recursive: true });
   const t = Date.now();
   orch.db
     .prepare(
@@ -96,7 +117,7 @@ function seed(
     )
     .run(id, 'T', 'req', 'main', '/tmp/host.git', 'proj', `s-${id}`,
          container ? `greenhouse-${id}` : null, dir, lifecycle, t, t);
-  return { id, dir, container: `greenhouse-${id}` };
+  return { id, dir, container: `greenhouse-${id}`, cacheVol: `greenhouse-lsp-cache-${id}` };
 }
 
 test('a finished request whose workspace is still on disk is destroyed at boot', async () => {
@@ -150,8 +171,40 @@ test('open requests and fully torn-down ones are left alone', async () => {
   assert.equal(fs.existsSync(open.dir), true);
   assert.equal(fs.existsSync(abandoned.dir), true);
   assert.equal(orch.getTask(clean.id)?.lifecycle, 'MERGED');
-  // The one podman call is the listing; nothing was probed per request.
-  assert.deepEqual(ctl.argv.map((a) => a[0]), ['ps']);
+  // The only podman calls are the two listings; nothing was probed per request.
+  assert.deepEqual(ctl.argv.map((a) => a.slice(0, 2).join(' ')), ['ps -a', 'volume ls']);
+  orch.stop().catch(() => {});
+});
+
+test('a cache volume outliving a finished request is a teardown still owed', async () => {
+  // What a review peek on an integrated request leaves: the clone and the
+  // container went at Merge, then the peek indexed the reviewed tree into a new
+  // volume, and the idle sweep that reclaimed its container passed keepCache. No
+  // other teardown would ever reach it.
+  const orch = makeOrch();
+  ctl.reset();
+  const merged = seed(orch, 'MERGED', { workspace: false, container: false });
+  ctl.volumes = [merged.cacheVol, 'greenhouse-lsp-cache-cb-proj--worktree'];
+
+  assert.equal(await orch.finishInterruptedTeardowns(), 1);
+  // destroyTask reaches it through lsp.close, which removes the container by
+  // name first and the volume second.
+  assert.deepEqual(ctl.rm, [`greenhouse-lsp-${merged.id}`]);
+  assert.deepEqual(ctl.volumes, ['greenhouse-lsp-cache-cb-proj--worktree'],
+    'the Codebase tab\'s cache belongs to no request and is not a request\'s to collect');
+  orch.stop().catch(() => {});
+});
+
+test('a materialized review tree outliving a finished request is too', async () => {
+  const orch = makeOrch();
+  ctl.reset();
+  const adopted = seed(orch, 'ADOPTED', { workspace: false, container: false, tree: true });
+  const open = seed(orch, 'AWAITING_REVIEW', { tree: true });
+
+  assert.equal(await orch.finishInterruptedTeardowns(), 1);
+  assert.equal(fs.existsSync(path.join(orch.config.lspTreesRoot, adopted.id)), false);
+  assert.equal(fs.existsSync(path.join(orch.config.lspTreesRoot, open.id)), true,
+    'an open request is still being reviewed');
   orch.stop().catch(() => {});
 });
 
