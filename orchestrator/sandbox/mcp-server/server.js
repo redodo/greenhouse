@@ -764,8 +764,9 @@ function checkContainerDocFile(src) {
 // (checkContainerMediaFile), a `widget:` bundle (checkContainerWidgetFile) or a
 // `demo:` archive (checkContainerDemoFile) — and so must every Markdown *link* to
 // a `.md` doc (checkContainerDocFile), a `.excalidraw` drawing
-// (checkContainerDrawingFile) or a clip. Any other link (http(s), or a target
-// that is none of those) is left alone.
+// (checkContainerDrawingFile) or a clip. A link to an `.html` file is refused,
+// since a bundle is attached as a `widget:` image. Any other link (http(s), or
+// a target that is none of those) is left alone.
 function validateImages(args) {
   if (!args) return;
   for (const value of Object.values(args)) {
@@ -806,6 +807,19 @@ function validateImages(args) {
             message:
               `attachment error: "${src}" is a live demo, which is shown rather than handed ` +
               'over — write it as a Markdown image, e.g. ![The new inbox](demo:/tmp/demo.tar.gz)',
+          };
+        }
+        // A bundle linked by its bare path: in a message body a link to a
+        // container path opens nothing, so the human would get a dead link
+        // where the widget should be. Same hint as checkContainerImageFile's.
+        if (WIDGET_FILE_RE.test(src.replace(/[?#].*$/, ''))) {
+          throw {
+            code: -32602,
+            message:
+              `attachment error: "${src}" is an HTML bundle, and a link to it opens nothing in ` +
+              'the review: attach it as a widget, a Markdown image with the widget: scheme on ' +
+              `the path, e.g. ![Sound palette](widget:${src}), and it is framed as a live demo ` +
+              'right where you wrote it',
           };
         }
         if (DRAWING_SRC_RE.test(src)) checkContainerDrawingFile(src);

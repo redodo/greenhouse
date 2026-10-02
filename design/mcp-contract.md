@@ -896,7 +896,8 @@ host stays free to split or version the bucket without changing what agents type
 An `.html` written *without* the scheme is refused in-container with that
 sentence rather than with the list of image types, and a widget written as a
 *link* is refused too, since it would otherwise pass every check and reach the
-human as literal Markdown source.
+human as literal Markdown source. So is a plain link to an `.html` file, which
+would reach the human as a link that opens nothing.
 
 **`?height=`** is the one dimension a widget chooses (180-420, default 300; the
 width is the conversation column and is not negotiable). It rides in the query

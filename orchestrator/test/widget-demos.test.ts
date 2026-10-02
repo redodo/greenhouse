@@ -142,6 +142,13 @@ test('a bundle attached without its scheme is pointed at the scheme', async () =
     assert.match(r.error.message, /widget:/);
     assert.doesNotMatch(r.error.message, /unsupported image type/);
   }
+  // Linked rather than shown, which no other check catches: the reply would
+  // reach the human with a dead link where the widget should be.
+  const linked = await submit(`[widget.html](${bundle}) is the widget.`);
+  assert.match(linked.error.message, /widget:/);
+  // An http(s) page is still an ordinary link.
+  const page = await submit('[the spec](https://example.test/spec.html)');
+  assert.ok(!page.error, page.error && page.error.message);
   // The types that really are images still answer the way they did.
   const bmp = await submit(`![shot](${path.join(root, 'shot.bmp')})`);
   assert.match(bmp.error.message, /unsupported image type/);
