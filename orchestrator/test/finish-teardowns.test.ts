@@ -181,7 +181,7 @@ test('a cache volume outliving a finished request is a teardown still owed', asy
   // container went at Merge, then the peek indexed the reviewed tree into a new
   // volume, and the idle sweep that reclaimed its container passed keepCache. No
   // other teardown would ever reach it.
-  const orch = makeOrch();
+  const orch = await makeOrch();
   ctl.reset();
   const merged = seed(orch, 'MERGED', { workspace: false, container: false });
   ctl.volumes = [merged.cacheVol, 'greenhouse-lsp-cache-cb-proj--worktree'];
@@ -196,7 +196,7 @@ test('a cache volume outliving a finished request is a teardown still owed', asy
 });
 
 test('a materialized review tree outliving a finished request is too', async () => {
-  const orch = makeOrch();
+  const orch = await makeOrch();
   ctl.reset();
   const adopted = seed(orch, 'ADOPTED', { workspace: false, container: false, tree: true });
   const open = seed(orch, 'AWAITING_REVIEW', { tree: true });

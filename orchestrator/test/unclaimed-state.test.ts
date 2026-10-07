@@ -87,9 +87,9 @@ mock.module(new URL('../src/podman.ts', import.meta.url).href, {
 
 const { Orchestrator } = await import('../src/orchestrator.ts');
 
-function makeOrch() {
+async function makeOrch() {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'greenhouse-unclaimed-test-'));
-  const orch = new Orchestrator({
+  const orch = await Orchestrator.open({
     dbPath: path.join(home, 'db.sqlite'),
     tasksRoot: path.join(home, 'tasks'),
     lspTreesRoot: path.join(home, 'lsp-trees'),
@@ -129,7 +129,7 @@ function strayDir(root: string, id: string) {
 }
 
 test('a container no request names is removed, and one a request names is kept', async () => {
-  const orch = makeOrch();
+  const orch = await makeOrch();
   ctl.reset();
   const open = seed(orch);
   ctl.containers = [
@@ -149,7 +149,7 @@ test('every language-server, Live Revision and demo container at boot is a crash
   // All three kinds are removed when the app shuts down cleanly, and nothing in
   // a new process reaches one a previous process started — including the ones
   // whose request is still open, which is why `open` below is not a reprieve.
-  const orch = makeOrch();
+  const orch = await makeOrch();
   ctl.reset();
   const open = seed(orch);
   ctl.containers = [
@@ -174,7 +174,7 @@ test('every language-server, Live Revision and demo container at boot is a crash
 test('a container this process started is never an orphan', async () => {
   // The app answers commands while start() is still working, so a peek can
   // launch a language server before the sweep's listing comes back.
-  const orch = makeOrch();
+  const orch = await makeOrch();
   ctl.reset();
   ctl.containers = [
     { name: 'greenhouse-lsp-just-started', kind: 'lsp', created: Math.floor(Date.now() / 1000) + 5 },
@@ -187,7 +187,7 @@ test('a container this process started is never an orphan', async () => {
 });
 
 test('pre-rebrand names are matched even though nothing produces them now', async () => {
-  const orch = makeOrch();
+  const orch = await makeOrch();
   ctl.reset();
   const open = seed(orch);
   // The old containers carry no labels at all: they predate them.
@@ -209,7 +209,7 @@ test('pre-rebrand names are matched even though nothing produces them now', asyn
 });
 
 test('a cache volume is swept by its request, never by the surface it belongs to', async () => {
-  const orch = makeOrch();
+  const orch = await makeOrch();
   ctl.reset();
   const open = seed(orch);
   ctl.volumes = [
@@ -231,7 +231,7 @@ test('a cache volume is swept by its request, never by the surface it belongs to
 });
 
 test('a directory named by no task row goes, under either root', async () => {
-  const orch = makeOrch();
+  const orch = await makeOrch();
   ctl.reset();
   const open = seed(orch);
   const strayWorkspace = strayDir(orch.config.tasksRoot, 'deadbeef');
@@ -255,7 +255,7 @@ test('the per-project browsing checkouts under the tree root are not a request\'
   // each per project, deleteProject removes them, and reading a missing task row
   // as permission to delete them would throw away the tree every peek on that
   // project reuses.
-  const orch = makeOrch();
+  const orch = await makeOrch();
   ctl.reset();
   seed(orch);
   const codebase = strayDir(orch.config.lspTreesRoot, 'cb-7db7cd1d');
@@ -276,7 +276,7 @@ test('an empty task table removes no directory at all', async () => {
   // would make all of them unclaimed. That is right for a fresh install, where
   // the roots are empty anyway, and wrong for a database that failed to open
   // over a real install's directories.
-  const orch = makeOrch();
+  const orch = await makeOrch();
   ctl.reset();
   const workspace = strayDir(orch.config.tasksRoot, 'deadbeef');
   const tree = strayDir(orch.config.lspTreesRoot, 'deadbeef');
