@@ -75,6 +75,7 @@ export default function ConversationComposer({
   paused = false,
   canInterrupt = false,
   onSent,
+  onAddContextDir,
 }: {
   taskId: string;
   mode: ComposerMode;
@@ -91,6 +92,8 @@ export default function ConversationComposer({
   /** Called once a message has actually been sent, so the pane can scroll its
    *  conversation to the foot: what was just sent is then what is on screen. */
   onSent?: () => void;
+  /** The toolbar's folder button: add a context directory to this request. */
+  onAddContextDir?: () => void;
 }): React.ReactElement {
   const box = useRef<CommentBoxCommands | null>(null);
   const section = useRef<HTMLElement>(null);
@@ -227,6 +230,7 @@ export default function ConversationComposer({
         attach={attach}
         onChange={editAnswer}
         onSubmit={() => send(false)}
+        onAddContextDir={onAddContextDir}
         // In the box's own bar rather than in a row beneath it: the send button
         // belongs to the message being written, and inside the field's border it
         // says so. Interrupt first and the primary last, which is the order a

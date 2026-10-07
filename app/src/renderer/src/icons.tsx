@@ -420,6 +420,27 @@ export function FolderIcon(): React.ReactElement {
   );
 }
 
+// The composer's add-a-context-directory button: FolderIcon's outline with a
+// plus centred in the folder's body.
+export function FolderPlusIcon(): React.ReactElement {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      width="16"
+      height="16"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.7"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M4 6a1 1 0 0 1 1-1h4l2 2h8a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6Z" />
+      <path d="M12 10.5v5M9.5 13h5" />
+    </svg>
+  );
+}
+
 // Codebase tree's expanded-directory glyph — same folder silhouette, drawn
 // with the front flap swung open so an expanded row reads differently from a
 // collapsed one at a glance (not just via the chevron).

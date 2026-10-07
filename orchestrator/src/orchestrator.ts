@@ -31,6 +31,7 @@ import {
 } from './podman.ts';
 import { SignalWatcher } from './signals.ts';
 import { captureAgentDisplay } from './agent-display.ts';
+import { ensureContextStaging, removeContextStaging } from './context-mounts.ts';
 import type { Signal, SignalPayloads, SignalType } from './signals.ts';
 import { ClaudeSession } from './claude-session.ts';
 import { CodexSession } from './codex-session.ts';
@@ -1810,10 +1811,10 @@ export class Orchestrator extends EventEmitter {
   // Each context directory becomes a `podman run -v <dir>:/context/<name>:ro`
   // mount when the task's container is created. podman refuses the whole
   // container for a source that doesn't exist (statfs ENOENT) and cannot parse
-  // a source with a colon in it (`-v` splits on colons) — and by then the
-  // request exists, its context_dirs are no longer editable, and every retried
-  // turn replays the same mount. Refuse the request instead, naming the path,
-  // while the human is still in the form.
+  // a source with a colon in it (`-v` splits on colons), and by then the
+  // request exists and every retried turn replays the same mount. Refuse the
+  // path instead, naming it, while the human is still in the form (or, for
+  // addContextDir, before the path is stored).
   requireContextDirs(dirs: string[]) {
     for (const dir of dirs) {
       if (dir.includes(':'))
@@ -2433,6 +2434,44 @@ export class Orchestrator extends EventEmitter {
     this.emitTask(taskId);
     this.emit('project:updated', this.getProject(task.project_id));
     return this.getTask(taskId);
+  }
+
+  // Add a read-only context directory to a request that has already started.
+  // The directory is bound into the task's staging directory
+  // (ensureContextStaging) before it is stored, so a running container sees it
+  // at once, the agent process keeps running, and a path that cannot be
+  // mounted is refused rather than stored.
+  async addContextDir(taskId: string, dir: string) {
+    const task = this.getTask(taskId);
+    if (!task) throw new Error('no such task');
+    if (task.lifecycle === 'DRAFT') throw new Error('add a draft’s context directories in the compose form');
+    if (['ADOPTED', 'MERGED', 'ABANDONED'].includes(task.lifecycle))
+      throw new Error('cannot add a context directory to a finished request');
+    // Trim before resolving, as createTask does.
+    const next = path.resolve(String(dir ?? '').trim());
+    this.requireContextDirs([next]);
+    const dirs = this.contextMounts(task).map((m: { host: string }) => m.host);
+    if (dirs.includes(next)) return task;
+    const contextDirs = JSON.stringify([...dirs, next]);
+    await this.ensureContextStaging({ ...task, context_dirs: contextDirs });
+    this.updateTask(taskId, { context_dirs: contextDirs, updated_at: now() });
+    this.emitTask(taskId);
+    return this.requireTask(taskId);
+  }
+
+  // Bind the task's context directories into its /context staging directory
+  // (context-mounts.ts), returning that directory.
+  ensureContextStaging(task: TaskRow) {
+    return ensureContextStaging(task.workspace_dir, this.contextMounts(task));
+  }
+
+  // Whether the task's container predates the /context staging mount, which a
+  // context directory added since needs. Only containers created before
+  // ensureContextStaging existed, with one mount per directory, lack it.
+  async lacksContextStaging(task: TaskRow) {
+    if (!task.container || !this.contextMounts(task).length) return false;
+    const { code, out } = await run(['inspect', '-f', '{{range .Mounts}}{{println .Destination}}{{end}}', task.container]);
+    return code === 0 && !out.split('\n').some((l) => l.trim() === '/context');
   }
 
   markTaskRead(taskId: string) {
@@ -5494,7 +5533,13 @@ export class Orchestrator extends EventEmitter {
     this.emitTask(task.id);
 
     try {
-      const container = await this.ensureContainer(this.requireTask(task.id));
+      // A container created before the /context staging mount existed is
+      // recreated once, the first turn it has context directories, so that it
+      // gets the mount. That ends the warm agent process in it, so the session
+      // is dropped and resumed from disk below.
+      const recreate = await this.lacksContextStaging(this.requireTask(task.id));
+      if (recreate) this.killSession(task.id);
+      const container = await this.ensureContainer(this.requireTask(task.id), { recreate });
       if (readSettings(this.config.settingsFile).agentDisplay) this.startDisplayCapture(task.id, container);
       const t = this.requireTask(task.id);
       const logFile = path.join(t.workspace_dir, `turn-${turn.id}.stream.jsonl`);
@@ -6495,6 +6540,7 @@ export class Orchestrator extends EventEmitter {
         // the corpse. (A paused container skips this on purpose: its clone may
         // be mid-flight, and unpausing lets it finish.)
         this.resetAbortedClone(task);
+        await this.ensureContextStaging(task);
         await run(['start', name]);
       }
       // If the thaw didn't produce a running container, rebuild it from scratch.
@@ -6645,8 +6691,10 @@ export class Orchestrator extends EventEmitter {
         fs.mkdirSync(codexHome, { recursive: true });
         fs.writeFileSync(path.join(codexHome, 'config.toml'), renderCodexConfig({ taskId: task.id }));
       }
-      // Extra read-only context directories mounted under /context/<name>.
-      const ctxMounts = this.contextMounts(task).flatMap((m: { host: string; dest: string }) => ['-v', `${m.host}:${m.dest}:ro`]);
+      // Extra read-only context directories under /context/<name>, through the
+      // staging directory (context-mounts.ts), so that more can be added while
+      // the container runs.
+      const ctxMounts = ['-v', `${await this.ensureContextStaging(task)}:/context:ro,rslave`];
       // Developer-local Claude Code auto-memory (design/configuration.md §5/§7
       // Phase 1), gated per-project. HOME (/workspace/.home) and the clone's
       // path (/workspace/repo) are both fixed for every task, so Claude Code's
@@ -7329,6 +7377,7 @@ export class Orchestrator extends EventEmitter {
         process.stderr.write(`[destroyTask ${taskId}] podman rm ${task.container} failed: ${e?.message || e}\n`);
       });
     }
+    await removeContextStaging(task.workspace_dir);
     await rmWorkspace(task.workspace_dir);
     // Drop any materialized done-task LSP tree. Nothing to remove at Adopt/Merge
     // (it's built lazily on the first post-adopt review peek); this cleans it up
@@ -7521,7 +7570,10 @@ export class Orchestrator extends EventEmitter {
         if (!this._unclaimedByTask(id, taskIds)) continue;
         const dir = path.join(root, id);
         try {
-          if (viaPodman) await rmWorkspace(dir);
+          if (viaPodman) {
+            await removeContextStaging(dir);
+            await rmWorkspace(dir);
+          }
           else await fs.promises.rm(dir, { recursive: true, force: true });
           removed.trees += 1;
         } catch (e) {

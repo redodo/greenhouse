@@ -1034,6 +1034,7 @@ declare global {
       }): Promise<{ id: string; title: string; created: boolean }>;
       renameTask(taskId: string, title: string): Promise<void>;
       changeBaseBranch(taskId: string, baseBranch: string): Promise<Task>;
+      addContextDir(taskId: string, dir: string): Promise<Task>;
       markTaskRead(taskId: string): Promise<void>;
       markTaskUnread(taskId: string): Promise<void>;
       answerClarification(taskId: string, answers: string): Promise<void>;

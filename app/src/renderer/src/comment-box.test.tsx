@@ -5,9 +5,9 @@ import userEvent from '@testing-library/user-event';
 import CommentBox from './comment-box';
 import { useAttachments } from './attachments';
 
-function Box(): React.ReactElement {
+function Box({ onAddContextDir }: { onAddContextDir?: () => void } = {}): React.ReactElement {
   const attach = useAttachments();
-  return <CommentBox value="" onChange={() => {}} attach={attach} />;
+  return <CommentBox value="" onChange={() => {}} attach={attach} onAddContextDir={onAddContextDir} />;
 }
 
 // Attaching used to need a drag or a paste; the toolbar's paperclip opens the
@@ -24,6 +24,24 @@ describe('the attach button', () => {
     await userEvent.click(screen.getByRole('button', { name: /Attach a file/ }));
     expect(click).toHaveBeenCalled();
     click.mockRestore();
+  });
+});
+
+// Only the conversation's box can add a context directory, since only a
+// running request has a container to mount one into.
+describe('the context directory button', () => {
+  it('is offered only to a box given the action, right of the paperclip', async () => {
+    const { unmount } = render(<Box />);
+    expect(screen.queryByRole('button', { name: /Add a context directory/ })).toBeNull();
+    unmount();
+
+    const onAddContextDir = vi.fn();
+    render(<Box onAddContextDir={onAddContextDir} />);
+    const names = screen.getAllByRole('button').map((b) => b.getAttribute('aria-label') ?? b.title ?? '');
+    const attachAt = names.findIndex((n) => /Attach a file/.test(n));
+    expect(names[attachAt + 1]).toMatch(/Add a context directory/);
+    await userEvent.click(screen.getByRole('button', { name: /Add a context directory/ }));
+    expect(onAddContextDir).toHaveBeenCalledTimes(1);
   });
 });
 

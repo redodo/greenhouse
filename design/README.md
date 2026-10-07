@@ -162,7 +162,8 @@ process and its prompt cache survive: neither podman nor Docker has a command
 for it, but mount propagation and `open_tree`/`move_mount` injection both work
 rootless with the podman we run, measured, with what each leaves the
 orchestrator to maintain, and the finding that a `:ro` mount in a privileged
-task container can be remounted writable by the agent).
+task container can be remounted writable by the agent; **built** as mount
+propagation on Linux, see its last section).
 
 ---
 

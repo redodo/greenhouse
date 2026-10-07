@@ -365,6 +365,7 @@ podman run -d \
   -v ~/.greenhouse/tasks/<id>:/workspace:rw,Z \     # G1: clone + session state (HOST BIND MOUNT)
   -v ~/.greenhouse/tasks/<id>/docker:/var/lib/docker:rw,Z \  # nested dockerd's data root (see §5)
   -v /abs/path/to/hostrepo/.git:/origin.git:ro,Z \  # G2: host .git, READ-ONLY
+  -v ~/.greenhouse/tasks/<id>/.context:/context:ro,rslave \  # context dirs, bound in later too
   --env-file /run/secrets/task-<id>.env \         # G7: OAuth token, identity, task id
   greenhouse-agent:base
 ```
@@ -374,6 +375,14 @@ volume, so the orchestrator can tail `signals.jsonl` and run host-side git
 (mergeability, Adopt) against the clone without entering the container. With
 rootless Podman `--userns keep-id`, files are owned by the host user, so this
 works transparently. See [`orchestrator.md`](./orchestrator.md) §1.
+
+`/context` is a staging directory rather than one mount per context directory.
+Each context directory is bound read-only into it in podman's own mount
+namespace (`podman unshare`, or inside the `podman machine` VM on macOS), and
+`rslave` makes a bind added there after the container started appear in the
+running container, which is how a context directory is added to a request
+mid-run. See
+[`context-dir-hotplug-spike.md`](./context-dir-hotplug-spike.md).
 
 Resource caps matter because the fixed-concurrency queue (orchestrator) bounds
 *running* agents; caps bound each one's footprint.

@@ -118,6 +118,20 @@ describe('messaging a busy agent from the composer', () => {
     expect(box().textContent).toContain('wait, also do Y');
   });
 
+  it('adds a context directory from the toolbar, and nothing when the picker is cancelled', async () => {
+    const api = installApi();
+    api.pickDirectory = vi.fn().mockResolvedValueOnce(null).mockResolvedValueOnce('/srv/reference');
+    api.addContextDir = vi.fn().mockResolvedValue(undefined);
+    await openRequest(makeTask({ id: 'c1', lifecycle: 'WORKING', run_state: 'running', head_commit: null }));
+
+    for (let i = 0; i < 2; i++) {
+      await userEvent.click(screen.getByRole('button', { name: /Add a context directory/ }));
+    }
+    expect(api.pickDirectory).toHaveBeenCalledTimes(2);
+    expect(api.addContextDir).toHaveBeenCalledTimes(1);
+    expect(api.addContextDir).toHaveBeenCalledWith('c1', '/srv/reference');
+  });
+
   it('leaves the clarification composer as it was', async () => {
     const api = installApi();
     render(

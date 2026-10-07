@@ -171,6 +171,7 @@ const handlers = {
   sourceFilePath: ({ source, filePath }: { source: ReviewSource; filePath: string }) => orch.sourceFilePath(source, filePath),
   renameTask: ({ taskId, title }: { taskId: string; title: string }) => orch.renameTask(taskId, title),
   changeBaseBranch: ({ taskId, baseBranch }: { taskId: string; baseBranch: string }) => orch.changeBaseBranch(taskId, baseBranch),
+  addContextDir: ({ taskId, dir }: { taskId: string; dir: string }) => orch.addContextDir(taskId, dir),
   markTaskRead: ({ taskId }: { taskId: string }) => orch.markTaskRead(taskId),
   markTaskUnread: ({ taskId }: { taskId: string }) => orch.markTaskUnread(taskId),
   answerClarification: ({ taskId, answers }: { taskId: string; answers: string }) =>

@@ -12,6 +12,7 @@ import {
   BoldIcon,
   BulletListIcon,
   CodeIcon,
+  FolderPlusIcon,
   HeadingIcon,
   ItalicIcon,
   LinkIcon,
@@ -109,6 +110,10 @@ const CommentBox = forwardRef<
     // (labels, disabled state, what a click does), and a caller that passes
     // nothing gets a bar of just the tabs and the toolbar.
     actions?: React.ReactNode;
+    // Adds a context directory to the request this box replies to. Only the
+    // conversation's box passes it, since only a running request has a
+    // container to add one to; the toolbar then offers the folder button.
+    onAddContextDir?: () => void;
   }
 >(function CommentBox(
   {
@@ -123,6 +128,7 @@ const CommentBox = forwardRef<
     onSubmit,
     suggestBase,
     actions,
+    onAddContextDir,
   },
   commands,
 ): React.ReactElement {
@@ -220,6 +226,16 @@ const CommentBox = forwardRef<
       icon: <AttachIcon />,
       run: () => picker.current?.click(),
     },
+    ...(onAddContextDir
+      ? [
+          {
+            id: 'context-dir',
+            title: 'Add a context directory: a host directory the agent can read under /context, mounted while it runs',
+            icon: <FolderPlusIcon />,
+            run: onAddContextDir,
+          },
+        ]
+      : []),
     {
       id: 'drawing',
       title: 'Add a drawing — an Excalidraw scene attached to this message',

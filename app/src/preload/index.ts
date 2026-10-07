@@ -393,6 +393,8 @@ const api = {
     ipcRenderer.invoke('orchestrator:cmd', 'renameTask', { taskId, title }),
   changeBaseBranch: (taskId: string, baseBranch: string) =>
     ipcRenderer.invoke('orchestrator:cmd', 'changeBaseBranch', { taskId, baseBranch }),
+  addContextDir: (taskId: string, dir: string) =>
+    ipcRenderer.invoke('orchestrator:cmd', 'addContextDir', { taskId, dir }),
   markTaskRead: (taskId: string) =>
     ipcRenderer.invoke('orchestrator:cmd', 'markTaskRead', { taskId }),
   markTaskUnread: (taskId: string) =>

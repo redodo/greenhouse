@@ -63,7 +63,9 @@ recursive delete owns everything it meets. `rmWorkspace` now uses
   which is also why a *packaged* app is fine, since the snapshot is copied
   out of `resources/` (unshared `/Applications`) before anything mounts it.
   The host repo's `.git` and any extra context directories are shared as long
-  as they sit under `/Users`.
+  as they sit under `/Users`. Context directories are bound into the task's
+  `.context` staging directory inside the VM, through `podman machine ssh`
+  (`context-mounts.ts`), since the remote client has no `podman unshare`.
 - **The signal tail.** `SignalWatcher` polls on an interval instead of using
   `fs.watch`, so whether the share forwards file events never comes up.
 - **Ports.** Preview ports are published as `-p 127.0.0.1:host:container`; the

@@ -1478,6 +1478,19 @@ export default function RequestDetail({
     else await applyBase(b);
   };
 
+  // The composer's folder button. The orchestrator mounts the directory into
+  // the running container, so the agent can read it during the turn it is in,
+  // and the header's context badge lists it once the request row updates.
+  const addContextDir = async (): Promise<void> => {
+    const dir = await window.api.pickDirectory();
+    if (!dir) return;
+    try {
+      await window.api.addContextDir(task.id, dir);
+    } catch (e) {
+      failure.report('Add context directory', e);
+    }
+  };
+
   const contextDirs: string[] = (() => {
     try {
       return JSON.parse(task.context_dirs || '[]');
@@ -1864,6 +1877,7 @@ export default function RequestDetail({
                   paused={!!task.paused}
                   canInterrupt={running}
                   onSent={scrollToLatest}
+                  onAddContextDir={addContextDir}
                 />
                 </>
               )}

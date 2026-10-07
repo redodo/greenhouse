@@ -1,5 +1,8 @@
 # Adding a context directory to a running container
 
+**Built as mechanism 1, mount propagation**, with the staging directory at
+`tasks/<id>/.context`; see "What was built" at the end.
+
 The first version of "add a context directory to a running request" stores the
 directory and recreates the task's container at the next turn, because podman
 fixes a container's mounts when it creates it. Recreating the container ends
@@ -199,3 +202,42 @@ print(f'mounted {src} at {dst}')
 Python 3.11, which the sandbox image has, has no `os.setns`, so the helper calls
 `setns` through libc.
 
+## What was built
+
+Mechanism 1, on Linux and macOS. How a context directory reaches the container when the
+container is created, and when it is added while the container runs:
+
+![Context directories at container creation](./context-mounts-at-creation.svg)
+
+![Context directories added after creation](./context-mounts-after-creation.svg)
+
+- Every task container is created with `-v tasks/<id>/.context:/context:ro,rslave`
+  (`ensureContainer`), and `ensureContextStaging` (`orchestrator/src/context-mounts.ts`)
+  runs `context-mounts.sh`, which makes the staging directory a shared mount and
+  binds each context directory into it, read-only. Node cannot make these mounts
+  itself: joining podman's user namespace requires a single-threaded process.
+  The script makes only what is missing, and runs before every container create
+  and start, so a reboot that ended podman's pause process is repaired before
+  the container needs the mounts.
+- On Linux the script runs through `podman unshare`. On macOS it runs inside the
+  `podman machine` VM through `podman machine ssh`, with the script on stdin:
+  that command runs OpenSSH, passes stdin on, and logs in as root when the
+  machine is rootful and as the machine's user otherwise, so the remote command
+  runs `sh -s` directly as root and through `podman unshare` otherwise. The VM
+  mounts `/Users` at the same path, so the paths need no translating, and a
+  context directory has to be under `/Users`, as before.
+- `addContextDir` binds the new directory first and stores it only if that
+  succeeds, so the running container sees it during the turn it is in, and the
+  agent process and its prompt cache are not touched.
+- Before a workspace is removed, `removeContextStaging` deletes `.context` (and
+  the scratch directory used to make each bind read-only) from the host, which
+  on Linux detaches the mounts in every namespace. On macOS the mounts are
+  inside the VM, where a delete on the Mac does not reach them, so they are
+  unmounted there first.
+- A container created before this has one mount per directory and no `/context`
+  staging mount. The first turn that finds one with context directories
+  recreates it once, which costs that request one prompt-cache rebuild.
+- The macOS path has not run on a Mac. It was checked here with a stand-in for
+  the remote client that runs `podman machine ssh`'s command line through a
+  local shell, against rootless and rootful podman, which covers the quoting,
+  the stdin script and both branches, but not the VM's file share.

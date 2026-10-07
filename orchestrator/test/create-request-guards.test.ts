@@ -3,8 +3,8 @@
 // request whose every turn failed the same way, with nothing left to edit:
 //
 //   - a context directory that doesn't exist (or holds a colon) fails the
-//     `podman run -v` that creates the task's container, and context_dirs are
-//     not editable once the request is real;
+//     `podman run -v` that creates the task's container, and every retried
+//     turn replays the same mount;
 //   - a partial-clone repository (git clone --filter=…) fails the in-container
 //     `git clone` itself, with git's "repository corruption" error, because the
 //     missing objects can't be fetched offline over a read-only mount;
