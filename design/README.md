@@ -155,7 +155,14 @@ see its "What was built"), and
 model the working model can consult: how the CLI enables it, measured on a real
 login, what each call costs, and three ways a request could choose one;
 **built** as a per-request choice in the new-request form, see its "What was
-built").
+built"), and
+[`context-dir-hotplug-spike.md`](./context-dir-hotplug-spike.md) (mounting a
+context directory into a task container that is already running, so the agent
+process and its prompt cache survive: neither podman nor Docker has a command
+for it, but mount propagation and `open_tree`/`move_mount` injection both work
+rootless with the podman we run, measured, with what each leaves the
+orchestrator to maintain, and the finding that a `:ro` mount in a privileged
+task container can be remounted writable by the agent).
 
 ---
 
