@@ -1,11 +1,17 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import React from 'react';
 import { Markdown, mdToHtml } from './markdown';
 import { useAttachments } from './attachments';
 import CommentBox from './comment-box';
-import { DrawingModal, commitLabel, isDrawingUrl, nextDrawingName } from './drawing';
+import {
+  DrawingModal,
+  DrawingSinkProvider,
+  commitLabel,
+  isDrawingUrl,
+  nextDrawingName,
+} from './drawing';
 import { installZoomWheel } from './zoom-wheel';
 
 // What `window.EXCALIDRAW_ASSET_PATH` was at the moment the package was first
@@ -23,11 +29,18 @@ vi.mock('@excalidraw/excalidraw', () => ({
   },
 }));
 
+// The scene version the stand-in canvas below reports; a case bumps it to
+// play an edit.
+const canvasScene = vi.hoisted(() => ({ version: 0 }));
+
 // …and the editor's canvas with it, so the cases that mount the real
 // DrawingModal (whose keyboard/wheel handover is what they're about) get a
 // focusable stand-in where the canvas would be.
 vi.mock('./DrawingCanvas', () => ({
-  default: () => <div className="excalidraw" data-testid="canvas" tabIndex={0} />,
+  default: ({ onApi }: { onApi: (a: unknown) => void }) => {
+    React.useEffect(() => onApi({ sceneVersion: () => canvasScene.version }), [onApi]);
+    return <div className="excalidraw" data-testid="canvas" tabIndex={0} />;
+  },
   sceneToFile: () => '{}',
 }));
 
@@ -294,6 +307,86 @@ describe('the editor while it is open', () => {
     expect(api.suspendZoom.mock.calls).toEqual([[true]]);
     cleanup();
     expect(api.suspendZoom.mock.calls).toEqual([[true], [false]]);
+  });
+});
+
+// Closing an edited drawing asks first: Escape, Close and a press on the
+// backdrop all used to discard the scene without a word.
+describe('closing the editor with unsaved changes', () => {
+  beforeEach(() => {
+    canvasScene.version = 0;
+    stubApi();
+  });
+  afterEach(() => {
+    cleanup();
+    delete (window as unknown as { api?: unknown }).api;
+  });
+
+  async function open(sink?: { put: ReturnType<typeof vi.fn> }) {
+    const onClose = vi.fn();
+    const modal = <DrawingModal target={{ url: null, name: 'drawing.excalidraw' }} onClose={onClose} />;
+    render(sink ? <DrawingSinkProvider value={sink}>{modal}</DrawingSinkProvider> : modal);
+    const canvas = await screen.findByTestId('canvas');
+    // The scene as it stood at the human's first press, then their edit.
+    const edit = (): void => {
+      fireEvent.pointerDown(canvas);
+      canvasScene.version += 1;
+    };
+    return { canvas, onClose, edit };
+  }
+
+  it('closes at once when nothing was drawn', async () => {
+    const { canvas, onClose } = await open();
+    fireEvent.pointerDown(canvas);
+    fireEvent.keyDown(canvas, { key: 'Escape' });
+    expect(onClose).toHaveBeenCalled();
+    expect(document.querySelector('.confirm')).toBeNull();
+  });
+
+  it('does not count what Excalidraw changes on its own before any input', async () => {
+    const { onClose } = await open();
+    canvasScene.version = 7; // text re-measured once the fonts loaded, say
+    await userEvent.click(screen.getByRole('button', { name: 'Close' }));
+    expect(onClose).toHaveBeenCalled();
+  });
+
+  it('asks on Escape, and Escape again keeps editing', async () => {
+    const { canvas, onClose, edit } = await open();
+    edit();
+    fireEvent.keyDown(canvas, { key: 'Escape' });
+    expect(onClose).not.toHaveBeenCalled();
+    expect(screen.getByText('Discard changes to drawing.excalidraw?')).toBeTruthy();
+    fireEvent.keyDown(screen.getByRole('button', { name: 'Keep editing' }), { key: 'Escape' });
+    expect(document.querySelector('.confirm')).toBeNull();
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it('asks on a press on the backdrop, and Discard closes', async () => {
+    const { onClose, edit } = await open();
+    edit();
+    fireEvent.mouseDown(document.querySelector('.drawing-backdrop')!);
+    expect(onClose).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole('button', { name: 'Discard' }));
+    expect(onClose).toHaveBeenCalled();
+  });
+
+  it('offers to save into the compose box it was opened from', async () => {
+    const api = window.api as unknown as Record<string, unknown>;
+    api.saveAttachment = vi.fn().mockResolvedValue('attachment://file/new.excalidraw');
+    const sink = { put: vi.fn() };
+    const { edit } = await open(sink);
+    edit();
+    await userEvent.click(screen.getByRole('button', { name: 'Close' }));
+    expect(screen.getByText('Save changes to drawing.excalidraw?')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Discard' })).toBeTruthy();
+    // The head has its own "Add to message"; this is the one in the question.
+    const ask = document.querySelector('.confirm') as HTMLElement;
+    await userEvent.click(within(ask).getByRole('button', { name: 'Add to message' }));
+    expect(sink.put).toHaveBeenCalledWith(
+      'drawing.excalidraw',
+      'attachment://file/new.excalidraw',
+      undefined,
+    );
   });
 });
 

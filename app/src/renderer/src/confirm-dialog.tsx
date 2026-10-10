@@ -23,6 +23,7 @@ export default function ConfirmDialog({
   onConfirm,
   onCancel,
   tone = 'danger',
+  secondary,
   busy = false,
   busyLabel,
   closing = false,
@@ -42,7 +43,12 @@ export default function ConfirmDialog({
    * there (merging reviewed work into your own base branch).
    */
   tone?: 'danger' | 'primary';
-  /** The action is running: both buttons go inert and the confirm one says so. */
+  /**
+   * A third answer, placed between Cancel and the confirm button: "Discard"
+   * beside "Save" when closing an editor with unsaved changes.
+   */
+  secondary?: { label: ReactNode; onClick: () => void; tone?: 'danger' | 'primary' };
+  /** The action is running: every button goes inert and the confirm one says so. */
   busy?: boolean;
   busyLabel?: ReactNode;
   /** Playing its exit animation (`.closing`), for a caller that animates it out. */
@@ -89,6 +95,11 @@ export default function ConfirmDialog({
           <button autoFocus onClick={cancel} disabled={busy}>
             {cancelLabel}
           </button>
+          {secondary && (
+            <button className={secondary.tone} onClick={secondary.onClick} disabled={busy}>
+              {secondary.label}
+            </button>
+          )}
           <button className={tone} onClick={onConfirm} disabled={busy}>
             {busy && busyLabel ? busyLabel : confirmLabel}
           </button>

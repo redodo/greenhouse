@@ -27,6 +27,7 @@ import { createPortal } from 'react-dom';
 import { holdDrawingInput } from './drawing-input';
 import { useEscapeClaim } from './overlay-escape';
 import Backdrop from './backdrop';
+import ConfirmDialog from './confirm-dialog';
 
 // The one extension that makes an attachment a drawing. Excalidraw's own
 // interchange format — plain JSON, documented and stable — which is what makes
@@ -419,6 +420,7 @@ export function DrawingModal({
   const [api, setApi] = useState<import('./DrawingCanvas').CanvasApi | null>(null);
   const [copied, setCopied] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
+  const [asking, setAsking] = useState(false);
   const dark = document.documentElement.dataset.mode !== 'light';
 
   useEffect(() => {
@@ -449,18 +451,48 @@ export function DrawingModal({
   // the canvas has focus — which is how Escape quietly stopped closing the
   // editor at all. Taking it first makes the way out the one every other overlay
   // in the app has, and stops it there so the sheet *behind* the editor doesn't
-  // take it too. The cost is Excalidraw's own Escape, which is affordable here:
-  // an unsaved scene is already discarded by the Close button beside it and by a
-  // click on the backdrop, so there is nothing Escape can lose that those don't.
-  useEscapeClaim(true, onClose); // the documented exception in overlay-escape.ts
+  // take it too. The cost is Excalidraw's own Escape (finalize, deselect).
+  //
+  // Escape, Close and a press on the backdrop all go through `requestClose`,
+  // which asks before discarding an edited scene. While it asks, the question
+  // holds the focus and answers Escape itself (as "Keep editing").
+  useEscapeClaim(!asking, () => requestClose()); // the documented exception in overlay-escape.ts
   useEffect(() => {
     const holdTheRest = (e: KeyboardEvent): void => e.stopPropagation();
     document.addEventListener('keydown', holdTheRest);
-    return () => document.removeEventListener('keydown', holdTheRest);
+    // Before any handler can act on the press, so a key that edits the scene
+    // (Delete, a paste) is measured from the scene as it was before it.
+    const noteInput = (): void => markBaseline();
+    document.addEventListener('keydown', noteInput, true);
+    return () => {
+      document.removeEventListener('keydown', holdTheRest);
+      document.removeEventListener('keydown', noteInput, true);
+    };
   }, []);
 
   // …and the wheel/zoom half of the same handover, for as long as it's mounted.
   useEffect(() => holdDrawingInput(), []);
+
+  // The scene's version just before the human's first press or key in here.
+  // Not the version at load: Excalidraw can edit a scene itself after loading
+  // it (re-measuring text once its fonts arrive, for one), most likely for a
+  // hand-written file the agent sent, and that must not count as the human's
+  // change. Nothing the human does can change the scene before their
+  // first input reaches it, so the version at that moment is the unedited one.
+  const baseline = useRef<number | null>(null);
+  const apiRef = useRef(api);
+  apiRef.current = api;
+  const markBaseline = (): void => {
+    if (baseline.current === null && apiRef.current) {
+      baseline.current = apiRef.current.sceneVersion();
+    }
+  };
+  const requestClose = (): void => {
+    const a = apiRef.current;
+    const edited = !copied && a != null && baseline.current !== null && a.sceneVersion() !== baseline.current;
+    if (edited) setAsking(true);
+    else onClose();
+  };
 
   const kind: CommitKind =
     target.attachmentId != null ? 'edit' : target.url ? 'copy' : 'new';
@@ -486,9 +518,14 @@ export function DrawingModal({
       className="modal-backdrop drawing-backdrop"
       portal
       dismissOn="mousedown"
-      onDismiss={onClose}
+      onDismiss={requestClose}
     >
-      <div className="drawing-modal" onMouseDown={(e) => e.stopPropagation()}>
+      <div
+        className="drawing-modal"
+        onMouseDown={(e) => e.stopPropagation()}
+        onPointerDownCapture={markBaseline}
+        onDropCapture={markBaseline}
+      >
         <div className="drawing-head">
           <span className="drawing-title">
             <DrawingIcon size={15} />
@@ -504,7 +541,7 @@ export function DrawingModal({
             ) : (
               <span className="drawing-hint">no compose box here to copy into</span>
             )}
-            <button onClick={onClose}>Close</button>
+            <button onClick={requestClose}>Close</button>
           </span>
         </div>
         <div className="drawing-canvas">
@@ -514,6 +551,33 @@ export function DrawingModal({
             </Suspense>
           )}
         </div>
+        {/* Inside .drawing-modal so a press on it stops there, rather than
+            reaching the editor's backdrop through the React tree. */}
+        {asking && (
+          <ConfirmDialog
+            portal
+            title={sink ? `Save changes to ${target.name}?` : `Discard changes to ${target.name}?`}
+            cancelLabel="Keep editing"
+            {...(sink
+              ? {
+                  confirmLabel: commitLabel(kind, false),
+                  tone: 'primary' as const,
+                  onConfirm: () => {
+                    setAsking(false);
+                    void commit();
+                  },
+                  secondary: { label: 'Discard', tone: 'danger' as const, onClick: onClose },
+                }
+              : { confirmLabel: 'Discard', onConfirm: onClose })}
+            onCancel={() => setAsking(false)}
+          >
+            <p>
+              {sink
+                ? 'You changed this drawing since it was opened. Closing without saving loses those changes.'
+                : 'You changed this drawing, and there is no compose box here to save it to. Closing loses those changes.'}
+            </p>
+          </ConfirmDialog>
+        )}
       </div>
     </Backdrop>
   );

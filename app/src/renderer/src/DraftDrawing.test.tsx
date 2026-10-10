@@ -14,7 +14,7 @@ import { makeTask } from './test-fixtures';
 // what's under test is the save, not the canvas.
 vi.mock('./DrawingCanvas', () => ({
   default: ({ onApi }: { onApi: (a: unknown) => void }) => {
-    React.useEffect(() => onApi({}), [onApi]);
+    React.useEffect(() => onApi({ sceneVersion: () => 0 }), [onApi]);
     return <div className="excalidraw" data-testid="canvas" tabIndex={0} />;
   },
   sceneToFile: () => '{"elements":[{"type":"rectangle"}]}',
