@@ -150,7 +150,11 @@ where the window controls' keep-out lands in our layout per platform, and why
 macOS is the expensive half because it is both the platform needing a
 hand-written inset and the one nobody here can look at; **landed** as one strip
 across the top of every window, with everything mac-specific still unverified,
-see its "What was built").
+see its "What was built"), and
+[`advisor-spike.md`](./advisor-spike.md) (Claude Code's advisor, a stronger
+model the working model can consult: how the CLI enables it, measured on a real
+login, what each call costs, and three ways a request could choose one;
+**not built**, awaiting a decision).
 
 ---
 
