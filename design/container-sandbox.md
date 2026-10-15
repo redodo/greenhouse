@@ -559,6 +559,23 @@ still there at the next turn. The turn prompt
 (`prompts/subprompts/agent-display.njk`) tells the agent to run programs that
 have a window on that display.
 
+With "Give the agent a desktop" on as well (`agentDesktop`), the display runs
+a GNOME desktop with Chromium and Firefox. The software is in a `-desktop`
+variant of each agent image, built from the same Containerfile with
+`AGENT_DESKTOP=true` (the step after the Docker install), so a request with the
+setting off never pays for it. A container has no systemd or logind, which
+GNOME expects, so that step removes `/run/systemd/seats` (gnome-shell reads its
+presence as "logind is running"), adds a `greenhouse` session without the
+settings daemons that need logind or hardware, and gives Debian's chromium
+`--no-sandbox`, since the agent is root. The capture script starts the session
+when no gnome-shell is running: a system bus, a session bus at the fixed
+address `/tmp/greenhouse-desktop/bus` that the prompt gives the agent, then
+`gnome-session --builtin --session=greenhouse`, and one Escape once the shell
+owns its bus name, because GNOME Shell starts in the activities overview.
+`runTurn` checks that the container has `gnome-session` and recreates it from
+the desktop image when it does not, so switching the setting on reaches a
+running request at its next turn.
+
 ## 5. Filesystem layout (inside container)
 
 ```

@@ -84,4 +84,31 @@ test('the prompt names the display only when the setting is on', () => {
   assert.match(on, /A virtual display is running in this container at `DISPLAY=:99` \(1280x800\)/);
   assert.match(on, /headless: false/);
   assert.doesNotMatch(off, /DISPLAY=/);
+  assert.doesNotMatch(on, /GNOME desktop/);
+});
+
+test('the prompt describes the desktop only with both settings on', () => {
+  const task = { id: 'disp0002', base_branch: 'main', title: 't', request_text: 'r' };
+  const both = flat(buildPrompt('initial', task, { agentDisplay: true, agentDesktop: true }));
+  const desktopOnly = flat(buildPrompt('initial', task, { agentDesktop: true }));
+  assert.match(both, /The display runs a GNOME desktop with Chromium and Firefox installed/);
+  assert.match(both, /DBUS_SESSION_BUS_ADDRESS=unix:path=\/tmp\/greenhouse-desktop\/bus/);
+  assert.doesNotMatch(desktopOnly, /GNOME desktop/);
+});
+
+test('the capture asks for the desktop by an argument after the script', async () => {
+  const argsFile = path.join(dir, 'args');
+  const prev = fs.readFileSync(shim, 'utf8');
+  fs.writeFileSync(shim, `#!/bin/sh\necho "$1 $2 $3 $4 $5 \${7:-none}" > '${argsFile}'\ncat >/dev/null\n`, { mode: 0o755 });
+  try {
+    for (const [desktop, expected] of [[true, 'desktop'], [false, 'none']] as const) {
+      fs.rmSync(argsFile, { force: true });
+      const stop = captureAgentDisplay('greenhouse-t2', () => {}, { desktop });
+      await until(() => fs.existsSync(argsFile) && fs.readFileSync(argsFile, 'utf8').endsWith('\n'), 'the exec');
+      assert.equal(fs.readFileSync(argsFile, 'utf8').trim(), `exec -i greenhouse-t2 python3 -c ${expected}`);
+      stop();
+    }
+  } finally {
+    fs.writeFileSync(shim, prev, { mode: 0o755 });
+  }
 });

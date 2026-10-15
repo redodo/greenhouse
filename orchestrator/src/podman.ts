@@ -363,11 +363,15 @@ export async function ensureImage(
     target = 'claude',
     claudeVersion = '',
     codexVersion = '',
+    desktop = false,
     onLog = null,
   }: {
     target?: 'base' | 'claude' | 'codex';
     claudeVersion?: string;
     codexVersion?: string;
+    // Install the GNOME desktop (the Containerfile's AGENT_DESKTOP step). The
+    // caller tags the result as a separate image, since the two variants differ.
+    desktop?: boolean;
     onLog?: ((line: string) => void) | null;
   } = {},
 ) {
@@ -380,6 +384,7 @@ export async function ensureImage(
     'build',
     '--target', target,
     ...versionArg,
+    ...(desktop ? ['--build-arg', 'AGENT_DESKTOP=true'] : []),
     '-t', image,
     '-f', path.join(imageDir, 'Containerfile'),
     imageDir,

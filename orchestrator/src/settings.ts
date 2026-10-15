@@ -49,6 +49,13 @@ const DEFAULTS = {
   // capture grabs the screen twice a second for as long as a turn runs. Read
   // when a turn starts, so switching it reaches the next turn of every request.
   agentDisplay: false,
+  // With the agent display on, run each request in the `-desktop` variant of
+  // its agent image, which has GNOME, Chromium and Firefox installed, and start
+  // a GNOME session on the display (agent-display.ts). Off by default: the
+  // variant is a second, much larger image build. Read when a turn
+  // starts; a request whose container was created without the desktop gets its
+  // container recreated from the desktop image at its next turn.
+  agentDesktop: false,
   previewIdleTimeoutSec: '',
   containerIdleTimeoutSec: '',
   lspIdleTimeoutSec: '',

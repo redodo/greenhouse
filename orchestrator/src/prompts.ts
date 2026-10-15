@@ -21,7 +21,7 @@ import nunjucks from 'nunjucks';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { SideQuestionRow, TaskRow } from './rows.ts';
-import { AGENT_DISPLAY, AGENT_DISPLAY_SIZE } from './agent-display.ts';
+import { AGENT_DISPLAY, AGENT_DISPLAY_SIZE, DESKTOP_BUS } from './agent-display.ts';
 
 const TEMPLATE_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'prompts');
 
@@ -85,6 +85,8 @@ export type PromptExtra = {
   // Configuration → Agent settings → "Show the agent display": tell the agent
   // which display the human is watching.
   agentDisplay?: boolean;
+  // "Give the agent a desktop": the display runs a GNOME session.
+  agentDesktop?: boolean;
   uiMode?: string;
   additionalPrompt?: string;
   answers?: unknown;
@@ -126,6 +128,8 @@ export function buildPrompt(
     // left out) when it is off.
     agentDisplay: extra.agentDisplay ? AGENT_DISPLAY : '',
     agentDisplaySize: AGENT_DISPLAY_SIZE,
+    agentDesktop: !!(extra.agentDisplay && extra.agentDesktop),
+    desktopBus: DESKTOP_BUS,
     // The human's light/dark mode (Configuration → Fonts and theme,
     // `settings.mode`), read live per turn like the standing instructions. It's a
     // *nudge* about the artifacts a turn produces — screenshots, diagrams,

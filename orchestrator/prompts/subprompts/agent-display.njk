@@ -1,7 +1,9 @@
 {# Rendered only when Configuration → Agent settings → "Show the agent display" is on
    (settings.agentDisplay). The orchestrator starts Xvfb on this display at the start of
    every turn and shows it to the human while the turn runs (src/agent-display.ts), but
-   nothing is drawn there unless the agent puts it there, which is what this asks for. #}
+   nothing is drawn there unless the agent puts it there, which is what this asks for.
+   The second paragraph is added when "Give the agent a desktop" is on as well
+   (settings.agentDesktop), and the orchestrator has started a GNOME session there. #}
 A virtual display is running in this container at `DISPLAY={{ agentDisplay }}`
 ({{ agentDisplaySize }}), and the human watches it live in the request's activity box while
 your turn runs. Whenever you run something that has a window, run it on that display so
@@ -11,3 +13,11 @@ the human can follow along: the app you are changing, a browser you drive with P
 the same program shows the human nothing. This does not replace the review artifacts above:
 the display is only visible while your turn runs, so attach what the human needs to judge
 the change as usual.
+{% if agentDesktop %}
+The display runs a GNOME desktop with Chromium and Firefox installed, so the human sees
+your windows with title bars, placed by the window manager. Start a browser with
+`chromium` or `firefox-esr` when the human should watch you use a real one rather than a
+Playwright-driven page. GNOME's own programs (`gnome-terminal`, `nautilus`) also need
+`DBUS_SESSION_BUS_ADDRESS={{ desktopBus }}` to open in that session. `xdotool` is
+installed for keys and pointer input.
+{% endif %}

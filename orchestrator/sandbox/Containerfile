@@ -191,6 +191,48 @@ RUN if [ "$INSTALL_DOCKER" = "true" ]; then \
       rm -rf /var/lib/apt/lists/* ; \
     fi
 
+# A GNOME desktop for the agent display, installed only when the orchestrator
+# builds the `-desktop` variant of an agent image (Configuration → Agent
+# settings → "Give the agent a desktop", settings.agentDesktop; podman.ts's
+# ensureImage passes AGENT_DESKTOP). The capture script in src/agent-display.ts
+# starts the session on the display; nothing here runs at build time.
+#
+# A container has no systemd or logind, which GNOME expects, so three things are
+# changed from a stock Debian install. Each was found by the session failing
+# without it:
+#   - /run/systemd/seats is removed. gnome-shell takes its existence to mean
+#     logind is running, calls org.freedesktop.login1, and shows its "Oh no!
+#     Something has gone wrong" screen when the call fails.
+#   - The `greenhouse` session lists the required components of Debian's
+#     gnome.session minus the settings daemons that need logind or hardware
+#     (Power, UsbProtection, Rfkill, Smartcard, Wacom, PrintNotifications,
+#     ScreensaverProxy). gnome-session shows the same failure screen when a
+#     required component keeps exiting.
+#   - Debian's chromium refuses to run as root without --no-sandbox, and the
+#     agent is root in its container, so /etc/chromium.d adds the flag. The
+#     container is the sandbox here.
+# The schema override pins the dock to the two browsers, a terminal and the file
+# manager, and turns off the idle blank and the lock screen, which would
+# otherwise blank the display the human is watching after five minutes.
+ARG AGENT_DESKTOP=false
+RUN if [ "$AGENT_DESKTOP" = "true" ]; then \
+      apt-get update && apt-get install -y --no-install-recommends \
+        gnome-session gnome-shell gnome-settings-daemon gnome-control-center \
+        gnome-terminal nautilus adwaita-icon-theme dbus-x11 libglib2.0-bin \
+        chromium firefox-esr xdotool && \
+      rm -rf /var/lib/apt/lists/* /run/systemd/seats && \
+      printf '%s\n' '[GNOME Session]' 'Name=Greenhouse' \
+        'RequiredComponents=org.gnome.Shell;org.gnome.SettingsDaemon.A11ySettings;org.gnome.SettingsDaemon.Color;org.gnome.SettingsDaemon.Datetime;org.gnome.SettingsDaemon.Housekeeping;org.gnome.SettingsDaemon.Keyboard;org.gnome.SettingsDaemon.MediaKeys;org.gnome.SettingsDaemon.Sharing;org.gnome.SettingsDaemon.Sound;org.gnome.SettingsDaemon.XSettings;' \
+        > /usr/share/gnome-session/sessions/greenhouse.session && \
+      printf '%s\n' 'export CHROMIUM_FLAGS="$CHROMIUM_FLAGS --no-sandbox"' > /etc/chromium.d/greenhouse && \
+      printf '%s\n' '[org.gnome.shell]' \
+        "favorite-apps=['chromium.desktop', 'firefox-esr.desktop', 'org.gnome.Terminal.desktop', 'org.gnome.Nautilus.desktop']" \
+        '[org.gnome.desktop.session]' 'idle-delay=uint32 0' \
+        '[org.gnome.desktop.screensaver]' 'lock-enabled=false' \
+        > /usr/share/glib-2.0/schemas/90_greenhouse.gschema.override && \
+      glib-compile-schemas /usr/share/glib-2.0/schemas ; \
+    fi
+
 # The stub MCP server (dependency-free) is NOT baked in — the orchestrator
 # bind-mounts orchestrator/sandbox/mcp-server/ read-only at /opt/greenhouse-agent
 # when it runs a container (orchestrator.ts's ensureContainer), so an edited MCP

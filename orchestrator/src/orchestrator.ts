@@ -30,7 +30,7 @@ import {
   ensureImage, ensureProjectImage, validateProjectContainerfile, getInstalledClaudeVersion,
 } from './podman.ts';
 import { SignalWatcher } from './signals.ts';
-import { captureAgentDisplay } from './agent-display.ts';
+import { captureAgentDisplay, hasDesktop } from './agent-display.ts';
 import { ensureContextStaging, removeContextStaging } from './context-mounts.ts';
 import type { Signal, SignalPayloads, SignalType } from './signals.ts';
 import { ClaudeSession } from './claude-session.ts';
@@ -2631,6 +2631,7 @@ export class Orchestrator extends EventEmitter {
   // code, ..." rule has nothing to say about answering a question.
   turnPrompt(reason: string, task: TaskRow, extra: PromptExtra = {}) {
     const { additionalPrompt, mode, agentDisplay } = readSettings(this.config.settingsFile);
+    const agentDesktop = this.wantsDesktop();
     // Whether to tell the agent `find_requests` is there at all: read live off
     // the project (same reasoning as the standing instructions above) so turning
     // the setting off stops advertising a tool whose snapshot writeRequestIndex
@@ -2650,7 +2651,8 @@ export class Orchestrator extends EventEmitter {
     // The agent display setting is read live as well, so switching it changes
     // the prompts of the turns enqueued after the switch.
     return buildPrompt(reason, task, {
-      ...extra, additionalPrompt, canFindRequests, memoriesEnabled, agentDisplay, uiMode: mode, agent: vendorOf(task),
+      ...extra, additionalPrompt, canFindRequests, memoriesEnabled, agentDisplay, agentDesktop, uiMode: mode,
+      agent: vendorOf(task),
     });
   }
 
@@ -5539,8 +5541,17 @@ export class Orchestrator extends EventEmitter {
       // is dropped and resumed from disk below.
       const recreate = await this.lacksContextStaging(this.requireTask(task.id));
       if (recreate) this.killSession(task.id);
-      const container = await this.ensureContainer(this.requireTask(task.id), { recreate });
-      if (readSettings(this.config.settingsFile).agentDisplay) this.startDisplayCapture(task.id, container);
+      let container = await this.ensureContainer(this.requireTask(task.id), { recreate });
+      // A container created before the agent desktop was switched on has no
+      // GNOME installed. Recreating it builds it from the desktop image; the
+      // clone and the agent's session are on the /workspace mount, so nothing
+      // is lost, and the next session resumes from disk like after a restart.
+      const desktop = this.wantsDesktop();
+      if (desktop && !(await hasDesktop(container))) {
+        this.killSession(task.id);
+        container = await this.ensureContainer(this.requireTask(task.id), { recreate: true });
+      }
+      if (readSettings(this.config.settingsFile).agentDisplay) this.startDisplayCapture(task.id, container, { desktop });
       const t = this.requireTask(task.id);
       const logFile = path.join(t.workspace_dir, `turn-${turn.id}.stream.jsonl`);
       this.writeTurnMode(t, turn);
@@ -6586,7 +6597,9 @@ export class Orchestrator extends EventEmitter {
       const onLog = (line: string) => this.appendImageBuildLog(task.id, line);
       // The base image for this task's vendor, built from the Containerfile's
       // `claude`/`codex` stage; the project's derived image is built FROM it.
-      const baseImage = this.agentImage(vendor);
+      // With the agent desktop on, its `-desktop` variant (wantsDesktop).
+      const desktop = this.wantsDesktop();
+      const baseImage = desktop ? `${this.agentImage(vendor)}-desktop` : this.agentImage(vendor);
       let image = baseImage;
       const hostRepoDir = this.hostRepoDir(task);
       try {
@@ -6608,6 +6621,7 @@ export class Orchestrator extends EventEmitter {
             target: vendor,
             claudeVersion: vendor === 'claude' ? await this.claudeCodeVersion() : '',
             codexVersion: vendor === 'codex' ? await this.codexVersion() : '',
+            desktop,
             onLog,
           });
         }
@@ -7906,16 +7920,23 @@ export class Orchestrator extends EventEmitter {
   // Show the agent display of `container` in the app for the rest of this turn
   // (settings.agentDisplay, agent-display.ts). Each changed frame goes out as a
   // `task:display` event, and the last one is kept for displayFrame.
-  startDisplayCapture(taskId: string, container: string) {
+  startDisplayCapture(taskId: string, container: string, { desktop = false }: { desktop?: boolean } = {}) {
     this.stopDisplayCapture(taskId);
     const entry = {
       frame: null as string | null,
       stop: captureAgentDisplay(container, (frame) => {
         entry.frame = frame;
         this.emit('task:display', { taskId, frame });
-      }),
+      }, { desktop }),
     };
     this.displayCaptures.set(taskId, entry);
+  }
+
+  // Whether turns run on the GNOME desktop (settings.agentDesktop). It only
+  // means anything with the agent display on, since the desktop is shown there.
+  wantsDesktop() {
+    const { agentDisplay, agentDesktop } = readSettings(this.config.settingsFile);
+    return agentDisplay && agentDesktop;
   }
 
   stopDisplayCapture(taskId: string) {

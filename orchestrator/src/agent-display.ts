@@ -21,12 +21,24 @@
 // Xvfb is started in its own session, so it is not stopped with this exec: it
 // keeps running between turns (frozen with the container while it is paused),
 // and whatever the agent left on the display is still there at the next turn.
+//
+// With "Give the agent a desktop" on as well (settings.agentDesktop), the task
+// runs in the `-desktop` variant of its agent image, which has GNOME, Chromium
+// and Firefox installed (the AGENT_DESKTOP step of the sandbox Containerfile),
+// and the script also starts a GNOME session on the display if none is running.
+// The session needs a system bus, which a container does not start, and a
+// session bus at the fixed DESKTOP_BUS address, so the agent can start GNOME's
+// own programs (a terminal, the file manager) in that session. GNOME Shell
+// starts in its activities overview, so once the shell is up the script presses
+// Escape once to show the desktop. The session is started in its own process
+// session like Xvfb and outlives the turn the same way.
 
-import { spawnPodman } from './podman.ts';
+import { run, spawnPodman } from './podman.ts';
 import type { ChildProcessWithoutNullStreams } from 'node:child_process';
 
 export const AGENT_DISPLAY = ':99';
 export const AGENT_DISPLAY_SIZE = '1280x800';
+export const DESKTOP_BUS = 'unix:path=/tmp/greenhouse-desktop/bus';
 // Two grabs a second. One grab, the comparison with the last one and the JPEG
 // encode of a changed 1280x800 screen take about 5ms of CPU, and a frame is
 // about 35KB, so this costs about 1% of a core and, while the screen changes,
@@ -34,8 +46,9 @@ export const AGENT_DISPLAY_SIZE = '1280x800';
 const CAPTURE_INTERVAL_S = 0.5;
 const JPEG_QUALITY = 70;
 
+// argv[1] is "desktop" when the GNOME session should be started.
 const CAPTURE_SCRIPT = `
-import base64, io, os, subprocess, sys, threading, time
+import base64, io, os, shutil, subprocess, sys, threading, time
 from PIL import ImageChops, ImageGrab
 
 def exit_on_eof():
@@ -63,6 +76,51 @@ if grab() is None:
             break
         time.sleep(0.1)
 
+DESKTOP_BUS = ${JSON.stringify(DESKTOP_BUS)}
+QUIET = dict(stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+def running(comm):
+    for pid in os.listdir('/proc'):
+        try:
+            with open('/proc/' + pid + '/comm') as f:
+                if f.read().strip() == comm:
+                    return True
+        except OSError:
+            pass
+    return False
+
+def leave_overview(env):
+    for _ in range(120):
+        owner = subprocess.run(
+            ['gdbus', 'call', '--session', '--dest', 'org.freedesktop.DBus',
+             '--object-path', '/org/freedesktop/DBus',
+             '--method', 'org.freedesktop.DBus.NameHasOwner', 'org.gnome.Shell'],
+            env=env, capture_output=True, text=True)
+        if 'true' in owner.stdout:
+            time.sleep(3)
+            subprocess.run(['xdotool', 'key', 'Escape'], env=env, **QUIET)
+            return
+        time.sleep(0.5)
+
+def start_desktop():
+    os.makedirs('/run/dbus', exist_ok=True)
+    if not os.path.exists('/run/dbus/system_bus_socket'):
+        subprocess.run(['dbus-daemon', '--system', '--fork'], **QUIET)
+    runtime = '/tmp/greenhouse-desktop/run'
+    os.makedirs(runtime, mode=0o700, exist_ok=True)
+    socket = DESKTOP_BUS.split('=', 1)[1]
+    if os.path.exists(socket):
+        os.remove(socket)
+    subprocess.run(['dbus-daemon', '--session', '--address=' + DESKTOP_BUS, '--fork', '--nopidfile'], **QUIET)
+    env = dict(os.environ, DISPLAY=DISPLAY, XDG_SESSION_TYPE='x11', XDG_CURRENT_DESKTOP='GNOME',
+               XDG_RUNTIME_DIR=runtime, LANG='C.UTF-8', DBUS_SESSION_BUS_ADDRESS=DESKTOP_BUS)
+    subprocess.Popen(['gnome-session', '--builtin', '--session=greenhouse'], env=env,
+                     start_new_session=True, **QUIET)
+    threading.Thread(target=leave_overview, args=(env,), daemon=True).start()
+
+if sys.argv[1:] == ['desktop'] and shutil.which('gnome-session') and not running('gnome-shell'):
+    start_desktop()
+
 last = None
 blank = None
 while True:
@@ -81,12 +139,25 @@ while True:
     time.sleep(${CAPTURE_INTERVAL_S})
 `;
 
-// Start capturing `container`'s display. `onFrame` is called with a
+// Whether `container` was created from a `-desktop` image, which is the only
+// kind that has gnome-session installed.
+export async function hasDesktop(container: string): Promise<boolean> {
+  return (await run(['exec', container, 'test', '-x', '/usr/bin/gnome-session'])).code === 0;
+}
+
+// Start capturing `container`'s display, and with `desktop` start a GNOME
+// session on it first if none is running. `onFrame` is called with a
 // `data:image/jpeg` URL for each changed frame, and with null while the screen
 // is blank. The returned function stops the capture; the display itself is
 // left running.
-export function captureAgentDisplay(container: string, onFrame: (frame: string | null) => void): () => void {
-  const child: ChildProcessWithoutNullStreams = spawnPodman(['exec', '-i', container, 'python3', '-c', CAPTURE_SCRIPT]);
+export function captureAgentDisplay(
+  container: string,
+  onFrame: (frame: string | null) => void,
+  { desktop = false }: { desktop?: boolean } = {},
+): () => void {
+  const child: ChildProcessWithoutNullStreams = spawnPodman([
+    'exec', '-i', container, 'python3', '-c', CAPTURE_SCRIPT, ...(desktop ? ['desktop'] : []),
+  ]);
   let pending = '';
   child.stdout.setEncoding('utf8');
   child.stdout.on('data', (chunk: string) => {
