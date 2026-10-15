@@ -30,6 +30,7 @@ import {
   ensureImage, ensureProjectImage, validateProjectContainerfile, getInstalledClaudeVersion,
 } from './podman.ts';
 import { SignalWatcher } from './signals.ts';
+import { captureAgentDisplay } from './agent-display.ts';
 import type { Signal, SignalPayloads, SignalType } from './signals.ts';
 import { ClaudeSession } from './claude-session.ts';
 import { CodexSession } from './codex-session.ts';
@@ -965,6 +966,7 @@ export class Orchestrator extends EventEmitter {
   declare containerIdleTimers: Map<string, NodeJS.Timeout>;
   declare usageEmits: Map<string, any>;
   declare imageBuildLogs: BuildLogFeed;
+  declare displayCaptures: Map<string, { stop: () => void; frame: string | null }>;
   declare liveRevisions: LiveRevisionManager;
   declare bulkRevs: Map<string, any>;
   declare lsp: LspManager;
@@ -1054,6 +1056,10 @@ export class Orchestrator extends EventEmitter {
       intervalMs: IMAGE_BUILD_EVENT_INTERVAL_MS,
       emit: (taskId: string, log) => this.emit('task:image_build', { taskId, log }),
     });
+    // taskId -> the agent display capture of the turn running now, and the last
+    // frame it produced (null while the screen is blank). An entry exists only
+    // while a turn runs with the setting on (startDisplayCapture).
+    this.displayCaptures = new Map();
     // Live Revisions (design/live-revision-spike.md): a revision built into one
     // image and served on one port for a human to click through. Owns its own
     // containers and images, and the countdowns that reclaim both after a close.
@@ -2579,7 +2585,7 @@ export class Orchestrator extends EventEmitter {
   // (buildSideQuestionPrompt): they're not work, and a "when you change
   // code, ..." rule has nothing to say about answering a question.
   turnPrompt(reason: string, task: TaskRow, extra: PromptExtra = {}) {
-    const { additionalPrompt, mode } = readSettings(this.config.settingsFile);
+    const { additionalPrompt, mode, agentDisplay } = readSettings(this.config.settingsFile);
     // Whether to tell the agent `find_requests` is there at all: read live off
     // the project (same reasoning as the standing instructions above) so turning
     // the setting off stops advertising a tool whose snapshot writeRequestIndex
@@ -2596,7 +2602,11 @@ export class Orchestrator extends EventEmitter {
     // Same live read for the human's light/dark mode: which mode the review is
     // being read in is a property of the reader right now, not of the request,
     // so a flip steers the turns enqueued after it.
-    return buildPrompt(reason, task, { ...extra, additionalPrompt, canFindRequests, memoriesEnabled, uiMode: mode, agent: vendorOf(task) });
+    // The agent display setting is read live as well, so switching it changes
+    // the prompts of the turns enqueued after the switch.
+    return buildPrompt(reason, task, {
+      ...extra, additionalPrompt, canFindRequests, memoriesEnabled, agentDisplay, uiMode: mode, agent: vendorOf(task),
+    });
   }
 
   // Persist Configuration-modal edits (base dir / model / effort defaults).
@@ -5479,6 +5489,7 @@ export class Orchestrator extends EventEmitter {
 
     try {
       const container = await this.ensureContainer(this.requireTask(task.id));
+      if (readSettings(this.config.settingsFile).agentDisplay) this.startDisplayCapture(task.id, container);
       const t = this.requireTask(task.id);
       const logFile = path.join(t.workspace_dir, `turn-${turn.id}.stream.jsonl`);
       this.writeTurnMode(t, turn);
@@ -5782,6 +5793,9 @@ export class Orchestrator extends EventEmitter {
       if (t?.lifecycle === 'ABANDONED') this.updateTurn(turn.id, { status: 'queued', started_at: null });
       else if (t) this.failTurn(task.id, turn, String(e));
     } finally {
+      // Before the freeze below, so the capture script reads its EOF and exits
+      // instead of staying frozen in the container until the next thaw.
+      this.stopDisplayCapture(task.id);
       const fresh = this.getTask(task.id);
       if (fresh) {
         // don't clobber a 'blocked' run_state set by rate-limit classification.
@@ -7829,6 +7843,36 @@ export class Orchestrator extends EventEmitter {
   // has missed every event so far), and to recover if the event stream shed one.
   imageBuildLog(taskId: string) {
     return this.imageBuildLogs.text(taskId);
+  }
+
+  // Show the agent display of `container` in the app for the rest of this turn
+  // (settings.agentDisplay, agent-display.ts). Each changed frame goes out as a
+  // `task:display` event, and the last one is kept for displayFrame.
+  startDisplayCapture(taskId: string, container: string) {
+    this.stopDisplayCapture(taskId);
+    const entry = {
+      frame: null as string | null,
+      stop: captureAgentDisplay(container, (frame) => {
+        entry.frame = frame;
+        this.emit('task:display', { taskId, frame });
+      }),
+    };
+    this.displayCaptures.set(taskId, entry);
+  }
+
+  stopDisplayCapture(taskId: string) {
+    const entry = this.displayCaptures.get(taskId);
+    if (!entry) return;
+    entry.stop();
+    this.displayCaptures.delete(taskId);
+    if (entry.frame) this.emit('task:display', { taskId, frame: null });
+  }
+
+  // The agent display's last frame for a task whose turn is running now, or null.
+  // Read by the app to seed its tile: a window opened mid-turn has missed the
+  // events so far, and a screen that stops changing sends no more of them.
+  displayFrame(taskId: string) {
+    return this.displayCaptures.get(taskId)?.frame ?? null;
   }
 
   // Drop a build's tail once it's over (either way), and say so, so the box goes

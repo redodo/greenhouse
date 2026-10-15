@@ -441,6 +441,10 @@ Orchestrator → renderer (push), so the inbox and review view stay live:
 - `task:image_build` (the tail of the `podman build` a starting turn is waiting
   on, throttled the way `task:usage` is; empty once the build is over — see
   [`container-sandbox.md`](./container-sandbox.md) "A build is shown while it runs")
+- `task:display` (the agent display's newest frame while a turn runs with the
+  setting on, sent only when the screen changes; null when it is blank or the
+  turn is over; see [`container-sandbox.md`](./container-sandbox.md) "The agent
+  display")
 
 Renderer → orchestrator (commands): create task, answer clarification, submit
 review, rebase-with-agent, adopt, abandon, prune, run-checks (§12).

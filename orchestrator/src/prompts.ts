@@ -21,6 +21,7 @@ import nunjucks from 'nunjucks';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { SideQuestionRow, TaskRow } from './rows.ts';
+import { AGENT_DISPLAY, AGENT_DISPLAY_SIZE } from './agent-display.ts';
 
 const TEMPLATE_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'prompts');
 
@@ -81,6 +82,9 @@ const REASONS = new Set(['initial', 'clarify_answers', 'review_batch', 'rebase',
 export type PromptExtra = {
   canFindRequests?: boolean;
   memoriesEnabled?: boolean;
+  // Configuration → Agent settings → "Show the agent display": tell the agent
+  // which display the human is watching.
+  agentDisplay?: boolean;
   uiMode?: string;
   additionalPrompt?: string;
   answers?: unknown;
@@ -118,6 +122,10 @@ export function buildPrompt(
     hasContext,
     canFindRequests: !!extra.canFindRequests,
     memoriesEnabled: !!extra.memoriesEnabled,
+    // The display's name when the setting is on, and empty (so the subprompt is
+    // left out) when it is off.
+    agentDisplay: extra.agentDisplay ? AGENT_DISPLAY : '',
+    agentDisplaySize: AGENT_DISPLAY_SIZE,
     // The human's light/dark mode (Configuration → Fonts and theme,
     // `settings.mode`), read live per turn like the standing instructions. It's a
     // *nudge* about the artifacts a turn produces — screenshots, diagrams,

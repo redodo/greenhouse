@@ -43,6 +43,12 @@ const DEFAULTS = {
   // Applied when the container is created, so switching it on reaches a task
   // whose container already exists once that container is recreated.
   gpuDevices: '',
+  // Give every request's container a virtual display that the agent is told to
+  // run windowed programs on, and show that display live in the request's
+  // activity box while a turn runs (agent-display.ts). Off by default: the
+  // capture grabs the screen twice a second for as long as a turn runs. Read
+  // when a turn starts, so switching it reaches the next turn of every request.
+  agentDisplay: false,
   previewIdleTimeoutSec: '',
   containerIdleTimeoutSec: '',
   lspIdleTimeoutSec: '',

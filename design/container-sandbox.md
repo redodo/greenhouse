@@ -528,6 +528,28 @@ are the host's own repos, never something a task branch should commit into.
 
 ---
 
+### The agent display
+
+With Configuration → Agent settings → "Show the agent display" on
+(`settings.ts`'s `agentDisplay`), every turn of every request gets a virtual X
+display at `:99` (1280x800) that the human watches in the request's activity
+peek box while the turn runs. `runTurn` starts the capture right after
+`ensureContainer` and stops it in its `finally`, before the container is
+frozen. The capture (`src/agent-display.ts`) is one `podman exec -i` running a
+Python script with `-c`: it starts Xvfb in its own session if nothing is
+serving `:99`, then grabs the screen twice a second with Pillow's
+`ImageGrab` and writes a base64 JPEG line only when the screen changed, or an
+empty line when it went black. The orchestrator turns each line into a
+`task:display` event and keeps the last frame for `taskDisplayFrame`. Nothing
+is added to the image: Python and Pillow are in the base stage, and Xvfb
+arrives with Playwright's `--with-deps`. The script exits when its stdin
+reaches EOF, which is how the turn stops it; killing the `podman exec` client
+alone leaves it running in the container, because conmon keeps its stdout
+open. Xvfb outlives the turn, so whatever the agent left on the display is
+still there at the next turn. The turn prompt
+(`prompts/subprompts/agent-display.njk`) tells the agent to run programs that
+have a window on that display.
+
 ## 5. Filesystem layout (inside container)
 
 ```

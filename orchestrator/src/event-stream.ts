@@ -87,6 +87,9 @@ export const EVENT_BEHAVIOR: Record<string, EventBehavior> = {
   'task:updated': { key: (d?: EventPayload) => d?.id, scope: (d?: EventPayload) => d?.id, merge: true },
   'task:usage': { key: (d?: EventPayload) => d?.taskId, scope: (d?: EventPayload) => d?.taskId },
   'task:image_build': { key: (d?: EventPayload) => d?.taskId, scope: (d?: EventPayload) => d?.taskId, droppable: true },
+  // The agent display's newest frame (agent-display.ts): only the latest is worth
+  // showing, and a shed one is what `taskDisplayFrame` answers.
+  'task:display': { key: (d?: EventPayload) => d?.taskId, scope: (d?: EventPayload) => d?.taskId, droppable: true },
   'task:deleted': { scope: (d?: EventPayload) => d?.taskId, tombstone: true },
   'thread:updated': { key: (d?: EventPayload) => `${d?.taskId}/${d?.threadId ?? ''}`, scope: (d?: EventPayload) => d?.taskId },
   'side_question:updated': {
