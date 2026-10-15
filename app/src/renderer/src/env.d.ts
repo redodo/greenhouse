@@ -758,6 +758,9 @@ export type AppSettings = {
   // Run a virtual display in each request's container and show it in the
   // activity box while a turn runs. Off by default.
   agentDisplay: boolean;
+  // Run a GNOME desktop with Chromium and Firefox on that display. Only used
+  // while agentDisplay is on. Off by default.
+  agentDesktop: boolean;
   previewIdleTimeoutSec: string;
   containerIdleTimeoutSec: string;
   lspIdleTimeoutSec: string;

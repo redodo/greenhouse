@@ -8823,6 +8823,11 @@ section.convo-composer {
   display: block;
   margin: 2px 0 0;
 }
+/* A setting that depends on the one above it, while that one is off. */
+.checkbox-field:has(input:disabled) {
+  opacity: 0.55;
+  cursor: default;
+}
 .checkbox-field code {
   font-size: 11px;
 }

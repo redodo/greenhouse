@@ -276,6 +276,7 @@ export function makeSettings(overrides: Partial<AppSettings> = {}): AppSettings 
     agentCpus: '',
     gpuDevices: '',
     agentDisplay: false,
+    agentDesktop: false,
     previewIdleTimeoutSec: '',
     containerIdleTimeoutSec: '',
     lspIdleTimeoutSec: '',

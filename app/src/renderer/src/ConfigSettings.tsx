@@ -119,6 +119,7 @@ function ConfigForm({
   const [agentCpus, setAgentCpus] = useState('');
   const [gpuDevices, setGpuDevices] = useState('');
   const [agentDisplay, setAgentDisplay] = useState(false);
+  const [agentDesktop, setAgentDesktop] = useState(false);
   const [previewIdleTimeoutSec, setPreviewIdleTimeoutSec] = useState('');
   const [containerIdleTimeoutSec, setContainerIdleTimeoutSec] = useState('');
   const [lspIdleTimeoutSec, setLspIdleTimeoutSec] = useState('');
@@ -169,6 +170,7 @@ function ConfigForm({
       setAgentCpus(c.settings.agentCpus);
       setGpuDevices(c.settings.gpuDevices);
       setAgentDisplay(c.settings.agentDisplay === true);
+      setAgentDesktop(c.settings.agentDesktop === true);
       setPreviewIdleTimeoutSec(c.settings.previewIdleTimeoutSec);
       setContainerIdleTimeoutSec(c.settings.containerIdleTimeoutSec);
       setLspIdleTimeoutSec(c.settings.lspIdleTimeoutSec);
@@ -242,6 +244,7 @@ function ConfigForm({
       agentCpus,
       gpuDevices,
       agentDisplay,
+      agentDesktop,
       previewIdleTimeoutSec,
       containerIdleTimeoutSec,
       lspIdleTimeoutSec,
@@ -621,6 +624,25 @@ function ConfigForm({
                     it drives), and show that display live in the request&apos;s activity box while
                     a turn runs. The display is captured twice a second while a turn runs.
                     Applies to turns started after you save.
+                  </span>
+                </span>
+              </label>
+
+              <label className="checkbox-field">
+                <input
+                  type="checkbox"
+                  checked={agentDesktop}
+                  disabled={!agentDisplay}
+                  onChange={(e) => setAgentDesktop(e.target.checked)}
+                />
+                <span>
+                  Give the agent a desktop
+                  <span className="hint">
+                    Run a GNOME desktop with Chromium and Firefox on that display, so the agent
+                    works in windows the way you would. Requests then run in a larger image
+                    that is built the first time a turn needs it, and a request whose
+                    container was made without the desktop has its container recreated at its
+                    next turn.
                   </span>
                 </span>
               </label>
