@@ -7,6 +7,8 @@ import { parseContextDirs } from './drafts';
 import { playActionSound } from './sounds';
 import ConfirmDialog from './confirm-dialog';
 import {
+  advisorForModel,
+  advisorsForModel,
   choiceForAccount,
   defaultAccountSuffix,
   defaultsForAccount,
@@ -79,6 +81,16 @@ export default function DraftDetail({
   const { model, effort } = config
     ? choiceForAccount(config, config.accounts ?? [], accountId, pickedModel, pickedEffort)
     : { model: pickedModel, effort: pickedEffort };
+  // The advisor (design/advisor-spike.md §4A): the checkbox turns it on, and
+  // the dropdown, disabled while it is off, picks the model. The dropdown keeps
+  // showing a valid advisor for the current model either way, so checking the
+  // box submits what it shows. A Codex account has no advisor, so the field is
+  // hidden and nothing is submitted for it.
+  const [advisorOn, setAdvisorOn] = useState(!!task.advisor);
+  const [pickedAdvisor, setAdvisor] = useState(task.advisor ?? '');
+  const isClaude = !config || vendorForAccount(config.accounts ?? [], accountId) === 'claude';
+  const shownAdvisor = advisorForModel(model, pickedAdvisor);
+  const advisor = isClaude && advisorOn ? shownAdvisor : '';
   const [confirmDelete, setConfirmDelete] = useState(false);
   const titleRef = useRef<HTMLInputElement>(null);
 
@@ -130,6 +142,15 @@ export default function DraftDetail({
     save({ model, effort });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [config, model, effort, pickedModel, pickedEffort]);
+
+  // The same for the advisor: a model change can rule out the one picked (Opus
+  // cannot be advised by Sonnet), and the dropdown then shows a valid one.
+  useEffect(() => {
+    if (!advisor || advisor === pickedAdvisor) return;
+    setAdvisor(advisor);
+    save({ advisor });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [advisor, pickedAdvisor]);
 
   // The model/effort options track the chosen account's vendor; switching the
   // account re-fills both from that vendor's defaults and persists all three.
@@ -277,6 +298,7 @@ export default function DraftDetail({
       contextDirs,
       model,
       effort,
+      advisor,
       accountId,
       saved: true,
     });
@@ -343,6 +365,7 @@ export default function DraftDetail({
         contextDirs,
         model,
         effort,
+        advisor,
         accountId,
       });
       playActionSound('newRequest');
@@ -479,7 +502,7 @@ export default function DraftDetail({
         </label>
       )}
 
-      <div className="grid">
+      <div className={isClaude ? 'grid grid-agent' : 'grid'}>
         <label className="field">
           <span>Model</span>
           <select
@@ -512,6 +535,38 @@ export default function DraftDetail({
             ))}
           </select>
         </label>
+        {isClaude && (
+          <div className="field">
+            <span>Advisor</span>
+            <div className="advisor-pick">
+              <input
+                type="checkbox"
+                aria-label="Use an advisor"
+                checked={advisorOn}
+                onChange={(e) => {
+                  setAdvisorOn(e.target.checked);
+                  setAdvisor(shownAdvisor);
+                  save({ advisor: e.target.checked ? shownAdvisor : '' });
+                }}
+              />
+              <select
+                aria-label="Advisor model"
+                value={shownAdvisor}
+                disabled={!advisorOn}
+                onChange={(e) => {
+                  setAdvisor(e.target.value);
+                  save({ advisor: e.target.value });
+                }}
+              >
+                {advisorsForModel(model).map((a) => (
+                  <option key={a} value={a}>
+                    {a}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+        )}
       </div>
 
       {startError && <div className="repo-check bad">✕ {startError}</div>}

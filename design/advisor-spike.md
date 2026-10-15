@@ -3,9 +3,8 @@
 Claude Code can give the working model a second, stronger model to consult: the
 "advisor". This note records what the CLI does with it, measured against Claude
 Code 2.1.296 with this project's own OAuth login, and what a per-request advisor
-setting in Greenhouse could look like. Nothing here is built. The choices in §4
-add a task column, a protocol field and a settings key, so they are the human's
-to make.
+setting in Greenhouse could look like. Option A of §4, with the activity row, is
+built; §6 records what was built and where it differs from the proposal.
 
 ## 1. What the advisor is
 
@@ -163,3 +162,27 @@ contract is one task column and its protocol field, and the cost behaviour in
 global default that applies the cost to every request. Add the activity row with
 it, because without it there is no way to tell from Greenhouse whether the
 advisor was ever called. B and C can follow if A is used.
+
+## 6. What was built
+
+Option A, with the activity row:
+
+- `task.advisor` (migration `0007_add_task_advisor`), `null` for no advisor and
+  for every request filed before the column existed. The app's `Task` and
+  `DraftPatch` have a matching `advisor` field. `startDraft` stores `null` for a
+  Codex request, so a pick left on a draft whose account later became a Codex
+  account is dropped.
+- The new-request form's Advisor field, next to Model and Effort and hidden for
+  a Codex account. The table of valid advisors per model is `ADVISORS_FOR_MODEL`
+  in `app/src/renderer/src/accounts.ts`. Checking the box selects Opus when it
+  can advise the chosen model, else Fable. When the model changes to one the
+  picked advisor cannot advise, the dropdown switches to a valid one and the
+  draft saves it.
+- `claudeModelArgs` adds `advisorModel` to the `--settings` object.
+- The request header shows `advisor: <model>` after effort, and the compact
+  header's chip lists it on hover.
+- `distillEvent` turns a `server_tool_use` block named `advisor` into a tool
+  row, "consulted the advisor model".
+
+Not built: B (defaults), C (changing it on a running request), and adding the
+advisor's tokens to the token counts.

@@ -5,11 +5,12 @@ import { useHoverTip } from './hover-tip';
 //
 // At rest the request header (and the pull-request page's, which shares the
 // frame) shows its properties as a row of badges: id, base, tip, model, effort,
-// account, context. Once the header has shrunk (sticky-head.ts, the `.past-half`
-// state) those badges are hidden and this one chip takes their place in the row
-// that flies up beside the title: it names the properties a reviewer glances at
-// most in a few words, counts the rest as +N, and lists every one of them on
-// hover, in the dl/dt/dd card the activity and Codebase stats already use.
+// advisor, account, context. Once the header has shrunk (sticky-head.ts, the
+// `.past-half` state) those badges are hidden and this one chip takes their
+// place in the row that flies up beside the title: it names the properties a
+// reviewer glances at most in a few words, counts the rest as +N, and lists
+// every one of them on hover, in the dl/dt/dd card the activity and Codebase
+// stats already use.
 //
 // The point of it is width. Nothing in the old compact row could shrink, so a
 // long title or a full set of badges pushed the actions past the pane's edge;

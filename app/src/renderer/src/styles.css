@@ -11290,6 +11290,34 @@ tr.folded td.code:not(.blank) {
   gap: 20px;
   margin-bottom: 10px;
 }
+/* Model, Effort and, for a Claude account, Advisor: the advisor's checkbox
+   sits to the left of its dropdown, and the dropdown takes the rest of the
+   column. The checkbox is Chromium's own control, so like the media players
+   it needs `color-scheme` to draw dark rather than as a white box. */
+.draft-detail .grid-agent {
+  grid-template-columns: 1fr 160px 190px;
+}
+.advisor-pick {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.advisor-pick input[type='checkbox'] {
+  width: auto;
+  margin: 0;
+  accent-color: var(--accent);
+  color-scheme: dark;
+}
+[data-mode='light'] .advisor-pick input[type='checkbox'] {
+  color-scheme: light;
+}
+.advisor-pick select {
+  flex: 1;
+  min-width: 0;
+}
+.advisor-pick select:disabled {
+  opacity: 0.5;
+}
 /* Title row: the title is prose and gets the full width of the form. */
 .draft-detail .grid-title {
   grid-template-columns: 1fr;

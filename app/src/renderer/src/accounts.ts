@@ -59,6 +59,34 @@ export function effortsForModel(models: ModelChoice[], modelId: string): string[
   return models.find((m) => m.id === modelId)?.efforts ?? models[0]?.efforts ?? [];
 }
 
+// The advisors Claude Code accepts for each model alias the form offers. The
+// CLI only enables an advisor whose rank in its model catalogue is at least the
+// working model's, and runs with no advisor, saying so only in its debug log,
+// when the pair is invalid; so the form lists only the valid ones. Ranks as of
+// Claude Code 2.1.296: Haiku 4, Sonnet 6, Opus 7, Fable 9
+// (design/advisor-spike.md §2). Update this when a new model changes the order.
+// A model not listed here (an explicit model id) gets every advisor.
+export const ADVISORS = ['sonnet', 'opus', 'fable'];
+const ADVISORS_FOR_MODEL: Record<string, string[]> = {
+  haiku: ['sonnet', 'opus', 'fable'],
+  sonnet: ['sonnet', 'opus', 'fable'],
+  opus: ['opus', 'fable'],
+  'opus (fast mode)': ['opus', 'fable'],
+  fable: ['fable'],
+};
+
+export function advisorsForModel(modelId: string): string[] {
+  return ADVISORS_FOR_MODEL[modelId] ?? ADVISORS;
+}
+
+// The advisor shown in the dropdown for a model: the picked one while the
+// model accepts it, else Opus where it can advise, else the first valid one.
+export function advisorForModel(modelId: string, picked: string): string {
+  const valid = advisorsForModel(modelId);
+  if (valid.includes(picked)) return picked;
+  return valid.includes('opus') ? 'opus' : valid[0];
+}
+
 // The model and effort to pre-fill for an account: its own per-account defaults
 // first; then, for a Claude account, the global Configuration → Agent settings
 // default (unchanged from before Codex); for a Codex account, the catalogue's

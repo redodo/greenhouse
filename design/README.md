@@ -154,7 +154,8 @@ see its "What was built"), and
 [`advisor-spike.md`](./advisor-spike.md) (Claude Code's advisor, a stronger
 model the working model can consult: how the CLI enables it, measured on a real
 login, what each call costs, and three ways a request could choose one;
-**not built**, awaiting a decision).
+**built** as a per-request choice in the new-request form, see its "What was
+built").
 
 ---
 

@@ -1490,11 +1490,11 @@ export default function RequestDetail({
   // it to one line, and keeps the rename hint under it.
   // What the compact header's chip says for the property badges it replaces:
   // the three a request nearly always has, then a count of the ones only some
-  // requests have (a fork point, a second account, context directories), and
-  // every one of them for its hover list. The list's model row also names the
-  // exact model, the way the model badge's own tip does.
+  // requests have (a fork point, an advisor, a second account, context
+  // directories), and every one of them for its hover list. The list's model
+  // row also names the exact model, the way the model badge's own tip does.
   const chipSummary = [task.base_branch, task.model, task.effort].filter(Boolean).join(' · ');
-  const chipMore = [task.tip, accountLabel, contextDirs.length > 0].filter(Boolean).length;
+  const chipMore = [task.tip, task.advisor, accountLabel, contextDirs.length > 0].filter(Boolean).length;
   const chipRows: HeaderChipRow[] = [
     { label: 'id', value: task.id },
     { label: 'base', value: task.base_branch },
@@ -1503,6 +1503,7 @@ export default function RequestDetail({
       ? [{ label: 'model', value: task.resolved_model ? `${task.model} (${task.resolved_model})` : task.model }]
       : []),
     ...(task.effort ? [{ label: 'effort', value: task.effort }] : []),
+    ...(task.advisor ? [{ label: 'advisor', value: task.advisor }] : []),
     ...(accountLabel ? [{ label: 'account', value: accountLabel }] : []),
     ...(contextDirs.length > 0
       ? [
@@ -1605,6 +1606,11 @@ export default function RequestDetail({
             )}
             {task.model && <ModelBadge task={task} />}
             {task.effort && <span className="base">effort: {task.effort}</span>}
+            {task.advisor && (
+              <span className="base" title="The model the agent can consult through Claude Code's advisor tool">
+                advisor: {task.advisor}
+              </span>
+            )}
             {accountLabel && <span className="base">account: {accountLabel}</span>}
             {contextDirs.length > 0 && <ContextDirsBadge dirs={contextDirs} />}
             <HeaderChip summary={chipSummary} more={chipMore} rows={chipRows} />

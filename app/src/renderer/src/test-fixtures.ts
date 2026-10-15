@@ -62,6 +62,7 @@ export function makeTask(overrides: Partial<Task> = {}): Task {
     model: null,
     resolved_model: null,
     effort: null,
+    advisor: null,
     account_id: null,
     draft_saved: 0,
     paused: 0,

@@ -549,6 +549,9 @@ export type Task = {
   // spawns a `claude` process, and on tasks that ran before it was recorded.
   resolved_model: string | null;
   effort: string | null;
+  // The model the agent can consult through Claude Code's advisor tool; null =
+  // no advisor. Always null on a Codex request.
+  advisor: string | null;
   account_id: string | null;
   draft_saved: number; // DRAFT lifecycle only: 1 = kept via "Save draft", 0 = freshly-composed
   paused: number;
@@ -691,6 +694,7 @@ export type DraftPatch = {
   contextDirs?: string[];
   model?: string;
   effort?: string;
+  advisor?: string; // '' = no advisor
   accountId?: string;
   saved?: boolean;
 };

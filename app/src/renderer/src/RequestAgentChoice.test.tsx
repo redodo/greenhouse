@@ -1,6 +1,6 @@
 import React from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { afterEach, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import DraftDetail from './DraftDetail';
 import { makeConfig, makeProject, makeTask } from './test-fixtures';
 import type { Config } from './env';
@@ -162,3 +162,56 @@ it('ignores a config response from the discarded StrictMode effect after an acco
     await expectSubmission(api, 'opus', 'medium');
   });
 }
+
+describe('advisor', () => {
+  const withAdvisor = (model: string, advisor: string | null, account_id: string | null = null) =>
+    makeTask({ ...draft(model, 'high', account_id), advisor });
+  const optionsOf = (el: HTMLElement) => Array.from((el as HTMLSelectElement).options).map((o) => o.value);
+
+  it('starts unchecked with the dropdown disabled, and submits no advisor', async () => {
+    const api = installApi();
+    render(<DraftDetail task={withAdvisor('sonnet', null)} />);
+    const box = await screen.findByRole('checkbox', { name: 'Use an advisor' });
+    expect(box).not.toBeChecked();
+    expect(screen.getByLabelText('Advisor model')).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Submit request' }));
+    await waitFor(() => expect(api.startDraft).toHaveBeenCalledWith('draft', expect.objectContaining({ advisor: '' })));
+  });
+
+  it('lists only the advisors that can advise the chosen model', async () => {
+    installApi();
+    render(<DraftDetail task={withAdvisor('sonnet', null)} />);
+    const pick = await screen.findByLabelText('Advisor model');
+    expect(optionsOf(pick)).toEqual(['sonnet', 'opus', 'fable']);
+    fireEvent.change(screen.getByLabelText('Model'), { target: { value: 'opus' } });
+    expect(optionsOf(screen.getByLabelText('Advisor model'))).toEqual(['opus', 'fable']);
+  });
+
+  it('checking the box saves and submits the advisor the dropdown shows', async () => {
+    const api = installApi();
+    render(<DraftDetail task={withAdvisor('sonnet', null)} />);
+    fireEvent.click(await screen.findByRole('checkbox', { name: 'Use an advisor' }));
+    expect(api.updateDraft).toHaveBeenCalledWith('draft', { advisor: 'opus' });
+    fireEvent.change(screen.getByLabelText('Advisor model'), { target: { value: 'fable' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Submit request' }));
+    await waitFor(() => expect(api.startDraft).toHaveBeenCalledWith('draft', expect.objectContaining({ advisor: 'fable' })));
+  });
+
+  it('replaces an advisor the new model cannot accept', async () => {
+    const api = installApi();
+    render(<DraftDetail task={withAdvisor('sonnet', 'sonnet')} />);
+    await waitFor(() => expect(screen.getByLabelText('Advisor model')).toHaveValue('sonnet'));
+    fireEvent.change(screen.getByLabelText('Model'), { target: { value: 'opus' } });
+    expect(screen.getByLabelText('Advisor model')).toHaveValue('opus');
+    expect(api.updateDraft).toHaveBeenCalledWith('draft', { advisor: 'opus' });
+  });
+
+  it('is hidden for a Codex account, which submits no advisor', async () => {
+    const api = installApi();
+    render(<DraftDetail task={withAdvisor('gpt-6-astra', 'opus', 'codex')} />);
+    await waitFor(() => expect(screen.getByLabelText('Model')).toHaveValue('gpt-6-astra'));
+    expect(screen.queryByRole('checkbox', { name: 'Use an advisor' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Submit request' }));
+    await waitFor(() => expect(api.startDraft).toHaveBeenCalledWith('draft', expect.objectContaining({ advisor: '' })));
+  });
+});

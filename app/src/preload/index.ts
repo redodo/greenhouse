@@ -10,6 +10,7 @@ type DraftPatch = {
   contextDirs?: string[];
   model?: string;
   effort?: string;
+  advisor?: string; // '' = no advisor
   accountId?: string;
   saved?: boolean;
 };
