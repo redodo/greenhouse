@@ -31,6 +31,7 @@ import {
   hasNoDiff,
   hasReviewableHead,
   shouldShowLiveActivity,
+  splitTurnActivity,
   suggestionsFor,
 } from './request-derived';
 import { TaskSuggestionStrip } from './TaskSuggestion';
@@ -57,7 +58,8 @@ import { useHoverTip } from './hover-tip';
 // 'message:added' events and applies 'message:updated' ones in place (e.g. a
 // questions/submission message's cost getting filled in once the turn's own
 // total_cost_usd is actually known — see finalizeTurnCost in the orchestrator).
-function useConversation(taskId: string): {
+// Also read by the project overview's cards (ProjectOverview.tsx).
+export function useConversation(taskId: string): {
   messages: Message[];
   suggestions: TaskSuggestion[];
   loading: boolean;
@@ -1256,29 +1258,10 @@ export default function RequestDetail({
     }
   }
 
-  // Group activity under the turn that produced it: each agent message shows
-  // its own turn's activity. Only the newest turn's unclaimed activity feeds
-  // the live "agent is working" comment — an older turn that never got a
-  // reply (e.g. it crashed and was retried under a fresh turn id) is dropped
-  // here instead of leaking into a later turn's live box. A turn is only
-  // "referenced" (done, gets a static card) once it has a message that ends a
-  // turn (questions/submission) — a quick `reply` posted mid-turn doesn't end
-  // it, so the turn's *later* activity (the big change the reply preceded)
-  // must keep streaming into the live box instead of getting swept into a
-  // finished card ahead of when it actually happened.
-  const referencedTurns = new Set(
-    messages.filter((m) => m.kind !== 'reply').map((m) => m.turn_id).filter(Boolean),
+  const { byTurn: activityByTurn, loose: looseActivity, referenced: referencedTurns } = splitTurnActivity(
+    activity,
+    messages,
   );
-  const activityByTurn = new Map<string, ActivityItem[]>();
-  const looseActivity: ActivityItem[] = [];
-  const latestTurn = activity.length ? activity[activity.length - 1].turn : undefined;
-  for (const it of activity) {
-    if (it.turn && referencedTurns.has(it.turn)) {
-      (activityByTurn.get(it.turn) ?? activityByTurn.set(it.turn, []).get(it.turn)!).push(it);
-    } else if (!it.turn || it.turn === latestTurn) {
-      looseActivity.push(it);
-    }
-  }
   const latestMessage = messages[messages.length - 1];
   const showLive = shouldShowLiveActivity(task, {
     alreadyReplied:

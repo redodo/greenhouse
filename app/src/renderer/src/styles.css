@@ -4425,6 +4425,112 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   text-align: center;
 }
 
+/* ---- the project overview (ProjectOverview.tsx) ---------------------------
+   What the detail pane is when a project is open and no request is selected: a
+   column of cards, one per running request. The 14px between cards is the
+   conversation timeline's own gap. */
+.overview {
+  margin-top: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.overview-head {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--muted);
+}
+.overview-card {
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+/* Title on the left, the lifecycle and properties after it, the actions pushed
+   to the right. The title and the properties are the parts that truncate when
+   the pane is narrow; the badge and the buttons keep their width. */
+.overview-card-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 12px;
+  background: var(--panel2);
+  border-bottom: 1px solid var(--border);
+  border-radius: 10px 10px 0 0;
+}
+.overview-card-title {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  padding: 0;
+  background: none;
+  border: none;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+}
+.overview-card-title:hover {
+  background: none;
+  text-decoration: underline;
+}
+.overview-card-details {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  flex: 1;
+}
+.overview-card-details .badge {
+  flex: none;
+}
+.overview-card-props {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: 12px;
+  color: var(--muted);
+}
+.overview-card-actions {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.overview-card-icon {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 6px;
+}
+/* The activity box keeps the conversation's geometry (node at 12px, peek box
+   indented 50px), so the card only pads it off its top edge and its right. */
+.overview-card-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 12px 12px 0 0;
+}
+.overview-card-body > .banner {
+  margin-left: 12px;
+}
+/* The reply box sits in the card, not pinned to the foot of a scrolling
+   conversation, so none of the pinning rules for section.convo-composer apply:
+   no sticky offset, no opaque background, no negative margins, and no shadow
+   cast over content behind it. It lines up with the peek box above it. */
+.overview-card section.convo-composer {
+  position: static;
+  margin: 0 0 0 50px;
+  background: none;
+}
+.overview-card .convo-composer .comment-box {
+  margin-top: 0;
+  --cb-scroll-shadow: 0 0 0 0 transparent;
+}
+
 /* single-task popout window (no sidebar) */
 .popout-window {
   height: var(--app-h);

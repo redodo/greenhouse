@@ -76,6 +76,7 @@ export default function ConversationComposer({
   canInterrupt = false,
   onSent,
   onAddContextDir,
+  focusShortcut = true,
 }: {
   taskId: string;
   mode: ComposerMode;
@@ -94,6 +95,10 @@ export default function ConversationComposer({
   onSent?: () => void;
   /** The toolbar's folder button: add a context directory to this request. */
   onAddContextDir?: () => void;
+  /** Whether `\` focuses this box (see below). Off where several composers are
+   *  on screen at once, the project overview's cards, since one key cannot pick
+   *  between them. */
+  focusShortcut?: boolean;
 }): React.ReactElement {
   const box = useRef<CommentBoxCommands | null>(null);
   const section = useRef<HTMLElement>(null);
@@ -127,6 +132,7 @@ export default function ConversationComposer({
   // and while an overlay holds the keyboard, which is the same pair of
   // conditions the pane's h/l tab stepping checks.
   useEffect(() => {
+    if (!focusShortcut) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key !== '\\' || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return;
       if (isTypingTarget(e) || overlayHoldsKeyboard()) return;
@@ -135,7 +141,7 @@ export default function ConversationComposer({
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, []);
+  }, [focusShortcut]);
 
   // The text as it is typed while the strip is empty, so a draft without
   // attachments is stored exactly as before; withAttachments trims.
@@ -215,16 +221,18 @@ export default function ConversationComposer({
           : 'The agent reads this as soon as it is available.'
         : null;
 
+  const focusHint = focusShortcut ? '\\ to focus, ' : '';
+
   return (
     <section className="convo-composer" ref={section}>
       <CommentBox
         ref={box}
         placeholder={
           mode === 'answer'
-            ? 'Answer the agent… (\\ to focus, drop a file or paste a screenshot to attach)'
+            ? `Answer the agent… (${focusHint}drop a file or paste a screenshot to attach)`
             : mode === 'update'
-              ? 'Message the agent… (\\ to focus, drop a file or paste a screenshot to attach)'
-              : 'Reply to the agent… (\\ to focus) sends any pending review comments and hands it the turn'
+              ? `Message the agent… (${focusHint}drop a file or paste a screenshot to attach)`
+              : `Reply to the agent…${focusShortcut ? ' (\\ to focus)' : ''} sends any pending review comments and hands it the turn`
         }
         value={answer}
         attach={attach}

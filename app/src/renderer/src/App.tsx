@@ -66,6 +66,7 @@ import { useCollapsedSections } from './collapsed-sections';
 // pulls highlight.js's full grammar set, two thirds of the bundle — and the
 // sidebar it was delaying is the part the human is looking at.
 const RequestDetail = React.lazy(() => import('./RequestDetail'));
+const ProjectOverview = React.lazy(() => import('./ProjectOverview'));
 const DraftDetail = React.lazy(() => import('./DraftDetail'));
 const CodebaseTree = React.lazy(() => import('./CodebaseTree'));
 const CodebaseFileView = React.lazy(() => import('./CodebaseFileView'));
@@ -1561,6 +1562,8 @@ export default function App({ projectId }: { projectId?: string }): React.ReactE
         .sort(byInboxOrder),
     [tasks, selectedProject, projects],
   );
+  // The requests the project overview shows a card for (ProjectOverview.tsx).
+  const runningList = useMemo(() => list.filter((t) => t.run_state === 'running'), [list]);
   // New requests are now composed in place (a DRAFT task in the Draft section),
   // not in a separate window: create the draft and select it so the detail pane
   // shows its compose form. The task:updated event from createDraft lands in
@@ -2487,11 +2490,12 @@ export default function App({ projectId }: { projectId?: string }): React.ReactE
                       )}
                       {current && !isDraft(current) && <RequestDetail key={current.id} task={current} />}
 
-                      {!current && (
-                        <div className="placeholder">
-                          {selectedProject ? 'Select a request, or create a new one.' : 'Create a project to get started.'}
-                        </div>
-                      )}
+                      {!current &&
+                        (selectedProject ? (
+                          <ProjectOverview tasks={runningList} onOpen={setSelected} />
+                        ) : (
+                          <div className="placeholder">Create a project to get started.</div>
+                        ))}
                     </>
                   )}
                 </Suspense>

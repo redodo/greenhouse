@@ -7,7 +7,7 @@
 // each one is a plain function of its inputs, and the edge cases the comments
 // below describe are only assertable if reaching them doesn't mean mounting the
 // whole pane with `window.api` stubbed.
-import type { Message, Task, TaskSuggestion } from './env';
+import type { ActivityItem, Message, Task, TaskSuggestion } from './env';
 import type { ReviewMeta } from './ReviewView';
 
 // The review is shown once the task has produced a reviewable head, and it
@@ -53,6 +53,37 @@ export function countComments(
     messages.filter((m) => m.kind !== 'request' && m.kind !== 'rebase' && m.kind !== 'integration')
       .length + (meta?.threads ?? []).reduce((sum, t) => sum + t.comments.length, 0)
   );
+}
+
+// Group activity under the turn that produced it: each agent message shows
+// its own turn's activity. Only the newest turn's unclaimed activity (`loose`)
+// feeds the live "agent is working" box; an older turn that never got a reply
+// (e.g. it crashed and was retried under a fresh turn id) is dropped here
+// instead of leaking into a later turn's live box. A turn is only "referenced"
+// (done, gets a static card) once it has a message that ends a turn
+// (questions/submission). A quick `reply` posted mid-turn doesn't end it, so the
+// turn's later activity (the big change the reply preceded) keeps streaming
+// into the live box instead of getting swept into a finished card ahead of when
+// it actually happened. Shared by the request pane and the project overview's
+// cards (ProjectOverview.tsx), so both show the same steps for a running turn.
+export function splitTurnActivity(
+  activity: ActivityItem[],
+  messages: Message[],
+): { byTurn: Map<string, ActivityItem[]>; loose: ActivityItem[]; referenced: Set<string> } {
+  const referenced = new Set(
+    messages.filter((m) => m.kind !== 'reply').flatMap((m) => (m.turn_id ? [m.turn_id] : [])),
+  );
+  const byTurn = new Map<string, ActivityItem[]>();
+  const loose: ActivityItem[] = [];
+  const latestTurn = activity.length ? activity[activity.length - 1].turn : undefined;
+  for (const it of activity) {
+    if (it.turn && referenced.has(it.turn)) {
+      (byTurn.get(it.turn) ?? byTurn.set(it.turn, []).get(it.turn)!).push(it);
+    } else if (!it.turn || it.turn === latestTurn) {
+      loose.push(it);
+    }
+  }
+  return { byTurn, loose, referenced };
 }
 
 // Whether the live activity box takes over from the finished timeline, given
