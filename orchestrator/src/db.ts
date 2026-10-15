@@ -1154,6 +1154,17 @@ function chain(db: Db, ctx: MigrationContext): Record<string, Migration> {
         }
       },
     },
+
+    // The model a request's agent can consult through Claude Code's advisor
+    // tool (design/advisor-spike.md), chosen in the new-request form like model
+    // and effort. NULL means no advisor, which is every request filed before
+    // this column existed.
+    '0007_add_task_advisor': {
+      async up(kdb) {
+        if (hasColumn(db, 'task', 'advisor')) return;
+        await kdb.schema.alterTable('task').addColumn('advisor', 'text').execute();
+      },
+    },
   };
 }
 

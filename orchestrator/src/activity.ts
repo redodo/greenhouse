@@ -86,6 +86,9 @@ export function distillCtx({ saveImage = null }: Partial<DistillCtx> = {}): Dist
 // has no path to be labelled with.
 const IMAGE_READ_TOOL = 'Read';
 
+// The name Claude Code gives its server-side advisor tool.
+const ADVISOR_TOOL = 'advisor';
+
 // Returns an array of {kind, tool?, text, error?, image?} items for one event (an
 // assistant turn may carry several content blocks). Uninteresting events → [].
 // `ctx` (distillCtx) is what makes a visual image read's picture come out on the
@@ -101,6 +104,14 @@ export function distillEvent(ev: StreamEvent, ctx: DistillCtx | null = null): Ac
           if (ctx && b.name === IMAGE_READ_TOOL && typeof (b.input as { file_path?: unknown })?.file_path === 'string')
             ctx.reads.set(b.id!, (b.input as { file_path: string }).file_path);
           out.push({ kind: 'tool', tool: b.name, text: summarizeTool(b.input) });
+        }
+        // The advisor tool (design/advisor-spike.md) runs on the API's side, so
+        // its call is a `server_tool_use` block and its result arrives in the
+        // same assistant message as an encrypted `advisor_tool_result`. The call
+        // takes no input and the advice cannot be read, so the row only records
+        // that the agent consulted it.
+        else if (b.type === 'server_tool_use' && b.name === ADVISOR_TOOL) {
+          out.push({ kind: 'tool', tool: b.name, text: 'consulted the advisor model' });
         }
       }
       return out;

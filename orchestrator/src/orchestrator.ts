@@ -245,6 +245,7 @@ const TASK_COLUMN_SET = {
   model: true,
   resolved_model: true,
   effort: true,
+  advisor: true,
   account_id: true,
   vendor: true,
   adopted_branch: true,
@@ -611,6 +612,7 @@ export type DraftPatch = {
   contextDirs?: string[];
   model?: string | null;
   effort?: string | null;
+  advisor?: string | null;
   accountId?: string | null;
   saved?: boolean;
 };
@@ -2000,6 +2002,7 @@ export class Orchestrator extends EventEmitter {
     }
     if ('model' in patch) fields.model = patch.model || null;
     if ('effort' in patch) fields.effort = patch.effort || null;
+    if ('advisor' in patch) fields.advisor = patch.advisor || null;
     if ('accountId' in patch) {
       fields.account_id =
         patch.accountId && this.accounts.some((a) => a.id === patch.accountId) ? patch.accountId : null;
@@ -2081,6 +2084,9 @@ export class Orchestrator extends EventEmitter {
       title: task.title || 'Untitled',
       model: effectiveModel,
       effort: effectiveEffort,
+      // Codex has no advisor tool, and the form hides the field for a Codex
+      // account, so a pick left over from a Claude account is dropped here.
+      advisor: vendor === 'claude' ? task.advisor : null,
       vendor,
       lifecycle: 'QUEUED',
       draft_saved: 0,
@@ -5905,7 +5911,7 @@ export class Orchestrator extends EventEmitter {
       '-w', '/workspace/repo', container,
       'claude', '-p',
       ...(resume ? ['--resume', t.session_id] : ['--session-id', t.session_id]),
-      ...claudeModelArgs(t.model),
+      ...claudeModelArgs(t.model, t.advisor),
       ...(t.effort ? ['--effort', t.effort] : []),
       '--input-format', 'stream-json',
       '--output-format', 'stream-json', '--verbose',

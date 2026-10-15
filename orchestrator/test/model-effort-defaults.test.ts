@@ -114,3 +114,26 @@ test('Claude still accepts an explicit versioned model identifier', async () => 
   const { orch, gitDir } = await makeOrch();
   assert.equal(createTask(orch, gitDir, { model: 'claude-opus-5' }).model, 'claude-opus-5');
 });
+
+test('a draft keeps the advisor it picked, and clearing it means no advisor', async () => {
+  const { orch, gitDir } = await makeOrch();
+  const project = orch.createProject({ name: 'p', hostGitDir: gitDir });
+  const id = orch.createDraft({ projectId: project.id });
+  assert.equal(orch.requireTask(id).advisor, null);
+  orch.updateDraft(id, { model: 'sonnet', advisor: 'opus' });
+  assert.equal(orch.requireTask(id).advisor, 'opus');
+  orch.updateDraft(id, { advisor: '' });
+  assert.equal(orch.requireTask(id).advisor, null);
+  orch.startDraft(id, { requestText: 'req', advisor: 'fable' });
+  assert.equal(orch.requireTask(id).advisor, 'fable');
+});
+
+test('a Codex request drops an advisor left over from a Claude account', async () => {
+  const { orch, gitDir } = await makeOrch();
+  orch.accounts = [{ id: 'account', type: 'codex', accountId: 'test', accessToken: 'test', refreshToken: 'test', expiresAt: 0 }];
+  const project = orch.createProject({ name: 'p', hostGitDir: gitDir });
+  const id = orch.createDraft({ projectId: project.id });
+  orch.startDraft(id, { requestText: 'req', model: 'gpt-6-astra', advisor: 'opus' });
+  assert.equal(orch.requireTask(id).vendor, 'codex');
+  assert.equal(orch.requireTask(id).advisor, null);
+});

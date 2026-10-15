@@ -28,3 +28,18 @@ test('the fast-mode entry resolves to opus with fastMode turned on via --setting
     '--settings', JSON.stringify({ fastMode: true }),
   ]);
 });
+
+test('an advisor is passed as the advisorModel setting', () => {
+  assert.deepEqual(claudeModelArgs('sonnet', 'opus'), [
+    '--model', 'sonnet',
+    '--settings', JSON.stringify({ advisorModel: 'opus' }),
+  ]);
+  assert.deepEqual(claudeModelArgs('sonnet', null), ['--model', 'sonnet']);
+});
+
+test('fast mode and an advisor share one --settings object', () => {
+  assert.deepEqual(claudeModelArgs(FAST_MODE_MODEL, 'fable'), [
+    '--model', 'opus',
+    '--settings', JSON.stringify({ fastMode: true, advisorModel: 'fable' }),
+  ]);
+});

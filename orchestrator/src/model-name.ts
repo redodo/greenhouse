@@ -40,13 +40,21 @@ export function modelDisplayName(modelId: string | null | undefined): string | n
 // value stands for 'opus' with `/fast` mode's setting pre-enabled (Opus-only —
 // see CLAUDE.md). It's offered as its own entry in the model picker rather
 // than a separate toggle, since a task's model is a one-shot choice made at
-// creation time with no later UI to flip it. Translates a stored `model` into
-// the `claude` CLI args that actually produce it.
+// creation time with no later UI to flip it. Translates a stored `model`, and
+// the task's `advisor` if it has one, into the `claude` CLI args that actually
+// produce them.
+//
+// The advisor is passed as the `advisorModel` setting rather than through the
+// CLI's `--advisor` flag, which `claude --help` does not list. Both settings go
+// in one `--settings` object (design/advisor-spike.md §1).
 export const FAST_MODE_MODEL = 'opus (fast mode)';
 
-export function claudeModelArgs(model: string | null | undefined): string[] {
-  if (model === FAST_MODE_MODEL) {
-    return ['--model', 'opus', '--settings', JSON.stringify({ fastMode: true })];
-  }
-  return model ? ['--model', model] : [];
+export function claudeModelArgs(model: string | null | undefined, advisor?: string | null): string[] {
+  const fast = model === FAST_MODE_MODEL;
+  const settings = { ...(fast ? { fastMode: true } : {}), ...(advisor ? { advisorModel: advisor } : {}) };
+  const modelArg = fast ? 'opus' : model;
+  return [
+    ...(modelArg ? ['--model', modelArg] : []),
+    ...(Object.keys(settings).length ? ['--settings', JSON.stringify(settings)] : []),
+  ];
 }
