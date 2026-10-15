@@ -237,12 +237,6 @@ export type GithubPrRow = {
   updated_at: number;
 };
 
-export type ChalkboardRow = {
-  project_id: string;
-  data: string; // JSON {v, strokes, view}
-  updated_at: number;
-};
-
 export type HostPortRow = {
   port: number; // first host port of the block
   count: number; // how many consecutive ports it holds

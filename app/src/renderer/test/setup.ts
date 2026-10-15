@@ -49,8 +49,7 @@ if (!Element.prototype.scrollIntoView) {
 // falls back to a bare Event when the constructor is missing — which drops
 // `button`, `clientX`/`clientY` and `pointerId`, so a fired pointerdown reaches
 // the component as a left-button press at the origin. Anything driven by which
-// button is down (the chalkboard: draw / erase / pan) would be untestable, and
-// worse, would look like it passed. MouseEvent carries all of those already.
+// button is down would be untestable, and worse, would look like it passed. MouseEvent carries all of those already.
 if (typeof window !== 'undefined' && typeof window.PointerEvent === 'undefined') {
   class PointerEventPolyfill extends MouseEvent {
     readonly pointerId: number;
@@ -79,9 +78,8 @@ if (typeof Element !== 'undefined' && !Element.prototype.animate) {
 }
 
 // jsdom has no canvas either: getContext() raises a "Not implemented" jsdomError
-// on the virtual console for every component that paints one — the chalkboard's
-// two layers, in any test that renders a project with no request selected. The
-// renderer already treats a missing 2D context as "nothing to paint", so answer
+// on the virtual console for every component that paints one. The renderer
+// already treats a missing 2D context as "nothing to paint", so answer
 // null explicitly and keep the noise out of unrelated tests' output. A test that
 // wants to assert on painting can stub this back per-case.
 if (typeof HTMLCanvasElement !== 'undefined') {

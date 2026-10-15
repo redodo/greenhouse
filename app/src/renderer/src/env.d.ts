@@ -863,10 +863,6 @@ declare global {
       saveCodebaseScroll(projectId: string, scrollTop: number): Promise<void>;
       saveCodebaseRevision(projectId: string, revision: string | null): Promise<void>;
       saveCodebaseMetric(projectId: string, metric: string): Promise<void>;
-      // The project chalkboard's serialized board (chalkboard.ts), opaque to
-      // everything between here and SQLite. null = nothing drawn on it.
-      getChalkboard(projectId: string): Promise<string | null>;
-      saveChalkboard(projectId: string, data: string | null): Promise<void>;
       /** A request in a window of its own. `form` is the window a draft is
           composed in: sized to the form, centred over the main window, and
           remembered apart from the popouts of requests under way. */

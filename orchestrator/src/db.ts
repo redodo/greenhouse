@@ -1165,6 +1165,14 @@ function chain(db: Db, ctx: MigrationContext): Record<string, Migration> {
         await kdb.schema.alterTable('task').addColumn('advisor', 'text').execute();
       },
     },
+    // The project chalkboard, the drawing surface the detail pane showed with no
+    // request selected, was removed from the app, and with it the only reader
+    // and writer of this table. The drawings saved in it are deleted with it.
+    '0008_drop_chalkboard': {
+      async up(kdb) {
+        await kdb.schema.dropTable('chalkboard').ifExists().execute();
+      },
+    },
   };
 }
 

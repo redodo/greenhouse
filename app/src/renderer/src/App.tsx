@@ -12,7 +12,6 @@ import type { Config, Project, Task, TaskUpdate, TaskUsage, TokenStatus } from '
 import UsageBars from './UsageBars';
 import ContainerStatus from './ContainerStatus';
 import ServerCrashBanner from './ServerCrashBanner';
-import Chalkboard from './Chalkboard';
 import WelcomeScreen from './WelcomeScreen';
 import ErrorBoundary from './ErrorBoundary';
 import { isAbandoned, isResolved, LIFECYCLE_COLORS } from './lifecycle';
@@ -2488,16 +2487,11 @@ export default function App({ projectId }: { projectId?: string }): React.ReactE
                       )}
                       {current && !isDraft(current) && <RequestDetail key={current.id} task={current} />}
 
-                      {/* The pane with nothing in it is a project's chalkboard —
-                          it carries the "select a request" guidance itself, and
-                          keyed by project so switching loads that project's own
-                          slate rather than re-pointing this one at it. */}
-                      {!current &&
-                        (selectedProject ? (
-                          <Chalkboard key={selectedProject} projectId={selectedProject} />
-                        ) : (
-                          <div className="placeholder">Create a project to get started.</div>
-                        ))}
+                      {!current && (
+                        <div className="placeholder">
+                          {selectedProject ? 'Select a request, or create a new one.' : 'Create a project to get started.'}
+                        </div>
+                      )}
                     </>
                   )}
                 </Suspense>

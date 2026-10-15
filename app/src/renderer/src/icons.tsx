@@ -1050,31 +1050,6 @@ export function BuildCog(): React.ReactElement {
   );
 }
 
-// Wipe the project chalkboard clean (Chalkboard.tsx): a felt duster mid-sweep,
-// angled across the board with chalk dust coming off its trailing corner.
-export function WipeIcon(): React.ReactElement {
-  return (
-    <svg
-      viewBox="0 0 24 24"
-      width="16"
-      height="16"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.7"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-    >
-      {/* the block, tilted as if being dragged down-left */}
-      <rect x="3.5" y="10" width="14" height="7" rx="2" transform="rotate(-40 10.5 13.5)" />
-      {/* seam where the felt face is banded onto it */}
-      <path d="M6.3 12.4 10.8 17.8" />
-      {/* dust flying off */}
-      <path d="M19.8 6.6h.01M22 4.4h.01M21.6 9.4h.01" />
-    </svg>
-  );
-}
-
 // --- right-click menus -------------------------------------------------------
 // One glyph per action in the two context menus (App.tsx's `rowMenuItems` and
 // `projectMenuItems`, drawn by context-menu.tsx). Unlike the format toolbar

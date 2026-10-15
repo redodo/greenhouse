@@ -2723,40 +2723,6 @@ export class Orchestrator extends EventEmitter {
     this.db.run(q.updateTable('project').set({ codebase_metric: metric || null }).where('id', '=', projectId));
   }
 
-  // The project's chalkboard — the detail pane with no request selected. Stored
-  // and handed back as opaque text: what's in it is the renderer's format
-  // (app/src/renderer/src/chalkboard.ts), and nothing here ever reads a stroke.
-  // Unlike the "where you left off" state above this is fetched on its own
-  // rather than carried on the project row — see the table comment in db.ts.
-  getChalkboard(projectId: string) {
-    return this.db.get(q.selectFrom('chalkboard').select('data').where('project_id', '=', projectId))?.data ?? null;
-  }
-
-  // Null deletes the row rather than storing "nothing drawn" — wiping a
-  // chalkboard should leave the DB as it was before anyone drew on it. The
-  // renderer sends null for an empty board, so deciding that stays with the side
-  // that understands the format.
-  //
-  // A project that no longer exists (deleted from another window) has nowhere to
-  // keep a board, and the foreign key on chalkboard.project_id refuses the row,
-  // so saving to one does nothing.
-  saveChalkboard(projectId: string, data: string | null) {
-    if (!projectId || !this.getProject(projectId)) return;
-    const board = typeof data === 'string' ? data : '';
-    if (!board) {
-      this.db.run(q.deleteFrom('chalkboard').where('project_id', '=', projectId));
-      return;
-    }
-    this.db.run(
-      q.insertInto('chalkboard')
-        .values({ project_id: projectId, data: board, updated_at: now() })
-        .onConflict((oc) => oc.column('project_id').doUpdateSet({
-          data: (eb) => eb.ref('excluded.data'),
-          updated_at: (eb) => eb.ref('excluded.updated_at'),
-        })),
-    );
-  }
-
   answerClarification(taskId: string, answers: string) {
     const task = this.requireTask(taskId);
     this.addMessage(taskId, { author: 'human', kind: 'answer', body: answers });

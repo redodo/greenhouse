@@ -15,7 +15,6 @@
 // readers.
 import type { Generated } from 'kysely';
 import type {
-  ChalkboardRow,
   CheckRunRow,
   CommentRow,
   GithubPrRow,
@@ -62,7 +61,6 @@ export interface Database {
   task_suggestion: Defaulted<TaskSuggestionRow, 'dismissed'>;
   task_activity_log: TaskActivityLogRow;
   github_pr: GithubPrRow;
-  chalkboard: ChalkboardRow;
   host_port: HostPortRow;
   schema_migration: SchemaMigrationRow;
   schema_migration_lock: Defaulted<SchemaMigrationLockRow, 'is_locked'>;
