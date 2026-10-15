@@ -2,8 +2,9 @@
 // screenshot-project-overview.sh). Mounts the REAL App on a stubbed IPC layer
 // with no request selected, so the detail pane is the project overview
 // (ProjectOverview.tsx): one card per running request, each with its live
-// activity box and reply box. Three requests are running, one of them paused;
-// the rest of the inbox is there so the sidebar reads as a real project.
+// activity box and reply box. Three requests are running, one of them paused,
+// and the first has an agent display, so its box shows the Live tile; the rest
+// of the inbox is there so the sidebar reads as a real project.
 import React from 'react';
 import { createRoot } from 'react-dom/client';
 import App from '../src/renderer/src/App';
@@ -134,6 +135,17 @@ const messages = (taskId: string): Message[] => {
   return out;
 };
 
+// The agent display's frame for the first request: a terminal on a desktop.
+const DISPLAY_FRAME = `data:image/svg+xml;base64,${btoa(
+  '<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="800" viewBox="0 0 1280 800">' +
+    '<rect width="1280" height="800" fill="#2b4a5c"/>' +
+    '<rect x="160" y="120" width="960" height="560" rx="10" fill="#14181c"/>' +
+    '<rect x="160" y="120" width="960" height="40" rx="10" fill="#3a4148"/>' +
+    '<text x="200" y="230" font-family="monospace" font-size="34" fill="#9fd89f">$ uv pip install -r requirements.txt</text>' +
+    '<text x="200" y="290" font-family="monospace" font-size="34" fill="#d0d4d8">Resolved 14 packages in 0.8s</text>' +
+    '</svg>',
+)}`;
+
 type Listener = (evt: { name: string; data: unknown }) => void;
 const listeners = new Set<Listener>();
 const rows = new Map(tasks.map((t) => [t.id, t]));
@@ -151,6 +163,7 @@ installStubApi({
   getConfig: async () => makeConfig({ settings: makeSettings({ mode: 'dark', theme: 'charcoal' }) }),
   getConversation: async (taskId: string) => ({ messages: messages(taskId), suggestions: [] }),
   getActivity: async (taskId: string) => ({ items: activity[taskId] ?? [], persisted: true }),
+  taskDisplayFrame: async (taskId: string) => ({ frame: taskId === 'e51d0a93' ? DISPLAY_FRAME : null }),
   tokenStatus: async () => ({ present: true, validPrefix: true, label: null, accounts: [] }),
   listCodebaseFiles: async () => [],
   pauseTask: async (taskId: string) => patchRow(taskId, { paused: 1 }),

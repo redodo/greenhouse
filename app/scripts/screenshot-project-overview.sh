@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Headless capture of the **project overview**, the detail pane with no request
 # selected (src/renderer/src/ProjectOverview.tsx): the REAL App on a stubbed IPC
-# layer (harness-project-overview.tsx) with three running requests, one paused.
+# layer (harness-project-overview.tsx) with three running requests, one paused,
+# and an agent display frame for the first.
 # A running turn cannot be seeded into a real install, because the orchestrator
 # resets every request to idle when it starts, hence the stub.
 #
@@ -33,6 +34,9 @@ await run(async (page) => {
   await page.setTheme({ theme: 'charcoal', mode: 'dark' });
   await page.waitFor(`document.querySelectorAll('.overview-card .activity-peek-box').length >= 3`, {
     what: 'a peek box in every running request card',
+  });
+  await page.waitFor(`[...document.querySelectorAll('.overview-card .peek-display-frame')].some((i) => i.naturalWidth > 0)`, {
+    what: "the first card's agent display frame, loaded",
   });
   await page.wait(800); // the connector lines finish drawing on
   await page.shot(process.env.OUT_PATH);
