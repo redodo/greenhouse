@@ -418,6 +418,11 @@ const api = {
   // without waiting for the next `task:image_build` event.
   taskImageBuildLog: (taskId: string) =>
     ipcRenderer.invoke('orchestrator:cmd', 'taskImageBuildLog', { taskId }),
+  // The agent display's last frame for a task whose turn is running now (null
+  // when there is none), so a window opened mid-turn shows the tile without
+  // waiting for the screen to change.
+  taskDisplayFrame: (taskId: string) =>
+    ipcRenderer.invoke('orchestrator:cmd', 'taskDisplayFrame', { taskId }),
   // Which request ids / commit shas in a rendered message point at a real
   // request (mcp-contract.md §4.7) — batched per message, absent for the tokens
   // that resolve to nothing.

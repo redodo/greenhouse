@@ -606,6 +606,12 @@ export type TaskUsage = { taskId: string } & Pick<
 // arrived last; an empty `log` means the build is over.
 export type TaskImageBuild = { taskId: string; log: string };
 
+// Payload of the 'task:display' event: the agent display's newest frame while a
+// turn runs with Configuration → Agent settings → "Show the agent display" on,
+// as a `data:image/jpeg` URL (the orchestrator's agent-display.ts). Sent only
+// when the screen changes; null means the screen is blank or the turn is over.
+export type TaskDisplay = { taskId: string; frame: string | null };
+
 // Payload of the 'agent:thinking' event: the running turn's model is reasoning
 // before its next step, and has thought `tokens` so far on it as the CLI
 // estimates it (null from a CLI that reports the phase but not its size).
@@ -745,6 +751,9 @@ export type AppSettings = {
   // podman `--device` values separated by commas or whitespace
   // ('nvidia.com/gpu=all', '/dev/dri'). Empty asks for no GPU.
   gpuDevices: string;
+  // Run a virtual display in each request's container and show it in the
+  // activity box while a turn runs. Off by default.
+  agentDisplay: boolean;
   previewIdleTimeoutSec: string;
   containerIdleTimeoutSec: string;
   lspIdleTimeoutSec: string;
@@ -1039,6 +1048,7 @@ declare global {
       setHunkViewed(source: ReviewSource, file: string, hash: string, viewed: boolean): Promise<void>;
       getActivity(taskId: string): Promise<{ items: ActivityItem[] }>;
       taskImageBuildLog(taskId: string): Promise<{ log: string }>;
+      taskDisplayFrame(taskId: string): Promise<{ frame: string | null }>;
       getConversation(
         taskId: string,
       ): Promise<{

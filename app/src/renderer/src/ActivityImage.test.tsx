@@ -180,4 +180,39 @@ describe('the peek box row of pictures', () => {
     );
     expect(container.querySelector('.peek-images')).toBeNull();
   });
+  // The agent display (Configuration → Agent settings): its current frame comes
+  // first, and enlarging it follows the display rather than the pictures.
+  it('shows the agent display first and keeps its lightbox on the newest frame', () => {
+    const frame = (n: number): string => `data:image/jpeg;base64,${n}`;
+    const onOpen = vi.fn();
+    const peek = (display: string): React.ReactElement => (
+      <ActivityPeek items={feed} display={display} status="Agent is working…" spin onOpen={onOpen} />
+    );
+    const { container, rerender } = render(peek(frame(1)));
+    const live = container.querySelector<HTMLImageElement>('.peek-images > .peek-display img')!;
+    expect(live.getAttribute('src')).toBe(frame(1));
+    expect(container.querySelector('.peek-display-badge')?.textContent).toBe('Live');
+    expect(container.querySelectorAll('.peek-image')).toHaveLength(3);
+
+    fireEvent.click(live);
+    expect(document.querySelector('.img-modal')?.getAttribute('src')).toBe(frame(1));
+    expect(document.querySelector('.img-modal-count')).toBeNull();
+    rerender(peek(frame(2)));
+    expect(document.querySelector('.img-modal')?.getAttribute('src')).toBe(frame(2));
+    expect(onOpen).not.toHaveBeenCalled();
+  });
+
+  it('shows the agent display before the agent has looked at any picture', () => {
+    const { container } = render(
+      <ActivityPeek
+        items={[read('src/index.ts')]}
+        display="data:image/jpeg;base64,1"
+        status="Agent is working…"
+        spin
+        onOpen={() => {}}
+      />,
+    );
+    expect(container.querySelector('.peek-display')).not.toBeNull();
+    expect(container.querySelector('.peek-image')).toBeNull();
+  });
 });

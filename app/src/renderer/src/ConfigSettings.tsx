@@ -118,6 +118,7 @@ function ConfigForm({
   const [maxConcurrent, setMaxConcurrent] = useState('');
   const [agentCpus, setAgentCpus] = useState('');
   const [gpuDevices, setGpuDevices] = useState('');
+  const [agentDisplay, setAgentDisplay] = useState(false);
   const [previewIdleTimeoutSec, setPreviewIdleTimeoutSec] = useState('');
   const [containerIdleTimeoutSec, setContainerIdleTimeoutSec] = useState('');
   const [lspIdleTimeoutSec, setLspIdleTimeoutSec] = useState('');
@@ -167,6 +168,7 @@ function ConfigForm({
       setMaxConcurrent(c.settings.maxConcurrent);
       setAgentCpus(c.settings.agentCpus);
       setGpuDevices(c.settings.gpuDevices);
+      setAgentDisplay(c.settings.agentDisplay === true);
       setPreviewIdleTimeoutSec(c.settings.previewIdleTimeoutSec);
       setContainerIdleTimeoutSec(c.settings.containerIdleTimeoutSec);
       setLspIdleTimeoutSec(c.settings.lspIdleTimeoutSec);
@@ -239,6 +241,7 @@ function ConfigForm({
       maxConcurrent,
       agentCpus,
       gpuDevices,
+      agentDisplay,
       previewIdleTimeoutSec,
       containerIdleTimeoutSec,
       lspIdleTimeoutSec,
@@ -603,6 +606,24 @@ function ConfigForm({
                 onChange={(e) => setGpuDevices(e.target.value)}
                 placeholder="no GPU"
               />
+
+              <label className="checkbox-field">
+                <input
+                  type="checkbox"
+                  checked={agentDisplay}
+                  onChange={(e) => setAgentDisplay(e.target.checked)}
+                />
+                <span>
+                  Show the agent display
+                  <span className="hint">
+                    Run a virtual display in each request&apos;s container, ask the agent to run
+                    the programs it starts with a window there (the app it is changing, a browser
+                    it drives), and show that display live in the request&apos;s activity box while
+                    a turn runs. The display is captured twice a second while a turn runs.
+                    Applies to turns started after you save.
+                  </span>
+                </span>
+              </label>
             </>
           )}
 

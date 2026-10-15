@@ -15,6 +15,7 @@ import {
   useActivity,
   useImageBuildLog,
   useThinking,
+  useDisplayFrame,
   ActivityPeek,
   ActivitySheet,
   TurnActivity,
@@ -937,6 +938,8 @@ export default function RequestDetail({
   const buildLog = useImageBuildLog(task.id, building);
   // The reasoning phase the running turn is in, for the live box's tail row.
   const thinking = useThinking(task.id, task.run_state === 'running');
+  // The agent display's newest frame, for the live box's row of pictures.
+  const display = useDisplayFrame(task.id, task.run_state === 'running');
   const { messages, suggestions, loading: conversationLoading } = useConversation(task.id);
   // Fetched once for the "account: X" badge below — same config the compose
   // form (DraftDetail) uses to resolve account_id to a label,
@@ -1770,6 +1773,7 @@ export default function RequestDetail({
                         status={status.label}
                         spin={status.spin}
                         thinking={thinking}
+                        display={display}
                         building={building}
                         buildLog={buildLog}
                         tokens={task.current_turn_tokens_used ?? 0}

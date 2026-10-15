@@ -8,7 +8,7 @@ import {
   type Pt,
   type Route,
 } from './connector-path';
-import type { ActivityItem, AgentThinking, TaskImageBuild } from './env';
+import type { ActivityItem, AgentThinking, TaskDisplay, TaskImageBuild } from './env';
 import { Markdown } from './markdown';
 import {
   ThoughtIcon,
@@ -230,6 +230,37 @@ export function useThinking(taskId: string, running: boolean): Thinking | null {
     });
   }, [taskId, running]);
   return thinking;
+}
+
+// The agent display's newest frame while the turn runs, as a `data:` URL, or
+// null while the screen is blank, the setting is off or no turn is running.
+// Seeded from the orchestrator, because a screen that stops changing sends no
+// more 'task:display' events, and then followed through them.
+export function useDisplayFrame(taskId: string, running: boolean): string | null {
+  const [frame, setFrame] = useState<string | null>(null);
+  useEffect(() => {
+    setFrame(null);
+    if (!running) return;
+    let alive = true;
+    const seed = (): void => {
+      Promise.resolve(window.api.taskDisplayFrame?.(taskId))
+        .then((r) => alive && setFrame(r?.frame ?? null))
+        .catch(() => {});
+    };
+    seed();
+    const off = window.api.onEvent(({ name, data }) => {
+      const d = data as TaskDisplay;
+      if (name === 'task:display' && d.taskId === taskId) setFrame(d.frame);
+      // 'task:display' is droppable (event-stream.ts), so re-read the frame
+      // rather than keep showing one that may be stale.
+      else if (name === 'stream:dropped') seed();
+    });
+    return () => {
+      alive = false;
+      off();
+    };
+  }, [taskId, running]);
+  return frame;
 }
 
 // What each picture turned out to measure, learned from the first <img> that
@@ -842,18 +873,39 @@ export function recentImages(items: ActivityItem[], limit = PEEK_IMAGES): Activi
 // it in the lightbox, where the arrow keys and buttons step through the rest of
 // the row in the same order.
 //
+// `display` is the agent display's current frame (useDisplayFrame), shown first
+// with a "Live" label. Enlarging it opens a lightbox of its own rather than one
+// stepping through the pictures, and that lightbox keeps following the display:
+// its image is the newest frame on every render.
+//
 // The row is inside the peek box's <button>, so a click anywhere in it stops
 // here instead of also opening the side sheet: a tile opens the lightbox, and a
 // press on the gap between tiles or on the row's scrollbar opens nothing. The
 // lightbox is rendered inside the row for the same reason. React delivers a
 // portal's events to the portal's React ancestors, so a click on the lightbox's
 // backdrop would otherwise reach the button too.
-function PeekImages({ images }: { images: ActivityItem[] }): React.ReactElement {
+function PeekImages({ images, display }: { images: ActivityItem[]; display: string | null }): React.ReactElement {
   const rowRef = useRef<HTMLDivElement>(null);
   const [enlarged, setEnlarged] = useState<{ src: string; rect: DOMRect } | null>(null);
-  const tiles = (): HTMLImageElement[] => Array.from(rowRef.current?.querySelectorAll('img') ?? []);
+  const [displayRect, setDisplayRect] = useState<DOMRect | null>(null);
+  const tiles = (): HTMLImageElement[] => Array.from(rowRef.current?.querySelectorAll('img.peek-image') ?? []);
   return (
     <div className="peek-images" ref={rowRef} onClick={(e) => e.stopPropagation()}>
+      {display && (
+        <span className="peek-display">
+          <img
+            className="peek-display-frame"
+            src={display}
+            alt="the agent display, live"
+            draggable={false}
+            onClick={(e) => setDisplayRect(e.currentTarget.getBoundingClientRect())}
+          />
+          <span className="peek-display-badge">Live</span>
+        </span>
+      )}
+      {display && displayRect && (
+        <ImageModal src={display} sourceRect={displayRect} onClose={() => setDisplayRect(null)} />
+      )}
       {images.map((it) => (
         <img
           key={it.image}
@@ -887,6 +939,7 @@ export function ActivityPeek({
   status,
   spin,
   thinking = null,
+  display = null,
   building = false,
   buildLog = '',
   tokens = 0,
@@ -905,6 +958,9 @@ export function ActivityPeek({
   // The reasoning phase the turn is in, if it is in one (useThinking): the
   // box's tail row, for the step there is not a row for yet (ThinkingRow).
   thinking?: Thinking | null;
+  // The agent display's current frame (useDisplayFrame), shown first in the
+  // row of pictures.
+  display?: string | null;
   // Whether that turn is waiting on `podman build` rather than on the agent
   // (agent-status.ts's buildingImage) — which is the whole of what the build's
   // own loader and its own connector line key off (BuildCog, BUILD_ROUTE).
@@ -936,6 +992,7 @@ export function ActivityPeek({
   const rest = items.map((it, i) => ({ it, i })).filter(({ it }) => it.kind !== 'text');
   const tail = rest.slice(-7);
   const images = recentImages(items);
+  const showImages = images.length > 0 || !!display;
 
   // Fire one connector dot per newly-arrived step — but only after the initial
   // backfill has settled, so opening a task mid-turn doesn't replay the dot for
@@ -1023,7 +1080,7 @@ export function ActivityPeek({
       {/* Only shown once there are steps to peek at, or a thought under way that
           will become one. States with no activity (building the image,
           launching, paused) show just the row above. */}
-      {(lastThoughtIdx >= 0 || tail.length > 0 || thinking) && (
+      {(lastThoughtIdx >= 0 || tail.length > 0 || thinking || display) && (
         <>
           <ActivityConnector
             key={route.d}
@@ -1034,7 +1091,7 @@ export function ActivityPeek({
           />
           <button className="activity-peek-box" onClick={onOpen}>
             {lastThoughtIdx >= 0 && <ElevatedThought it={items[lastThoughtIdx]} id={lastThoughtIdx} />}
-            {images.length > 0 && <PeekImages images={images} />}
+            {showImages && <PeekImages images={images} display={display} />}
             {(tail.length > 0 || thinking) && (
               <div className={`peek-body ${settled ? '' : 'no-anim'}`}>
                 {tail.map(({ it, i }) => (
