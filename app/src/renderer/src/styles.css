@@ -6111,6 +6111,11 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
 .activity-peek-box:hover {
   border-color: var(--accent);
 }
+/* …but not over its row of pictures, where a click enlarges the picture
+   instead of opening the side sheet (PeekImages). */
+.activity-peek-box:hover:has(.peek-images:hover) {
+  border-color: var(--activity-border);
+}
 /* The container image being built for this request, under "Building podman
    container…" — the same indent as the peek box above, so whichever of the two is
    on screen sits in the same column, and the same distance below the row, which
@@ -6374,6 +6379,35 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
    keeps its horizontal padding and its background, so it still reads as code. */
 .thought-card .act-md .md pre {
   padding-block: 0;
+}
+/* The turn's pictures, newest on the left (PeekImages), under the thought and
+   over the steps, with the same divider under it as the thought has. One row
+   that scrolls sideways rather than wrapping, so the peek box grows by one
+   fixed row however many pictures the agent reads. Each tile is the row's
+   height at the picture's own aspect ratio, up to a width that keeps a very
+   wide screenshot from filling the row on its own; past that it is cropped to
+   its middle. The 10px bottom padding is the height of the overlay scrollbar
+   (--os-size), so its thumb is drawn under the tiles instead of over them. */
+.peek-images {
+  display: flex;
+  gap: 8px;
+  padding: 10px 12px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  border-bottom: 1px solid var(--activity-border);
+  cursor: default;
+}
+.peek-image {
+  flex: 0 0 auto;
+  height: 96px;
+  max-width: 240px;
+  object-fit: cover;
+  border: 1px solid var(--activity-border);
+  border-radius: 6px;
+  cursor: zoom-in;
+}
+.peek-image:hover {
+  border-color: var(--accent);
 }
 /* Flip-replace: the outgoing card tilts away over the first half and holds
    edge-on (forwards); the incoming card waits edge-on (fill: both) then tilts

@@ -23,6 +23,7 @@ import { BuildLog } from './build-log';
 import Backdrop from './backdrop';
 import { useBackdropScrollBlock } from './scroll-block';
 import { useHoverTip } from './hover-tip';
+import ImageModal from './ImageModal';
 
 // Custom line icons (see icons.tsx), replacing the old unicode-emoji map.
 // 'text' (the agent's own prose) gets its own strong-contrast treatment in
@@ -816,6 +817,68 @@ export function TurnActivity({
   );
 }
 
+// How many of the turn's pictures the peek box's strip shows. The strip is a
+// shortcut to what the agent looked at most recently; every earlier picture is
+// still on its own row in the side sheet.
+const PEEK_IMAGES = 12;
+
+// The pictures the agent has looked at in this turn (see mergeImageReads), newest
+// first, each one once: the URLs are content-addressed, so re-reading a file
+// that did not change returns the same URL and would only repeat a tile.
+export function recentImages(items: ActivityItem[], limit = PEEK_IMAGES): ActivityItem[] {
+  const out: ActivityItem[] = [];
+  const seen = new Set<string>();
+  for (let i = items.length - 1; i >= 0 && out.length < limit; i--) {
+    const src = items[i].image;
+    if (!src || seen.has(src)) continue;
+    seen.add(src);
+    out.push(items[i]);
+  }
+  return out;
+}
+
+// A row of the turn's pictures in the peek box, between the thought and the
+// steps, scrolling sideways when there are more than fit. Clicking one enlarges
+// it in the lightbox, where the arrow keys and buttons step through the rest of
+// the row in the same order.
+//
+// The row is inside the peek box's <button>, so a click anywhere in it stops
+// here instead of also opening the side sheet: a tile opens the lightbox, and a
+// press on the gap between tiles or on the row's scrollbar opens nothing. The
+// lightbox is rendered inside the row for the same reason. React delivers a
+// portal's events to the portal's React ancestors, so a click on the lightbox's
+// backdrop would otherwise reach the button too.
+function PeekImages({ images }: { images: ActivityItem[] }): React.ReactElement {
+  const rowRef = useRef<HTMLDivElement>(null);
+  const [enlarged, setEnlarged] = useState<{ src: string; rect: DOMRect } | null>(null);
+  const tiles = (): HTMLImageElement[] => Array.from(rowRef.current?.querySelectorAll('img') ?? []);
+  return (
+    <div className="peek-images" ref={rowRef} onClick={(e) => e.stopPropagation()}>
+      {images.map((it) => (
+        <img
+          key={it.image}
+          className="peek-image"
+          src={it.image}
+          alt={it.text || 'an image the agent read'}
+          title={it.text}
+          // A press that moves would otherwise start the browser's image drag.
+          draggable={false}
+          onClick={(e) => setEnlarged({ src: it.image ?? '', rect: e.currentTarget.getBoundingClientRect() })}
+        />
+      ))}
+      {enlarged && (
+        <ImageModal
+          src={enlarged.src}
+          sourceRect={enlarged.rect}
+          images={images.map((it) => it.image ?? '')}
+          rectFor={(i) => tiles()[i]?.getBoundingClientRect() ?? null}
+          onClose={() => setEnlarged(null)}
+        />
+      )}
+    </div>
+  );
+}
+
 // The in-progress turn: the live timeline row ("Agent is working…") plus a peek
 // box under it, in the same orange box style, previewing the most recent steps.
 // Clicking either opens the full sheet.
@@ -872,6 +935,7 @@ export function ActivityPeek({
   for (let i = 0; i < items.length; i++) if (items[i].kind === 'text') lastThoughtIdx = i;
   const rest = items.map((it, i) => ({ it, i })).filter(({ it }) => it.kind !== 'text');
   const tail = rest.slice(-7);
+  const images = recentImages(items);
 
   // Fire one connector dot per newly-arrived step — but only after the initial
   // backfill has settled, so opening a task mid-turn doesn't replay the dot for
@@ -970,6 +1034,7 @@ export function ActivityPeek({
           />
           <button className="activity-peek-box" onClick={onOpen}>
             {lastThoughtIdx >= 0 && <ElevatedThought it={items[lastThoughtIdx]} id={lastThoughtIdx} />}
+            {images.length > 0 && <PeekImages images={images} />}
             {(tail.length > 0 || thinking) && (
               <div className={`peek-body ${settled ? '' : 'no-anim'}`}>
                 {tail.map(({ it, i }) => (

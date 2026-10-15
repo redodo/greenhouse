@@ -1,7 +1,7 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, render } from '@testing-library/react';
 import React from 'react';
-import { ActItem, appendActivityItem, mergeImageReads } from './ActivityPane';
+import { ActItem, ActivityPeek, appendActivityItem, mergeImageReads, recentImages } from './ActivityPane';
 import { HOVER_TIP_GAP, HOVER_TIP_MARGIN } from './hover-tip';
 import type { ActivityItem } from './env';
 
@@ -130,5 +130,54 @@ describe('a visual image read in the activity feed', () => {
     expect(container.querySelector('.act-image-badge')).toBeNull();
     fireEvent.mouseEnter(container.querySelector('.act-text')!);
     expect(document.querySelector('.hover-tip')).toBeNull();
+  });
+});
+
+// The live peek box shows the turn's pictures as a row between the thought and
+// the steps, so finding what the agent looked at does not take opening the sheet.
+describe('the peek box row of pictures', () => {
+  const seen = (file: string, image: string): ActivityItem => ({ ...read(file), image });
+  const feed = [
+    seen('/tmp/a.png', 'attachment://act/a1b2c3d4/a.png'),
+    { kind: 'tool', tool: 'Bash', text: 'cargo test' } as ActivityItem,
+    seen('/tmp/b.png', 'attachment://act/a1b2c3d4/b.png'),
+    // read again without a change: the same content-addressed URL
+    seen('/tmp/a.png', 'attachment://act/a1b2c3d4/a.png'),
+    seen('/tmp/c.png', 'attachment://act/a1b2c3d4/c.png'),
+  ];
+
+  it('lists the newest picture first, each one once', () => {
+    expect(recentImages(feed).map((i) => i.image)).toEqual([
+      'attachment://act/a1b2c3d4/c.png',
+      'attachment://act/a1b2c3d4/a.png',
+      'attachment://act/a1b2c3d4/b.png',
+    ]);
+    expect(recentImages(feed, 2)).toHaveLength(2);
+  });
+
+  it('enlarges a tile without opening the sheet, and steps through the row', () => {
+    const onOpen = vi.fn();
+    const { container } = render(<ActivityPeek items={feed} status="Agent is working…" spin onOpen={onOpen} />);
+    const tiles = Array.from(container.querySelectorAll<HTMLImageElement>('.peek-image'));
+    expect(tiles.map((t) => t.getAttribute('src'))).toEqual(recentImages(feed).map((i) => i.image));
+
+    fireEvent.click(tiles[1]);
+    const enlarged = document.querySelector('.img-modal')!;
+    expect(enlarged.getAttribute('src')).toBe('attachment://act/a1b2c3d4/a.png');
+    expect(document.querySelector('.img-modal-count')?.textContent).toBe('2 / 3');
+    fireEvent.click(document.querySelectorAll('.img-modal-step')[1]);
+    expect(enlarged.getAttribute('src')).toBe('attachment://act/a1b2c3d4/b.png');
+
+    // clicks on the lightbox reach the peek box's React ancestors through the
+    // portal, and none of them is a click on the box
+    fireEvent.click(document.querySelector('.img-modal-backdrop')!);
+    expect(onOpen).not.toHaveBeenCalled();
+  });
+
+  it('has no row while the turn has no pictures', () => {
+    const { container } = render(
+      <ActivityPeek items={[read('src/index.ts')]} status="Agent is working…" spin onOpen={() => {}} />,
+    );
+    expect(container.querySelector('.peek-images')).toBeNull();
   });
 });

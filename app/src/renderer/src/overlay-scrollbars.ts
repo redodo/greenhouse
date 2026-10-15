@@ -46,6 +46,7 @@ export const SCROLLERS = [
   '.live-revision-error-body',
   '.check-out-body',
   '.activity-feed',
+  '.peek-images',
   '.banner-log',
   '.modal',
   '.config-nav',
