@@ -214,5 +214,47 @@ describe('the peek box row of pictures', () => {
     );
     expect(container.querySelector('.peek-display')).not.toBeNull();
     expect(container.querySelector('.peek-image')).toBeNull();
+    // nothing to divide the display from yet
+    expect(container.querySelector('.peek-divider')).toBeNull();
+  });
+
+  it('divides the agent display from the pictures', () => {
+    const { container } = render(
+      <ActivityPeek items={feed} display="data:image/jpeg;base64,1" status="Agent is working…" spin onOpen={() => {}} />,
+    );
+    const row = Array.from(container.querySelector('.peek-images')!.children).map((el) => el.className);
+    expect(row.slice(0, 3)).toEqual(['peek-display', 'peek-divider', 'peek-image']);
+  });
+
+  // Per the "don't replay" rule in design/animations.md: the row opens only
+  // when it comes up while the human watches, not when the peek box mounts
+  // with it, and not for a display frame that was already showing.
+  it('opens the row only for a picture or display that arrives live', () => {
+    const peek = (items: ActivityItem[], display: string | null = null, displaySeeded = false): React.ReactElement => (
+      <ActivityPeek
+        items={items}
+        display={display}
+        displaySeeded={displaySeeded}
+        status="Agent is working…"
+        spin
+        onOpen={() => {}}
+      />
+    );
+    const steps = [read('src/index.ts')];
+    const arriving = (c: HTMLElement): boolean => c.querySelector('.peek-images')!.classList.contains('arriving');
+
+    expect(arriving(render(peek(feed)).container)).toBe(false);
+
+    const live = render(peek(steps));
+    live.rerender(peek(feed));
+    expect(arriving(live.container)).toBe(true);
+
+    const shown = render(peek(steps));
+    shown.rerender(peek(steps, 'data:image/jpeg;base64,1', true));
+    expect(arriving(shown.container)).toBe(false);
+
+    const started = render(peek(steps));
+    started.rerender(peek(steps, 'data:image/jpeg;base64,1'));
+    expect(arriving(started.container)).toBe(true);
   });
 });

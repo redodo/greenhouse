@@ -235,22 +235,25 @@ export function useThinking(taskId: string, running: boolean): Thinking | null {
 // The agent display's newest frame while the turn runs, as a `data:` URL, or
 // null while the screen is blank, the setting is off or no turn is running.
 // Seeded from the orchestrator, because a screen that stops changing sends no
-// more 'task:display' events, and then followed through them.
-export function useDisplayFrame(taskId: string, running: boolean): string | null {
-  const [frame, setFrame] = useState<string | null>(null);
+// more 'task:display' events, and then followed through them. `seeded` says
+// the frame came from that first read rather than from an event, i.e. the
+// display was already showing before this view opened, so the peek box does
+// not play its arrival (PeekImages).
+export function useDisplayFrame(taskId: string, running: boolean): { frame: string | null; seeded: boolean } {
+  const [display, setDisplay] = useState<{ frame: string | null; seeded: boolean }>({ frame: null, seeded: false });
   useEffect(() => {
-    setFrame(null);
+    setDisplay({ frame: null, seeded: false });
     if (!running) return;
     let alive = true;
     const seed = (): void => {
       Promise.resolve(window.api.taskDisplayFrame?.(taskId))
-        .then((r) => alive && setFrame(r?.frame ?? null))
+        .then((r) => alive && setDisplay({ frame: r?.frame ?? null, seeded: true }))
         .catch(() => {});
     };
     seed();
     const off = window.api.onEvent(({ name, data }) => {
       const d = data as TaskDisplay;
-      if (name === 'task:display' && d.taskId === taskId) setFrame(d.frame);
+      if (name === 'task:display' && d.taskId === taskId) setDisplay({ frame: d.frame, seeded: false });
       // 'task:display' is droppable (event-stream.ts), so re-read the frame
       // rather than keep showing one that may be stale.
       else if (name === 'stream:dropped') seed();
@@ -260,7 +263,7 @@ export function useDisplayFrame(taskId: string, running: boolean): string | null
       off();
     };
   }, [taskId, running]);
-  return frame;
+  return display;
 }
 
 // What each picture turned out to measure, learned from the first <img> that
@@ -868,15 +871,19 @@ export function recentImages(items: ActivityItem[], limit = PEEK_IMAGES): Activi
   return out;
 }
 
+// --m3-emphasized-decelerate, for el.animate(), which cannot read a CSS variable.
+const M3_EMPHASIZED_DECELERATE = 'cubic-bezier(0.05, 0.7, 0.1, 1)';
+
 // A row of the turn's pictures in the peek box, between the thought and the
 // steps, scrolling sideways when there are more than fit. Clicking one enlarges
 // it in the lightbox, where the arrow keys and buttons step through the rest of
 // the row in the same order.
 //
 // `display` is the agent display's current frame (useDisplayFrame), shown first
-// with a "Live" label. Enlarging it opens a lightbox of its own rather than one
-// stepping through the pictures, and that lightbox keeps following the display:
-// its image is the newest frame on every render.
+// with a "Live" label and a divider between it and the pictures. Enlarging it
+// opens a lightbox of its own rather than one stepping through the pictures,
+// and that lightbox keeps following the display: its image is the newest frame
+// on every render.
 //
 // The row is inside the peek box's <button>, so a click anywhere in it stops
 // here instead of also opening the side sheet: a tile opens the lightbox, and a
@@ -884,25 +891,99 @@ export function recentImages(items: ActivityItem[], limit = PEEK_IMAGES): Activi
 // lightbox is rendered inside the row for the same reason. React delivers a
 // portal's events to the portal's React ancestors, so a click on the lightbox's
 // backdrop would otherwise reach the button too.
-function PeekImages({ images, display }: { images: ActivityItem[]; display: string | null }): React.ReactElement {
+//
+// A tile that arrives while the human watches (`animate`, see ActivityPeek's
+// `appearing`) fades and scales in, and the tiles it pushes aside move to their
+// new places with a FLIP translate, like useFlipMove's in App.tsx and measured
+// the same way, with `offsetLeft`, which excludes transforms and scrolling. A
+// row that arrives with its first tile opens from zero height (.arriving). The
+// display does not arrive when its frame was `displaySeeded`: it was already
+// showing before this view opened. A picture is 0px wide until it has loaded,
+// so its entrance, and the move it causes, wait for its load event.
+function PeekImages({
+  images,
+  display,
+  displaySeeded,
+  animate,
+}: {
+  images: ActivityItem[];
+  display: string | null;
+  displaySeeded: boolean;
+  animate: boolean;
+}): React.ReactElement {
   const rowRef = useRef<HTMLDivElement>(null);
   const [enlarged, setEnlarged] = useState<{ src: string; rect: DOMRect } | null>(null);
   const [displayRect, setDisplayRect] = useState<DOMRect | null>(null);
   const tiles = (): HTMLImageElement[] => Array.from(rowRef.current?.querySelectorAll('img.peek-image') ?? []);
+  const arrives = (key: string): boolean => animate && !(key === 'display' && displaySeeded);
+  // Read on mount only and kept on the row: removing the class later would not
+  // replay anything, but toggling it back on would.
+  const [opening] = useState(() => images.length > 0 ? animate : arrives('display'));
+
+  // Each tile's offsetLeft as of the last pass, and the new tiles waiting for
+  // their picture to load before they enter. Run after every commit and on
+  // every load, so this render's closure is current for both.
+  const positions = useRef<Map<string, number> | null>(null);
+  const pending = useRef<Set<string>>(new Set());
+  const pass = (): void => {
+    const row = rowRef.current;
+    if (!row) return;
+    const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
+    const mounting = positions.current === null;
+    const next = new Map<string, number>();
+    row.querySelectorAll<HTMLElement>('[data-peek-key]').forEach((el) => {
+      const key = el.dataset.peekKey!;
+      const img = el instanceof HTMLImageElement ? el : el.querySelector('img');
+      const loaded = !img || (img.complete && img.naturalWidth > 0);
+      next.set(key, el.offsetLeft);
+      if (reduce) return;
+      const before = positions.current?.get(key);
+      if (before === undefined && (mounting ? opening : arrives(key))) pending.current.add(key);
+      if (pending.current.has(key)) {
+        if (!loaded) return;
+        pending.current.delete(key);
+        el.animate(
+          [
+            { opacity: 0, transform: 'scale(0.8)' },
+            { opacity: 1, transform: 'none' },
+          ],
+          { duration: 220, easing: M3_EMPHASIZED_DECELERATE },
+        );
+      } else if (before !== undefined && Math.abs(before - el.offsetLeft) >= 1) {
+        // `add` so a move that starts while an earlier one is under way
+        // continues from where that one has the tile, not from its new place.
+        el.animate([{ transform: `translateX(${before - el.offsetLeft}px)` }, { transform: 'translateX(0px)' }], {
+          duration: 240,
+          easing: M3_EMPHASIZED_DECELERATE,
+          composite: 'add',
+        });
+      }
+    });
+    for (const key of pending.current) if (!next.has(key)) pending.current.delete(key);
+    positions.current = next;
+  };
+  useLayoutEffect(pass);
+
   return (
-    <div className="peek-images" ref={rowRef} onClick={(e) => e.stopPropagation()}>
+    <div
+      className={`peek-images ${opening ? 'arriving' : ''}`}
+      ref={rowRef}
+      onClick={(e) => e.stopPropagation()}
+    >
       {display && (
-        <span className="peek-display">
+        <span className="peek-display" data-peek-key="display">
           <img
             className="peek-display-frame"
             src={display}
             alt="the agent display, live"
             draggable={false}
+            onLoad={pass}
             onClick={(e) => setDisplayRect(e.currentTarget.getBoundingClientRect())}
           />
           <span className="peek-display-badge">Live</span>
         </span>
       )}
+      {display && images.length > 0 && <span className="peek-divider" data-peek-key="divider" aria-hidden />}
       {display && displayRect && (
         <ImageModal src={display} sourceRect={displayRect} onClose={() => setDisplayRect(null)} />
       )}
@@ -910,11 +991,13 @@ function PeekImages({ images, display }: { images: ActivityItem[]; display: stri
         <img
           key={it.image}
           className="peek-image"
+          data-peek-key={it.image}
           src={it.image}
           alt={it.text || 'an image the agent read'}
           title={it.text}
           // A press that moves would otherwise start the browser's image drag.
           draggable={false}
+          onLoad={pass}
           onClick={(e) => setEnlarged({ src: it.image ?? '', rect: e.currentTarget.getBoundingClientRect() })}
         />
       ))}
@@ -940,6 +1023,7 @@ export function ActivityPeek({
   spin,
   thinking = null,
   display = null,
+  displaySeeded = false,
   building = false,
   buildLog = '',
   tokens = 0,
@@ -959,8 +1043,10 @@ export function ActivityPeek({
   // box's tail row, for the step there is not a row for yet (ThinkingRow).
   thinking?: Thinking | null;
   // The agent display's current frame (useDisplayFrame), shown first in the
-  // row of pictures.
+  // row of pictures, and whether that frame was already showing when this
+  // view opened (so it does not play an arrival).
   display?: string | null;
+  displaySeeded?: boolean;
   // Whether that turn is waiting on `podman build` rather than on the agent
   // (agent-status.ts's buildingImage) — which is the whole of what the build's
   // own loader and its own connector line key off (BuildCog, BUILD_ROUTE).
@@ -1091,7 +1177,14 @@ export function ActivityPeek({
           />
           <button className="activity-peek-box" onClick={onOpen}>
             {lastThoughtIdx >= 0 && <ElevatedThought it={items[lastThoughtIdx]} id={lastThoughtIdx} />}
-            {showImages && <PeekImages images={images} display={display} />}
+            {showImages && (
+              <PeekImages
+                images={images}
+                display={display}
+                displaySeeded={displaySeeded}
+                animate={settled && appearing}
+              />
+            )}
             {(tail.length > 0 || thinking) && (
               <div className={`peek-body ${settled ? '' : 'no-anim'}`}>
                 {tail.map(({ it, i }) => (

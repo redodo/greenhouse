@@ -6387,8 +6387,11 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
    height at the picture's own aspect ratio, up to a width that keeps a very
    wide screenshot from filling the row on its own; past that it is cropped to
    its middle. The 10px bottom padding is the height of the overlay scrollbar
-   (--os-size), so its thumb is drawn under the tiles instead of over them. */
+   (--os-size), so its thumb is drawn under the tiles instead of over them.
+   Positioned so each tile's offsetLeft, which PeekImages' FLIP reads, is
+   measured from the row. */
 .peek-images {
+  position: relative;
   display: flex;
   gap: 8px;
   padding: 10px 12px;
@@ -6396,6 +6399,33 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   overflow-y: hidden;
   border-bottom: 1px solid var(--activity-border);
   cursor: default;
+  interpolate-size: allow-keywords;
+}
+/* A row that comes up with its first tile opens from nothing, its whole box on
+   one ease-in-out curve because it pushes the steps below it down (the
+   commit changelog's fold does the same). Set on mount only, see PeekImages. */
+.peek-images.arriving {
+  animation: peek-images-open 220ms ease-in-out;
+}
+@keyframes peek-images-open {
+  from {
+    height: 0;
+    padding-block: 0;
+    border-bottom-width: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .peek-images.arriving {
+    animation: none;
+  }
+}
+/* Between the agent display and the pictures the agent read: the display is a
+   live screen, the pictures are files, and the gap between tiles alone did not
+   tell the two apart. */
+.peek-divider {
+  flex: 0 0 1px;
+  margin-inline: 4px;
+  background: var(--activity-border);
 }
 .peek-image {
   flex: 0 0 auto;

@@ -410,6 +410,13 @@ switch, or task reload.
   don't-replay bug — a few hundred concurrent arrival keyframes is a style
   recalc per row per frame for 200 ms, and it was starving the open morph's own
   frames (§7).
+- **Peek box pictures** (`PeekImages` in `ActivityPane.tsx`): a picture or the
+  agent display arriving fades and scales in, and the tiles it pushes aside get a
+  FLIP translate measured with `offsetLeft`, the same way `useFlipMove` measures.
+  It is gated on `ActivityPeek`'s `appearing` and `settled`, and the display also
+  on `useDisplayFrame`'s `seeded`: a frame read when the view opens was already
+  showing, even though it lands after the first paint. A picture is 0px wide
+  until it loads, so its entrance and the move it causes wait for the load event.
 - **`tgh-pop`** (the "caught it" swell on a collapsed section header when a task
   lands in it) is keyed by a per-section nonce so it replays only on real
   arrival, and explicitly *not* on an unrelated tab switch — a case

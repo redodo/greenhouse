@@ -1792,7 +1792,8 @@ export default function RequestDetail({
                         status={status.label}
                         spin={status.spin}
                         thinking={thinking}
-                        display={display}
+                        display={display.frame}
+                        displaySeeded={display.seeded}
                         building={building}
                         buildLog={buildLog}
                         tokens={task.current_turn_tokens_used ?? 0}
