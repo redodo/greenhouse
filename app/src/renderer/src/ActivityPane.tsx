@@ -378,12 +378,16 @@ export function ThinkingRow({ thinking }: { thinking: Thinking }): React.ReactEl
 // (.thought-card .act-md .md in styles.css caps it); a thought is as long as the
 // agent's prose happens to be, and the feed the box opens into is where all of
 // it can be read.
-function ThoughtCard({ it }: { it: ActivityItem }): React.ReactElement {
+// `icon: false` leaves out the thought's glyph, for an ActivityCard, which
+// shows its loader beside the thought instead.
+function ThoughtCard({ it, icon = true }: { it: ActivityItem; icon?: boolean }): React.ReactElement {
   return (
     <>
-      <span className="act-icon strong">
-        <ThoughtIcon />
-      </span>
+      {icon && (
+        <span className="act-icon strong">
+          <ThoughtIcon />
+        </span>
+      )}
       <div className="act-body">
         <div className="act-text act-md">
           <Markdown source={it.text} />
@@ -522,7 +526,7 @@ function ActivityConnector({
 // while the incoming card flips in behind it, like a flip-board tile turning
 // over. Only the latest thought is ever shown here — the older steps keep
 // flowing (minus their thoughts) in the peek body below.
-function ElevatedThought({ it, id }: { it: ActivityItem; id: number }): React.ReactElement {
+function ElevatedThought({ it, id, icon = true }: { it: ActivityItem; id: number; icon?: boolean }): React.ReactElement {
   // `id` is the thought's absolute index in the activity stream, so it changes
   // only when a genuinely newer thought appears (not on unrelated re-renders).
   const [shown, setShown] = useState({ it, id });
@@ -542,7 +546,7 @@ function ElevatedThought({ it, id }: { it: ActivityItem; id: number }): React.Re
     <div className="elevated-thought">
       {prev && (
         <div className="thought-card flip-out" key={`out-${prev.id}`} aria-hidden>
-          <ThoughtCard it={prev.it} />
+          <ThoughtCard it={prev.it} icon={icon} />
         </div>
       )}
       <div
@@ -555,7 +559,7 @@ function ElevatedThought({ it, id }: { it: ActivityItem; id: number }): React.Re
           if (e.currentTarget === e.target) setPrev(null);
         }}
       >
-        <ThoughtCard it={shown.it} />
+        <ThoughtCard it={shown.it} icon={icon} />
       </div>
     </div>
   );
@@ -625,7 +629,7 @@ function TokenTooltip({
   );
 }
 
-function ActivityStats({
+export function ActivityStats({
   tokens,
   cached,
   input,
@@ -919,7 +923,6 @@ function PeekImages({
 }): React.ReactElement {
   const rowRef = useRef<HTMLDivElement>(null);
   const [enlarged, setEnlarged] = useState<{ src: string; rect: DOMRect } | null>(null);
-  const [displayRect, setDisplayRect] = useState<DOMRect | null>(null);
   const tiles = (): HTMLImageElement[] => Array.from(rowRef.current?.querySelectorAll('img.peek-image') ?? []);
   const arrives = (key: string): boolean => animate && !(key === 'display' && displaySeeded);
   // Read on mount only and kept on the row: removing the class later would not
@@ -976,28 +979,8 @@ function PeekImages({
       ref={rowRef}
       onClick={(e) => e.stopPropagation()}
     >
-      {display && (
-        <span className="peek-display" data-peek-key="display">
-          <img
-            className="peek-display-frame"
-            src={display}
-            alt="the agent display, live"
-            draggable={false}
-            onLoad={pass}
-            onClick={(e) => setDisplayRect(e.currentTarget.getBoundingClientRect())}
-          />
-          <span className="peek-display-badge">Live</span>
-        </span>
-      )}
+      {display && <DisplayTile taskId={taskId} frame={display} onLoad={pass} />}
       {display && images.length > 0 && <span className="peek-divider" data-peek-key="divider" aria-hidden />}
-      {display && displayRect && (
-        <ImageModal
-          src={display}
-          video={(ref, props) => <DisplayPlayer ref={ref} taskId={taskId} poster={display} {...props} />}
-          sourceRect={displayRect}
-          onClose={() => setDisplayRect(null)}
-        />
-      )}
       {images.map((it) => (
         <img
           key={it.image}
@@ -1022,6 +1005,47 @@ function PeekImages({
         />
       )}
     </div>
+  );
+}
+
+// The agent display's current frame with its "Live" label, first in a row of
+// pictures (PeekImages) or on its own, larger, in an overview card
+// (ActivityCard). Clicking it opens the lightbox that plays the display as live
+// video (DisplayPlayer). Both places render it inside a <button> that opens
+// something else, so a click on the tile, or on the lightbox React renders
+// inside it, stops here.
+function DisplayTile({
+  taskId,
+  frame,
+  className = '',
+  onLoad,
+}: {
+  taskId: string;
+  frame: string;
+  className?: string;
+  onLoad?: () => void;
+}): React.ReactElement {
+  const [rect, setRect] = useState<DOMRect | null>(null);
+  return (
+    <span className={`peek-display ${className}`.trim()} data-peek-key="display" onClick={(e) => e.stopPropagation()}>
+      <img
+        className="peek-display-frame"
+        src={frame}
+        alt="the agent display, live"
+        draggable={false}
+        onLoad={onLoad}
+        onClick={(e) => setRect(e.currentTarget.getBoundingClientRect())}
+      />
+      <span className="peek-display-badge">Live</span>
+      {rect && (
+        <ImageModal
+          src={frame}
+          video={(ref, props) => <DisplayPlayer ref={ref} taskId={taskId} poster={frame} {...props} />}
+          sourceRect={rect}
+          onClose={() => setRect(null)}
+        />
+      )}
+    </span>
   );
 }
 
@@ -1212,6 +1236,95 @@ export function ActivityPeek({
         </>
       )}
     </div>
+  );
+}
+
+// ActivityPeek's contents for a project overview card (ProjectOverview.tsx),
+// as one section of the card. There is no timeline in a card for a node and a
+// connector line to hang off, so the loader sits beside the latest thought in
+// the section's first row, and the status label takes the thought's place
+// until the turn has one. The tokens, cost and step count are in the card's
+// own head (ActivityStats there). Under the first row come the pictures the
+// agent read and the steps. When the agent display is on, its frame takes the
+// left part of the section at a size the screen can be read at, and the
+// pictures and the steps run down its right side, cut to the frame's height; a
+// section too narrow for both stacks them (see .activity-card-main). Clicking anywhere but a picture
+// or the display opens the request.
+export function ActivityCard({
+  items,
+  status,
+  spin,
+  thinking = null,
+  taskId,
+  display = null,
+  building = false,
+  buildLog = '',
+  settled = true,
+  onOpen,
+}: {
+  items: ActivityItem[];
+  status: string;
+  spin: boolean;
+  thinking?: Thinking | null;
+  taskId: string;
+  display?: string | null;
+  building?: boolean;
+  buildLog?: string;
+  settled?: boolean;
+  onOpen: () => void;
+}): React.ReactElement {
+  // The same selection as ActivityPeek's: the latest thought pinned at the top,
+  // the last seven other steps under it, each keyed by its absolute index.
+  let lastThoughtIdx = -1;
+  for (let i = 0; i < items.length; i++) if (items[i].kind === 'text') lastThoughtIdx = i;
+  const tail = items.map((it, i) => ({ it, i })).filter(({ it }) => it.kind !== 'text').slice(-7);
+  const images = recentImages(items);
+  const steps = tail.length > 0 || thinking;
+  // Whether this render is after the first paint, so a picture arriving now
+  // animates in and the pictures already there when the card opened do not
+  // (see ActivityPeek's `appearing`).
+  const painted = useRef(false);
+  const appearing = painted.current;
+  useEffect(() => {
+    painted.current = true;
+  });
+
+  const pictures = images.length > 0 && (
+    <PeekImages taskId={taskId} images={images} display={null} displaySeeded animate={settled && appearing} />
+  );
+
+  return (
+    <button className="activity-peek-box activity-card" onClick={onOpen}>
+      <span className="activity-card-lead">
+        {/* The status stays readable on hover once a thought has replaced it. */}
+        <span className="activity-card-loader" title={status}>
+          <ActivityNodeFace spin={spin} building={building} />
+        </span>
+        {lastThoughtIdx >= 0 ? (
+          <ElevatedThought it={items[lastThoughtIdx]} id={lastThoughtIdx} icon={false} />
+        ) : (
+          <span className="activity-card-status">{status}</span>
+        )}
+      </span>
+      {buildLog && <BuildLog text={buildLog} className="activity-card-build-log" label="Container image build log" />}
+      {!display && pictures}
+      {(display || steps) && (
+        <div className={`activity-card-main ${display ? 'with-display' : ''}`}>
+          {display && <DisplayTile taskId={taskId} frame={display} className="activity-card-display" />}
+          <div className="activity-card-side">
+            {display && pictures}
+            {steps && (
+              <div className={`peek-body ${settled ? '' : 'no-anim'}`}>
+                {tail.map(({ it, i }) => (
+                  <ActItem key={i} it={it} />
+                ))}
+                {thinking && <ThinkingRow thinking={thinking} />}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+    </button>
   );
 }
 

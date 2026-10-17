@@ -4446,9 +4446,10 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   border: 1px solid var(--border);
   border-radius: 10px;
 }
-/* Title on the left, the lifecycle and properties after it, the actions pushed
-   to the right. The title and the properties are the parts that truncate when
-   the pane is narrow; the badge and the buttons keep their width. */
+/* Title on the left, the properties after it, then the turn's stats and the
+   actions at the right. The title and the properties are the parts that
+   truncate when the pane is narrow; the stats and the buttons keep their
+   width. */
 .overview-card-head {
   display: flex;
   align-items: center;
@@ -4477,23 +4478,27 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   background: none;
   text-decoration: underline;
 }
-.overview-card-details {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-  flex: 1;
-}
-.overview-card-details .badge {
-  flex: none;
-}
 .overview-card-props {
+  flex: 1;
   min-width: 0;
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
   font-size: 12px;
   color: var(--muted);
+}
+/* The turn's tokens, cost and steps (ActivityStats), kept whole while the
+   title and the properties truncate. */
+.overview-card-stats {
+  flex: none;
+  padding: 0;
+  background: none;
+  border: none;
+  cursor: pointer;
+}
+.overview-card-stats:hover {
+  background: none;
+  color: var(--accent);
 }
 .overview-card-actions {
   flex: none;
@@ -4506,24 +4511,145 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   align-items: center;
   padding: 4px 6px;
 }
-/* The activity box keeps the conversation's geometry (node at 12px, peek box
-   indented 50px), so the card only pads it off its top edge and its right. */
+/* The activity (ActivityCard) runs the card's full width under the card's
+   head, with no border or corners of its own, so the card is one box: the
+   request's head, its activity, and the reply box padded in at the foot. */
 .overview-card-body {
   display: flex;
   flex-direction: column;
-  gap: 12px;
-  padding: 12px 12px 0 0;
 }
 .overview-card-body > .banner {
-  margin-left: 12px;
+  margin: 12px 12px 0;
+}
+/* ActivityCard: the peek box's orange fill without its border, indent or
+   corners. The bottom border divides it from the reply box. Its width is the
+   container the display layout below is measured against. */
+.activity-peek-box.activity-card {
+  margin-left: 0;
+  width: 100%;
+  border: none;
+  border-bottom: 1px solid var(--activity-border);
+  border-radius: 0;
+  container-type: inline-size;
+}
+/* The first row: the loader, then the latest thought (whose strip supplies
+   the raised fill and the divider under it) or, until the turn has a thought,
+   the status label on the same fill. */
+.activity-card-lead {
+  display: flex;
+  align-items: flex-start;
+  background: var(--activity-bg2);
+  border-bottom: 1px solid color-mix(in srgb, var(--accent) 50%, var(--activity-border));
+}
+.activity-card-lead > .elevated-thought {
+  flex: 1;
+  min-width: 0;
+}
+.activity-card-lead .thought-card {
+  border-bottom: none;
+  padding-left: 0;
+}
+.activity-card-status {
+  padding: 8px 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text);
+}
+/* With no border to light up, hovering the activity colours its status, as
+   hovering the conversation's activity row does. */
+.activity-card:hover .activity-card-status {
+  color: var(--accent);
+}
+/* The loader the timeline shows in the 28px node, at the size of the text,
+   level with the first line of the thought. The spinner drops the base
+   rule's margin-left: auto, and the build's cog is scaled down to the
+   spinner's size. */
+.activity-card-loader {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 19px;
+  margin: 8px 8px 0 12px;
+  color: var(--accent);
+}
+.activity-card-loader .spinner {
+  margin: 0;
+}
+.activity-card-loader .build-cog {
+  width: 18px;
+  height: 18px;
+  color: var(--muted);
+}
+.activity-card-build-log {
+  margin: 0;
+  height: 132px;
+  border: none;
+  border-bottom: 1px solid var(--activity-border);
+  border-radius: 0;
+}
+/* With the agent display on, the frame takes the left 55% at the screen's own
+   16:10 shape, and the pictures and the steps fill the column to its right,
+   in that order. `contain: size` keeps that column from adding to the row's
+   height, so the row is the frame's height. The steps start under the
+   pictures, and once there are more than fit, .peek-body shrinks and its
+   bottom anchoring cuts the oldest off at the top.
+   The frame is spaced with a margin, not a padding, so its Live label is
+   placed against the frame's corner. */
+.activity-card-main.with-display {
+  display: grid;
+  grid-template-columns: minmax(0, 11fr) minmax(0, 9fr);
+}
+.activity-card-display {
+  margin: 12px 0 12px 12px;
+}
+.activity-card-display .peek-display-frame {
+  width: 100%;
+  height: auto;
+  aspect-ratio: 16 / 10;
+}
+.activity-card-side {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.activity-card-main.with-display .activity-card-side {
+  contain: size;
+}
+.activity-card-main.with-display .peek-body {
+  flex: 0 1 auto;
+  min-height: 0;
+  max-height: none;
+}
+.activity-card-side > .peek-images {
+  flex: none;
+}
+/* Too narrow for a readable frame beside the steps: the frame takes the full
+   width and the pictures and the steps go under it, as they do without a
+   display. */
+@container (width < 560px) {
+  .activity-card-main.with-display {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .activity-card-display {
+    margin: 12px 12px 0;
+  }
+  .activity-card-main.with-display .activity-card-side {
+    contain: none;
+  }
+  .activity-card-main.with-display .peek-body {
+    max-height: 180px;
+  }
 }
 /* The reply box sits in the card, not pinned to the foot of a scrolling
    conversation, so none of the pinning rules for section.convo-composer apply:
    no sticky offset, no opaque background, no negative margins, and no shadow
-   cast over content behind it. It lines up with the peek box above it. */
+   cast over content behind it. It is padded in from the card's edges. */
 .overview-card section.convo-composer {
   position: static;
-  margin: 0 0 0 50px;
+  margin: 0;
+  padding: 12px 12px 0;
   background: none;
 }
 .overview-card .convo-composer .comment-box {
@@ -6102,9 +6228,10 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
 .activity-peek-box:hover {
   border-color: var(--accent);
 }
-/* …but not over its row of pictures, where a click enlarges the picture
-   instead of opening the side sheet (PeekImages). */
-.activity-peek-box:hover:has(.peek-images:hover) {
+/* …but not over its row of pictures or the agent display, where a click
+   enlarges the picture instead of opening the side sheet (PeekImages,
+   DisplayTile). */
+.activity-peek-box:hover:has(.peek-images:hover, .peek-display:hover) {
   border-color: var(--activity-border);
 }
 /* The container image being built for this request, under "Building podman
