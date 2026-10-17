@@ -1775,6 +1775,7 @@ export default function RequestDetail({
                         status={status.label}
                         spin={status.spin}
                         thinking={thinking}
+                        taskId={task.id}
                         display={display.frame}
                         displaySeeded={display.seeded}
                         building={building}

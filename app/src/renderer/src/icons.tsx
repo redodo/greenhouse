@@ -767,8 +767,10 @@ export function DiffSplitIcon(): React.ReactElement {
 }
 
 // Play button beside each sound picker in Configuration → Sounds: a speaker
-// with two waves, so "hear this one" reads without a label.
-export function SpeakerIcon(): React.ReactElement {
+// with two waves, so "hear this one" reads without a label. `muted` draws a
+// cross in place of the waves, for the agent display's sound button
+// (ActivityPane's PeekImages), which shows the state it is in.
+export function SpeakerIcon({ muted = false }: { muted?: boolean }): React.ReactElement {
   return (
     <svg
       viewBox="0 0 24 24"
@@ -782,7 +784,7 @@ export function SpeakerIcon(): React.ReactElement {
       aria-hidden="true"
     >
       <path d="M11 5 6.5 9H3.5v6h3L11 19V5Z" />
-      <path d="M15 9.5a3.5 3.5 0 0 1 0 5M17.8 6.8a7 7 0 0 1 0 10.4" />
+      {muted ? <path d="m15.5 9.5 5 5M20.5 9.5l-5 5" /> : <path d="M15 9.5a3.5 3.5 0 0 1 0 5M17.8 6.8a7 7 0 0 1 0 10.4" />}
     </svg>
   );
 }

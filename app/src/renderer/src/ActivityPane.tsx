@@ -18,12 +18,14 @@ import {
   AgentIcon,
   BuildCog,
   FileImageIcon,
+  SpeakerIcon,
 } from './icons';
 import { BuildLog } from './build-log';
 import Backdrop from './backdrop';
 import { useBackdropScrollBlock } from './scroll-block';
 import { useHoverTip } from './hover-tip';
 import ImageModal from './ImageModal';
+import { DisplayVideo } from './display-video';
 
 // Custom line icons (see icons.tsx), replacing the old unicode-emoji map.
 // 'text' (the agent's own prose) gets its own strong-contrast treatment in
@@ -882,8 +884,11 @@ const M3_EMPHASIZED_DECELERATE = 'cubic-bezier(0.05, 0.7, 0.1, 1)';
 // `display` is the agent display's current frame (useDisplayFrame), shown first
 // with a "Live" label and a divider between it and the pictures. Enlarging it
 // opens a lightbox of its own rather than one stepping through the pictures,
-// and that lightbox keeps following the display: its image is the newest frame
-// on every render.
+// which plays the display as live video with sound (DisplayVideo). The video is
+// recorded only while that lightbox is open, so until its first frame arrives
+// the lightbox shows the newest frame. Its "Play sound" button starts off each
+// time it opens, and the sound stops when it closes, so the peek box itself
+// never makes a sound.
 //
 // The row is inside the peek box's <button>, so a click anywhere in it stops
 // here instead of also opening the side sheet: a tile opens the lightbox, and a
@@ -901,11 +906,13 @@ const M3_EMPHASIZED_DECELERATE = 'cubic-bezier(0.05, 0.7, 0.1, 1)';
 // showing before this view opened. A picture is 0px wide until it has loaded,
 // so its entrance, and the move it causes, wait for its load event.
 function PeekImages({
+  taskId,
   images,
   display,
   displaySeeded,
   animate,
 }: {
+  taskId: string;
   images: ActivityItem[];
   display: string | null;
   displaySeeded: boolean;
@@ -914,6 +921,7 @@ function PeekImages({
   const rowRef = useRef<HTMLDivElement>(null);
   const [enlarged, setEnlarged] = useState<{ src: string; rect: DOMRect } | null>(null);
   const [displayRect, setDisplayRect] = useState<DOMRect | null>(null);
+  const [sound, setSound] = useState(false);
   const tiles = (): HTMLImageElement[] => Array.from(rowRef.current?.querySelectorAll('img.peek-image') ?? []);
   const arrives = (key: string): boolean => animate && !(key === 'display' && displaySeeded);
   // Read on mount only and kept on the row: removing the class later would not
@@ -985,7 +993,28 @@ function PeekImages({
       )}
       {display && images.length > 0 && <span className="peek-divider" data-peek-key="divider" aria-hidden />}
       {display && displayRect && (
-        <ImageModal src={display} sourceRect={displayRect} onClose={() => setDisplayRect(null)} />
+        <ImageModal
+          src={display}
+          video={(ref, props) => (
+            <DisplayVideo ref={ref} taskId={taskId} muted={!sound} poster={display} {...props} />
+          )}
+          sourceRect={displayRect}
+          onClose={() => {
+            setDisplayRect(null);
+            setSound(false);
+          }}
+          controls={
+            <button
+              type="button"
+              className={`img-modal-sound ${sound ? 'on' : ''}`}
+              aria-pressed={sound}
+              onClick={() => setSound((on) => !on)}
+            >
+              <SpeakerIcon muted={!sound} />
+              {sound ? 'Mute' : 'Play sound'}
+            </button>
+          }
+        />
       )}
       {images.map((it) => (
         <img
@@ -1022,6 +1051,7 @@ export function ActivityPeek({
   status,
   spin,
   thinking = null,
+  taskId = '',
   display = null,
   displaySeeded = false,
   building = false,
@@ -1042,6 +1072,8 @@ export function ActivityPeek({
   // The reasoning phase the turn is in, if it is in one (useThinking): the
   // box's tail row, for the step there is not a row for yet (ThinkingRow).
   thinking?: Thinking | null;
+  // The task whose turn this is, whose agent display the row shows.
+  taskId?: string;
   // The agent display's current frame (useDisplayFrame), shown first in the
   // row of pictures, and whether that frame was already showing when this
   // view opened (so it does not play an arrival).
@@ -1179,6 +1211,7 @@ export function ActivityPeek({
             {lastThoughtIdx >= 0 && <ElevatedThought it={items[lastThoughtIdx]} id={lastThoughtIdx} />}
             {showImages && (
               <PeekImages
+                taskId={taskId}
                 images={images}
                 display={display}
                 displaySeeded={displaySeeded}

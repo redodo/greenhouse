@@ -7724,6 +7724,16 @@ section.convo-composer {
   background: #fff;
   box-shadow: 0 8px 40px rgba(0, 0, 0, 0.5);
 }
+/* The agent display enlarged (DisplayVideo): black, like its tile, rather
+   than the white an image with transparent parts sits on. Sized from the
+   display's 1280x800 shape rather than from the video, because the open
+   animation measures it before its first frame has arrived. */
+video.img-modal {
+  width: min(90vw, 90vh * 1.6);
+  height: auto;
+  aspect-ratio: 1280 / 800;
+  background: #000;
+}
 /* Only shown when the enlarged image has siblings to step through: the counter,
    flanked by the two arrow buttons that do with a mouse what ←/→ does. The row
    itself is click-through (it spans the backdrop's width, which must stay
@@ -7776,6 +7786,30 @@ section.convo-composer {
 }
 .img-modal-step-icon.back {
   transform: rotate(180deg);
+}
+/* The agent display's sound toggle (ActivityPane's PeekImages), in the same
+   row and on the same dark backing as the gallery's counter. Off it is dimmed
+   like the counter's text; on it is full white. */
+.img-modal-sound {
+  pointer-events: auto;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 12px 0 10px;
+  border: none;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.6);
+  color: rgba(255, 255, 255, 0.85);
+  font-size: 12px;
+  cursor: pointer;
+}
+.img-modal-sound.on {
+  color: #fff;
+}
+.img-modal-sound:hover:not(:disabled) {
+  background: rgba(0, 0, 0, 0.8);
+  color: #fff;
 }
 @media (prefers-reduced-motion: reduce) {
   .img-modal-backdrop {

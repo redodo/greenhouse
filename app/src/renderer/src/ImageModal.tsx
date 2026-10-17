@@ -22,6 +22,14 @@ const ZOOM_SENSITIVITY = 0.0015;
 // twitchy mouse-up doesn't count as a pan and swallow it.
 const DRAG_SLOP = 3;
 
+// What the enlarged <img>, or the <video> a caller renders instead, gets from
+// the lightbox: its class and the handlers for panning and for clicks.
+type MediaProps = {
+  className: string;
+  onMouseDown: (e: React.MouseEvent<HTMLElement>) => void;
+  onClick: (e: React.MouseEvent<HTMLElement>) => void;
+};
+
 // The zoom/pan transform of the enlarged image: `scale` about its center, then
 // `tx`/`ty` in layout pixels.
 type Zoom = { scale: number; tx: number; ty: number };
@@ -122,18 +130,26 @@ export default function ImageModal({
   sourceRect = null,
   images,
   rectFor,
+  controls,
+  video,
 }: {
   src: string;
   onClose: () => void;
   sourceRect?: DOMRect | null;
   images?: string[];
   rectFor?: (index: number) => DOMRect | null;
+  // Buttons of the caller's own, shown in the bottom row in place of the
+  // gallery's counter and arrows (the agent display's sound toggle).
+  controls?: React.ReactNode;
+  // Renders a <video> to enlarge in place of the <img> of `src` (the agent
+  // display, DisplayVideo), given the ref and props the <img> would get.
+  video?: (ref: React.Ref<HTMLVideoElement>, props: MediaProps) => React.ReactElement;
 }): React.ReactElement {
   const gallery = images && images.length > 1 ? images : null;
   const [index, setIndex] = useState(() => Math.max(0, gallery ? gallery.indexOf(src) : 0));
   const shown = gallery ? (gallery[index] ?? src) : src;
   const rootRef = useRef<HTMLDivElement | null>(null);
-  const imgRef = useRef<HTMLImageElement>(null);
+  const mediaRef = useRef<HTMLImageElement | HTMLVideoElement>(null);
   const animRef = useRef<Animation | null>(null);
   // The zoom/pan transform, kept in a ref (not state) so the wheel and drag
   // handlers stay cheap — they write straight to el.style rather than
@@ -162,7 +178,7 @@ export default function ImageModal({
   const [closing, setClosing] = useState<number | null>(null);
 
   const applyZoom = (): void => {
-    const el = imgRef.current;
+    const el = mediaRef.current;
     if (!el) return;
     const z = zoomRef.current;
     el.style.transform = z.scale === 1 ? '' : zoomTransform(z);
@@ -179,7 +195,7 @@ export default function ImageModal({
   // the same shape as the side sheets' resize handle (sheets.tsx): mousedown on
   // the element, then window-level move/up so the gesture survives the cursor
   // leaving the image (and, at the zoom limits, outruns it).
-  const startPan = (e: React.MouseEvent<HTMLImageElement>): void => {
+  const startPan = (e: React.MouseEvent<HTMLElement>): void => {
     if (e.button !== 0 || closing || zoomRef.current.scale === 1) return;
     // Panning owns this gesture: preventDefault also stops the browser's native
     // image drag-and-drop, which would otherwise take it over with a ghost image.
@@ -187,7 +203,7 @@ export default function ImageModal({
     let last = { x: e.clientX, y: e.clientY };
     const onMove = (ev: MouseEvent): void => {
       const drag = dragRef.current;
-      const el = imgRef.current;
+      const el = mediaRef.current;
       if (!drag || !el) return;
       const dx = ev.clientX - last.x;
       const dy = ev.clientY - last.y;
@@ -219,7 +235,7 @@ export default function ImageModal({
   useEffect(() => () => dragRef.current?.stop(), []);
 
   useLayoutEffect(() => {
-    const el = imgRef.current;
+    const el = mediaRef.current;
     if (!el) return undefined;
     zoomRef.current = { scale: 1, tx: 0, ty: 0 };
     readyRef.current = false;
@@ -242,7 +258,9 @@ export default function ImageModal({
     // A cached/data: src is already `complete`; an attachment:// one may still
     // be resolving through the custom protocol handler, so wait for it — the
     // image has no laid-out size (and nothing visible) to FLIP from until then.
-    if (el.complete && el.naturalWidth > 0) play();
+    // A video is sized by its CSS (video.img-modal), so it has a box to FLIP
+    // from at once.
+    if (el instanceof HTMLVideoElement || (el.complete && el.naturalWidth > 0)) play();
     else el.addEventListener('load', play, { once: true });
     return () => el.removeEventListener('load', play);
   }, [sourceRect]);
@@ -251,7 +269,7 @@ export default function ImageModal({
   // as a non-passive native listener because React's synthetic wheel handler is
   // passive and can't preventDefault (which would otherwise scroll the page).
   useEffect(() => {
-    const el = imgRef.current;
+    const el: HTMLElement | null = mediaRef.current;
     if (!el) return undefined;
     const onWheel = (e: WheelEvent) => {
       e.preventDefault();
@@ -280,7 +298,7 @@ export default function ImageModal({
   const requestClose = (): void => {
     if (closing) return;
     dragRef.current?.stop(); // no panning the image as it flies back to its thumbnail
-    const el = imgRef.current;
+    const el = mediaRef.current;
     // Close back onto the thumbnail of whatever is showing now, not the one
     // originally clicked (they differ once ←/→ has been used).
     const backRect = (movedRef.current ? rectFor?.(index) : null) ?? sourceRect;
@@ -354,6 +372,15 @@ export default function ImageModal({
     return () => el.removeEventListener('keydown', onKey);
   }, [gallery, index, closing]);
 
+  const mediaProps: MediaProps = {
+    className: 'img-modal',
+    onMouseDown: startPan,
+    onClick: (e) => {
+      draggedRef.current = false;
+      e.stopPropagation();
+    },
+  };
+
   return (
     <Backdrop
       className="img-modal-backdrop"
@@ -379,17 +406,11 @@ export default function ImageModal({
         requestClose();
       }}
     >
-      <img
-        ref={imgRef}
-        className="img-modal"
-        src={shown}
-        alt=""
-        onMouseDown={startPan}
-        onClick={(e) => {
-          draggedRef.current = false;
-          e.stopPropagation();
-        }}
-      />
+      {video ? (
+        video(mediaRef as React.Ref<HTMLVideoElement>, mediaProps)
+      ) : (
+        <img ref={mediaRef as React.Ref<HTMLImageElement>} src={shown} alt="" {...mediaProps} />
+      )}
       {gallery && (
         // The counter and the two arrow buttons flanking it — the mouse's way to
         // do what ←/→ does. Clicks stop here rather than bubbling to the
@@ -416,6 +437,11 @@ export default function ImageModal({
           >
             <ChevronIcon className="img-modal-step-icon" />
           </button>
+        </div>
+      )}
+      {!gallery && controls && (
+        <div className="img-modal-nav" onClick={(e) => e.stopPropagation()}>
+          {controls}
         </div>
       )}
     </Backdrop>

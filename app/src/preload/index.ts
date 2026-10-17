@@ -420,6 +420,10 @@ const api = {
   // waiting for the screen to change.
   taskDisplayFrame: (taskId: string) =>
     ipcRenderer.invoke('orchestrator:cmd', 'taskDisplayFrame', { taskId }),
+  watchDisplayVideo: (taskId: string) =>
+    ipcRenderer.invoke('orchestrator:cmd', 'watchDisplayVideo', { taskId }),
+  taskDisplayVideo: (taskId: string) =>
+    ipcRenderer.invoke('orchestrator:cmd', 'taskDisplayVideo', { taskId }),
   // Which request ids / commit shas in a rendered message point at a real
   // request (mcp-contract.md §4.7) — batched per message, absent for the tokens
   // that resolve to nothing.

@@ -615,6 +615,24 @@ export type TaskImageBuild = { taskId: string; log: string };
 // when the screen changes; null means the screen is blank or the turn is over.
 export type TaskDisplay = { taskId: string; frame: string | null };
 
+// Payload of the 'task:display_video' event: one media fragment of the agent
+// display's video while someone watches it (watchDisplayVideo), a fragmented
+// MP4 with H.264 video and Opus sound, as base64. `stream` is the recording it
+// belongs to (each start of one gets a new number), `seq` its number within
+// that recording, and `keyframe` whether a player can start at it
+// (display-video.tsx).
+export type TaskDisplayVideo = { taskId: string; stream: number; seq: number; data: string; keyframe: boolean };
+
+// What a player of the agent display's video needs to start
+// (taskDisplayVideo): the recording's stream number (0 when nothing is being
+// recorded), its init segment, and the fragments since its last keyframe, as
+// base64.
+export type DisplayVideoStream = {
+  stream: number;
+  header: string | null;
+  fragments: { seq: number; data: string }[];
+};
+
 // Payload of the 'agent:thinking' event: the running turn's model is reasoning
 // before its next step, and has thought `tokens` so far on it as the CLI
 // estimates it (null from a CLI that reports the phase but not its size).
@@ -1053,6 +1071,8 @@ declare global {
       getActivity(taskId: string): Promise<{ items: ActivityItem[] }>;
       taskImageBuildLog(taskId: string): Promise<{ log: string }>;
       taskDisplayFrame(taskId: string): Promise<{ frame: string | null }>;
+      watchDisplayVideo(taskId: string): Promise<boolean>;
+      taskDisplayVideo(taskId: string): Promise<DisplayVideoStream>;
       getConversation(
         taskId: string,
       ): Promise<{
