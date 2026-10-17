@@ -22,7 +22,7 @@ const ZOOM_SENSITIVITY = 0.0015;
 // twitchy mouse-up doesn't count as a pan and swallow it.
 const DRAG_SLOP = 3;
 
-// What the enlarged <img>, or the <video> a caller renders instead, gets from
+// What the enlarged <img>, or the player a caller renders instead, gets from
 // the lightbox: its class and the handlers for panning and for clicks.
 type MediaProps = {
   className: string;
@@ -130,7 +130,6 @@ export default function ImageModal({
   sourceRect = null,
   images,
   rectFor,
-  controls,
   video,
 }: {
   src: string;
@@ -138,18 +137,15 @@ export default function ImageModal({
   sourceRect?: DOMRect | null;
   images?: string[];
   rectFor?: (index: number) => DOMRect | null;
-  // Buttons of the caller's own, shown in the bottom row in place of the
-  // gallery's counter and arrows (the agent display's sound toggle).
-  controls?: React.ReactNode;
-  // Renders a <video> to enlarge in place of the <img> of `src` (the agent
-  // display, DisplayVideo), given the ref and props the <img> would get.
-  video?: (ref: React.Ref<HTMLVideoElement>, props: MediaProps) => React.ReactElement;
+  // Renders a video player to enlarge in place of the <img> of `src` (the
+  // agent display, DisplayPlayer), given the ref and props the <img> would get.
+  video?: (ref: React.Ref<HTMLDivElement>, props: MediaProps) => React.ReactElement;
 }): React.ReactElement {
   const gallery = images && images.length > 1 ? images : null;
   const [index, setIndex] = useState(() => Math.max(0, gallery ? gallery.indexOf(src) : 0));
   const shown = gallery ? (gallery[index] ?? src) : src;
   const rootRef = useRef<HTMLDivElement | null>(null);
-  const mediaRef = useRef<HTMLImageElement | HTMLVideoElement>(null);
+  const mediaRef = useRef<HTMLImageElement | HTMLDivElement>(null);
   const animRef = useRef<Animation | null>(null);
   // The zoom/pan transform, kept in a ref (not state) so the wheel and drag
   // handlers stay cheap — they write straight to el.style rather than
@@ -258,9 +254,9 @@ export default function ImageModal({
     // A cached/data: src is already `complete`; an attachment:// one may still
     // be resolving through the custom protocol handler, so wait for it — the
     // image has no laid-out size (and nothing visible) to FLIP from until then.
-    // A video is sized by its CSS (video.img-modal), so it has a box to FLIP
-    // from at once.
-    if (el instanceof HTMLVideoElement || (el.complete && el.naturalWidth > 0)) play();
+    // A video player is sized by its CSS (.img-modal.display-player), so it has
+    // a box to FLIP from at once.
+    if (!(el instanceof HTMLImageElement) || (el.complete && el.naturalWidth > 0)) play();
     else el.addEventListener('load', play, { once: true });
     return () => el.removeEventListener('load', play);
   }, [sourceRect]);
@@ -407,7 +403,7 @@ export default function ImageModal({
       }}
     >
       {video ? (
-        video(mediaRef as React.Ref<HTMLVideoElement>, mediaProps)
+        video(mediaRef as React.Ref<HTMLDivElement>, mediaProps)
       ) : (
         <img ref={mediaRef as React.Ref<HTMLImageElement>} src={shown} alt="" {...mediaProps} />
       )}
@@ -437,11 +433,6 @@ export default function ImageModal({
           >
             <ChevronIcon className="img-modal-step-icon" />
           </button>
-        </div>
-      )}
-      {!gallery && controls && (
-        <div className="img-modal-nav" onClick={(e) => e.stopPropagation()}>
-          {controls}
         </div>
       )}
     </Backdrop>

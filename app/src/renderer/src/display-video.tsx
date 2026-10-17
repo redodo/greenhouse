@@ -1,4 +1,5 @@
-import React, { forwardRef, useEffect, useImperativeHandle, useRef } from 'react';
+import React, { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react';
+import { SpeakerIcon } from './icons';
 import type { DisplayVideoStream, TaskDisplayVideo } from './env';
 
 // The agent display as live video (the orchestrator's agent-display.ts): a
@@ -140,23 +141,28 @@ function subscribe(taskId: string, player: Player): () => void {
 }
 
 // A <video> playing the task's agent display live, which keeps the display
-// recorded for as long as it is mounted. `muted` is the only way its sound is
-// controlled; the element shows no controls of its own. The other props go to
-// the <video> (a `poster` shows until the first frame arrives), and the ref is
-// the <video> itself, so ImageModal can measure, animate and zoom it like an
-// <img>.
+// recorded for as long as it is mounted. `muted` and `volume` (0 to 1, 1 when
+// not given) control its sound; the element shows no controls of its own (see
+// DisplayPlayer). The other props go to the <video> (a `poster` shows until
+// the first frame arrives), and the ref is the <video> itself.
 export const DisplayVideo = forwardRef<
   HTMLVideoElement,
-  { taskId: string; muted: boolean } & Omit<React.VideoHTMLAttributes<HTMLVideoElement>, 'muted' | 'src'>
->(function DisplayVideo({ taskId, muted, ...props }, ref) {
+  { taskId: string; muted: boolean; volume?: number } & Omit<
+    React.VideoHTMLAttributes<HTMLVideoElement>,
+    'muted' | 'src'
+  >
+>(function DisplayVideo({ taskId, muted, volume = 1, ...props }, ref) {
   const videoRef = useRef<HTMLVideoElement>(null);
   useImperativeHandle(ref, () => videoRef.current!, []);
 
-  // React sets `muted` as an attribute only on mount, so the property is kept
-  // in step here.
+  // React sets `muted` as an attribute only on mount and has no `volume`
+  // attribute at all, so both properties are kept in step here.
   useEffect(() => {
     if (videoRef.current) videoRef.current.muted = muted;
   }, [muted]);
+  useEffect(() => {
+    if (videoRef.current) videoRef.current.volume = volume;
+  }, [volume]);
 
   useEffect(() => {
     const video = videoRef.current;
@@ -244,4 +250,64 @@ export const DisplayVideo = forwardRef<
   }, [taskId]);
 
   return <video ref={videoRef} muted={muted} playsInline disablePictureInPicture {...props} />;
+});
+
+// The volume the display's player was last set to, for the next one this
+// session opens. Each one still opens muted.
+let lastVolume = 1;
+
+// The enlarged agent display: DisplayVideo with a control bar along its
+// bottom edge, shown while the pointer is over the player or a control has the
+// focus, like a video site's player. The bar has a mute button, a volume
+// slider and a "Live" badge, and no pause or seek, because the display is
+// always the newest frame. The player opens muted, so opening a request never
+// makes a sound. Dragging the slider to zero mutes and dragging it up again
+// unmutes, and unmuting returns to the volume the slider was at.
+//
+// The ref and the other props are the player's root <div>, which ImageModal
+// measures, animates and zooms as the enlarged media.
+export const DisplayPlayer = forwardRef<
+  HTMLDivElement,
+  { taskId: string; poster: string } & React.HTMLAttributes<HTMLDivElement>
+>(function DisplayPlayer({ taskId, poster, className, ...props }, ref) {
+  const [muted, setMuted] = useState(true);
+  const [volume, setVolume] = useState(lastVolume);
+  const shown = muted ? 0 : volume;
+  const setLevel = (level: number): void => {
+    if (level === 0) return setMuted(true);
+    lastVolume = level;
+    setVolume(level);
+    setMuted(false);
+  };
+  return (
+    <div ref={ref} className={`${className ?? ''} display-player`} {...props}>
+      <DisplayVideo taskId={taskId} muted={muted} volume={volume} poster={poster} />
+      {/* A press here is a control's, not the start of a pan. */}
+      <div className="display-player-bar" onMouseDown={(e) => e.stopPropagation()}>
+        <span className="display-player-volume">
+          <button
+            type="button"
+            className="display-player-mute"
+            aria-label={muted ? 'Unmute' : 'Mute'}
+            title={muted ? 'Unmute' : 'Mute'}
+            onClick={() => setMuted((on) => !on)}
+          >
+            <SpeakerIcon muted={muted} />
+          </button>
+          <input
+            type="range"
+            className="display-player-slider"
+            aria-label="Volume"
+            min={0}
+            max={1}
+            step={0.05}
+            value={shown}
+            style={{ ['--level' as string]: `${shown * 100}%` }}
+            onChange={(e) => setLevel(Number(e.currentTarget.value))}
+          />
+        </span>
+        <span className="display-player-live">Live</span>
+      </div>
+    </div>
+  );
 });

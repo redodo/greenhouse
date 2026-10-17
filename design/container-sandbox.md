@@ -574,7 +574,8 @@ player starts. ffmpeg costs about a quarter of a core while it runs
 the frames, which is why it runs only while watched. The app plays the stream
 with Media Source Extensions (`display-video.tsx`); the enlarged view shows the
 newest frame until the video's first frame arrives, about half a second, and
-its "Play sound" button starts off each time it opens.
+its player, which has a mute button and a volume slider but no pause or seek,
+opens muted each time.
 
 The base stage installs ffmpeg and PulseAudio for this, plus a client.conf
 drop-in that makes `/tmp/greenhouse-audio/native`, the server the capture

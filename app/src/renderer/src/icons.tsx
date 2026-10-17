@@ -768,8 +768,8 @@ export function DiffSplitIcon(): React.ReactElement {
 
 // Play button beside each sound picker in Configuration → Sounds: a speaker
 // with two waves, so "hear this one" reads without a label. `muted` draws a
-// cross in place of the waves, for the agent display's sound button
-// (ActivityPane's PeekImages), which shows the state it is in.
+// cross in place of the waves, for the agent display player's mute button
+// (DisplayPlayer), which shows the state it is in.
 export function SpeakerIcon({ muted = false }: { muted?: boolean }): React.ReactElement {
   return (
     <svg

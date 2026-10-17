@@ -197,40 +197,52 @@ describe('the peek box row of pictures', () => {
     fireEvent.click(live);
     // Enlarged, the display is live video, showing the newest frame until its
     // first frame arrives.
-    expect(document.querySelector('video.img-modal')?.getAttribute('poster')).toBe(frame(1));
+    expect(document.querySelector('.display-player video')?.getAttribute('poster')).toBe(frame(1));
     expect(document.querySelector('.img-modal-count')).toBeNull();
     rerender(peek(frame(2)));
-    expect(document.querySelector('video.img-modal')?.getAttribute('poster')).toBe(frame(2));
+    expect(document.querySelector('.display-player video')?.getAttribute('poster')).toBe(frame(2));
     expect(onOpen).not.toHaveBeenCalled();
   });
 
-  // The display's sound has its button in the enlarged display only, which
-  // starts off each time it opens; the tile is a frame and has no sound.
+  // The display's sound has its controls in the enlarged display only, which
+  // opens muted each time; the tile is a frame and has no sound.
   it('plays the agent display sound only from the enlarged display', async () => {
     const { container } = render(
       <ActivityPeek items={feed} taskId="t1" display="data:image/jpeg;base64,1" status="Agent is working…" spin onOpen={() => {}} />,
     );
-    expect(document.querySelector('.img-modal-sound')).toBeNull();
+    expect(document.querySelector('.display-player-mute')).toBeNull();
     const tile = container.querySelector('.peek-display img')!;
     fireEvent.click(tile);
-    const enlarged = document.querySelector<HTMLVideoElement>('video.img-modal')!;
+    const enlarged = document.querySelector<HTMLVideoElement>('.display-player video')!;
+    const mute = document.querySelector<HTMLButtonElement>('.display-player-mute')!;
+    const slider = document.querySelector<HTMLInputElement>('.display-player-slider')!;
     expect(enlarged.muted).toBe(true);
-    const button = document.querySelector<HTMLButtonElement>('.img-modal-sound')!;
-    expect(button.getAttribute('aria-pressed')).toBe('false');
-    fireEvent.click(button);
-    expect(button.getAttribute('aria-pressed')).toBe('true');
+    expect(mute.getAttribute('aria-label')).toBe('Unmute');
+    expect(slider.value).toBe('0');
+    fireEvent.click(mute);
     expect(enlarged.muted).toBe(false);
-    fireEvent.click(button);
-    expect(enlarged.muted).toBe(true);
+    expect(slider.value).toBe('1');
 
-    // On again, then the lightbox closes: the next time it opens it is off.
-    fireEvent.click(button);
+    // The slider sets the volume, mutes at zero, and unmuting returns to where
+    // it was before.
+    fireEvent.change(slider, { target: { value: '0.4' } });
+    expect(enlarged.volume).toBe(0.4);
+    fireEvent.change(slider, { target: { value: '0' } });
+    expect(enlarged.muted).toBe(true);
+    fireEvent.click(mute);
+    expect(enlarged.muted).toBe(false);
+    expect(slider.value).toBe('0.4');
+
+    // Then the lightbox closes: the next time it opens it is muted again, at
+    // the volume it was last set to.
     vi.stubGlobal('matchMedia', () => ({ matches: true })); // close without the FLIP jsdom cannot run
     fireEvent.click(document.querySelector('.img-modal-backdrop')!);
     await waitFor(() => expect(document.querySelector('.img-modal-backdrop')).toBeNull());
     fireEvent.click(tile);
-    expect(document.querySelector('.img-modal-sound')?.getAttribute('aria-pressed')).toBe('false');
-    expect(document.querySelector<HTMLVideoElement>('video.img-modal')!.muted).toBe(true);
+    expect(document.querySelector('.display-player-mute')?.getAttribute('aria-label')).toBe('Unmute');
+    expect(document.querySelector<HTMLVideoElement>('.display-player video')!.muted).toBe(true);
+    fireEvent.click(document.querySelector('.display-player-mute')!);
+    expect(document.querySelector<HTMLVideoElement>('.display-player video')!.volume).toBe(0.4);
     vi.unstubAllGlobals();
   });
 
