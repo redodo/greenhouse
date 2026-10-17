@@ -545,19 +545,43 @@ display at `:99` (1280x800) that the human watches in the request's activity
 peek box while the turn runs. `runTurn` starts the capture right after
 `ensureContainer` and stops it in its `finally`, before the container is
 frozen. The capture (`src/agent-display.ts`) is one `podman exec -i` running a
-Python script with `-c`: it starts Xvfb in its own session if nothing is
-serving `:99`, then grabs the screen twice a second with Pillow's
-`ImageGrab` and writes a base64 JPEG line only when the screen changed, or an
-empty line when it went black. The orchestrator turns each line into a
-`task:display` event and keeps the last frame for `taskDisplayFrame`. Nothing
-is added to the image: Python and Pillow are in the base stage, and Xvfb
-arrives with Playwright's `--with-deps`. The script exits when its stdin
-reaches EOF, which is how the turn stops it; killing the `podman exec` client
-alone leaves it running in the container, because conmon keeps its stdout
-open. Xvfb outlives the turn, so whatever the agent left on the display is
-still there at the next turn. The turn prompt
-(`prompts/subprompts/agent-display.njk`) tells the agent to run programs that
-have a window on that display.
+Python script with `-c`: it starts Xvfb and a PulseAudio server in their own
+sessions if they are not running, then grabs the screen twice a second with
+Pillow's `ImageGrab` and writes a base64 JPEG line only when the screen
+changed, or an empty line when it went black. The orchestrator turns each line
+into a `task:display` event and keeps the last frame for `taskDisplayFrame`.
+The script exits when its stdin reaches EOF, which is how the turn stops it;
+killing the `podman exec` client alone leaves it running in the container,
+because conmon keeps its stdout open. Xvfb and PulseAudio outlive the turn, so
+whatever the agent left on the display is still there at the next turn. The
+turn prompt (`prompts/subprompts/agent-display.njk`) tells the agent to run
+programs that have a window on that display, and, since Playwright starts
+Chromium with `--mute-audio`, to drop that argument when the sound matters.
+
+The frames are the preview. Enlarging the display in the app plays it as live
+video with sound, recorded only while someone watches: the app calls
+`watchDisplayVideo` when the enlarged view opens and every two seconds while it
+stays open, and the orchestrator runs a second `podman exec` for as long as
+those calls keep coming, stopping it six seconds after the last one. That exec
+runs ffmpeg, which records the screen at 25fps and the PulseAudio server's
+null sink, and writes a fragmented MP4 (H.264 at x264's fastest preset, Opus, a
+fragment every 100ms and a keyframe every two seconds) to stdout. The
+orchestrator splits it into its init segment and its fragments, sends each
+fragment as a `task:display_video` event, and keeps the init segment and the
+fragments since the last keyframe for `taskDisplayVideo`, which is where a
+player starts. ffmpeg costs about a quarter of a core while it runs
+(converting the screen to YUV about 15%, x264 about 9%), against about 1% for
+the frames, which is why it runs only while watched. The app plays the stream
+with Media Source Extensions (`display-video.tsx`); the enlarged view shows the
+newest frame until the video's first frame arrives, about half a second, and
+its "Play sound" button starts off each time it opens.
+
+The base stage installs ffmpeg and PulseAudio for this, plus a client.conf
+drop-in that makes `/tmp/greenhouse-audio/native`, the server the capture
+starts, the default for every PulseAudio client in the image, so a program the
+agent starts plays into it whatever its environment. Python, Pillow and Xvfb
+were in the base stage already. A container created from an older image has
+Xvfb but no ffmpeg, and `runTurn` recreates it from the current one.
 
 With "Give the agent a desktop" on as well (`agentDesktop`), the display runs
 a GNOME desktop with Chromium and Firefox. The software is in a `-desktop`

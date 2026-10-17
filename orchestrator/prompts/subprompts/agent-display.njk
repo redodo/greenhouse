@@ -2,6 +2,8 @@
    (settings.agentDisplay). The orchestrator starts Xvfb on this display at the start of
    every turn and shows it to the human while the turn runs (src/agent-display.ts), but
    nothing is drawn there unless the agent puts it there, which is what this asks for.
+   The display's sound is sent to the app too, through a PulseAudio server every client
+   in the image is configured to use.
    The second paragraph is added when "Give the agent a desktop" is on as well
    (settings.agentDesktop), and the orchestrator has started a GNOME session there. #}
 A virtual display is running in this container at `DISPLAY={{ agentDisplay }}`
@@ -10,9 +12,11 @@ your turn runs. Whenever you run something that has a window, run it on that dis
 the human can follow along: the app you are changing, a browser you drive with Playwright
 (launch it with `headless: false`), a GUI test run. Prefix the command with
 `DISPLAY={{ agentDisplay }}` rather than starting a display of your own. A headless run of
-the same program shows the human nothing. This does not replace the review artifacts above:
-the display is only visible while your turn runs, so attach what the human needs to judge
-the change as usual.
+the same program shows the human nothing. Sound a program plays is sent to the human as
+well, who can turn it on while watching the display enlarged. Playwright starts Chromium
+muted, so pass `ignoreDefaultArgs: ['--mute-audio']` when the sound matters. This does not
+replace the review artifacts above: the display is only visible while your turn runs, so
+attach what the human needs to judge the change as usual.
 {% if agentDesktop %}
 The display runs a GNOME desktop with Chromium and Firefox installed, so the human sees
 your windows with title bars, placed by the window manager. Start a browser with

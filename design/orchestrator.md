@@ -445,6 +445,9 @@ Orchestrator → renderer (push), so the inbox and review view stay live:
   setting on, sent only when the screen changes; null when it is blank or the
   turn is over; see [`container-sandbox.md`](./container-sandbox.md) "The agent
   display")
+- `task:display_video` (one 100ms fragment of the agent display's video, with
+  its sound, as base64 MP4, sent only while the app is watching it
+  (`watchDisplayVideo`); numbered within its recording's stream; same section)
 
 Renderer → orchestrator (commands): create task, answer clarification, submit
 review, rebase-with-agent, adopt, abandon, prune, run-checks (§12).

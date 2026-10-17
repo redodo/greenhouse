@@ -90,6 +90,10 @@ export const EVENT_BEHAVIOR: Record<string, EventBehavior> = {
   // The agent display's newest frame (agent-display.ts): only the latest is worth
   // showing, and a shed one is what `taskDisplayFrame` answers.
   'task:display': { key: (d?: EventPayload) => d?.taskId, scope: (d?: EventPayload) => d?.taskId, droppable: true },
+  // A fragment of the agent display's video: an append, since a player needs
+  // every one, but droppable, since a player that misses one restarts from
+  // `taskDisplayVideo`, which holds the fragments since the last keyframe.
+  'task:display_video': { scope: (d?: EventPayload) => d?.taskId, droppable: true },
   'task:deleted': { scope: (d?: EventPayload) => d?.taskId, tombstone: true },
   'thread:updated': { key: (d?: EventPayload) => `${d?.taskId}/${d?.threadId ?? ''}`, scope: (d?: EventPayload) => d?.taskId },
   'side_question:updated': {

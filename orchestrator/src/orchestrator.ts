@@ -30,7 +30,7 @@ import {
   ensureImage, ensureProjectImage, validateProjectContainerfile, getInstalledClaudeVersion,
 } from './podman.ts';
 import { SignalWatcher } from './signals.ts';
-import { captureAgentDisplay, hasDesktop } from './agent-display.ts';
+import { captureAgentDisplay, captureDisplayVideo, hasDesktop, predatesVideoCapture } from './agent-display.ts';
 import { ensureContextStaging, removeContextStaging } from './context-mounts.ts';
 import type { Signal, SignalPayloads, SignalType } from './signals.ts';
 import { ClaudeSession } from './claude-session.ts';
@@ -551,6 +551,35 @@ const PROJECT_IMAGE_LOG_LINES = 400;
 // interval — the same reason emitUsage throttles the token counters.
 const IMAGE_BUILD_EVENT_INTERVAL_MS = 300;
 
+// The most agent display video fragments kept for a player that starts
+// mid-stream (Orchestrator#displayVideo): ten seconds of them, five times the
+// keyframe interval agent-display.ts sets.
+const MAX_DISPLAY_FRAGMENTS = 100;
+// How long the agent display's video keeps recording after the app last said
+// someone is watching it (Orchestrator#watchDisplayVideo). The app says so
+// every two seconds while the display is enlarged.
+const DISPLAY_VIDEO_LEASE_MS = 6000;
+
+// The agent display's video for a running turn, as Orchestrator#displayVideo
+// returns it: the number of the recording it belongs to (each start of one
+// gets a new number), its init segment and the media fragments since its last
+// keyframe, as base64.
+export type DisplayVideoStream = {
+  stream: number;
+  header: string | null;
+  fragments: { seq: number; data: string }[];
+};
+
+// A recording of the agent display in progress: what displayVideo returns,
+// the last fragment number given out, when someone last said they were
+// watching, the timer that checks that, and the function that stops it.
+type DisplayVideo = DisplayVideoStream & { seq: number; watchedAt: number; timer: NodeJS.Timeout; stop: () => void };
+
+// One running turn's capture of the agent display: the container, the last
+// frame, the video recording while someone watches, and the function that
+// stops the frames.
+type DisplayCapture = { container: string; frame: string | null; video: DisplayVideo | null; stop: () => void };
+
 // How many pull requests one `gh pr list` page holds. A list is a picker, not an
 // archive — "Load more" asks for a bigger page rather than silently truncating.
 const PR_PAGE_SIZE = 50;
@@ -969,7 +998,8 @@ export class Orchestrator extends EventEmitter {
   declare containerIdleTimers: Map<string, NodeJS.Timeout>;
   declare usageEmits: Map<string, any>;
   declare imageBuildLogs: BuildLogFeed;
-  declare displayCaptures: Map<string, { stop: () => void; frame: string | null }>;
+  declare displayCaptures: Map<string, DisplayCapture>;
+  declare displayStreams: number;
   declare liveRevisions: LiveRevisionManager;
   declare bulkRevs: Map<string, any>;
   declare lsp: LspManager;
@@ -1063,6 +1093,7 @@ export class Orchestrator extends EventEmitter {
     // frame it produced (null while the screen is blank). An entry exists only
     // while a turn runs with the setting on (startDisplayCapture).
     this.displayCaptures = new Map();
+    this.displayStreams = 0;
     // Live Revisions (design/live-revision-spike.md): a revision built into one
     // image and served on one port for a human to click through. Owns its own
     // containers and images, and the countdowns that reclaim both after a close.
@@ -5509,15 +5540,21 @@ export class Orchestrator extends EventEmitter {
       if (recreate) this.killSession(task.id);
       let container = await this.ensureContainer(this.requireTask(task.id), { recreate });
       // A container created before the agent desktop was switched on has no
-      // GNOME installed. Recreating it builds it from the desktop image; the
-      // clone and the agent's session are on the /workspace mount, so nothing
-      // is lost, and the next session resumes from disk like after a restart.
+      // GNOME installed, and one created from a sandbox image older than the
+      // display's video capture has no ffmpeg. Recreating it builds it from the
+      // current image; the clone and the agent's session are on the /workspace
+      // mount, so nothing is lost, and the next session resumes from disk like
+      // after a restart.
+      const display = readSettings(this.config.settingsFile).agentDisplay;
       const desktop = this.wantsDesktop();
-      if (desktop && !(await hasDesktop(container))) {
+      if (
+        (desktop && !(await hasDesktop(container))) ||
+        (display && (await predatesVideoCapture(container)))
+      ) {
         this.killSession(task.id);
         container = await this.ensureContainer(this.requireTask(task.id), { recreate: true });
       }
-      if (readSettings(this.config.settingsFile).agentDisplay) this.startDisplayCapture(task.id, container, { desktop });
+      if (display) this.startDisplayCapture(task.id, container, { desktop });
       const t = this.requireTask(task.id);
       const logFile = path.join(t.workspace_dir, `turn-${turn.id}.stream.jsonl`);
       this.writeTurnMode(t, turn);
@@ -7888,8 +7925,10 @@ export class Orchestrator extends EventEmitter {
   // `task:display` event, and the last one is kept for displayFrame.
   startDisplayCapture(taskId: string, container: string, { desktop = false }: { desktop?: boolean } = {}) {
     this.stopDisplayCapture(taskId);
-    const entry = {
-      frame: null as string | null,
+    const entry: DisplayCapture = {
+      container,
+      frame: null,
+      video: null,
       stop: captureAgentDisplay(container, (frame) => {
         entry.frame = frame;
         this.emit('task:display', { taskId, frame });
@@ -7908,6 +7947,7 @@ export class Orchestrator extends EventEmitter {
   stopDisplayCapture(taskId: string) {
     const entry = this.displayCaptures.get(taskId);
     if (!entry) return;
+    this.stopDisplayVideo(entry);
     entry.stop();
     this.displayCaptures.delete(taskId);
     if (entry.frame) this.emit('task:display', { taskId, frame: null });
@@ -7918,6 +7958,73 @@ export class Orchestrator extends EventEmitter {
   // events so far, and a screen that stops changing sends no more of them.
   displayFrame(taskId: string) {
     return this.displayCaptures.get(taskId)?.frame ?? null;
+  }
+
+  // Someone is watching the agent display as video: record it, with its sound,
+  // for at least DISPLAY_VIDEO_LEASE_MS more (captureDisplayVideo). The app
+  // calls this when the display is enlarged and again every few seconds while
+  // it stays enlarged, and the recording stops once nobody has called it for
+  // that long, which also covers a window that closed without saying so. Each
+  // media fragment goes out as a `task:display_video` event, numbered by `seq`
+  // within this recording's `stream` and marked when it starts with a
+  // keyframe, and the init segment and the fragments since the last keyframe
+  // are kept for displayVideo. Returns false when no turn is running.
+  watchDisplayVideo(taskId: string): boolean {
+    const capture = this.displayCaptures.get(taskId);
+    if (!capture) return false;
+    if (!capture.video) {
+      const video: DisplayVideo = {
+        stream: ++this.displayStreams,
+        header: null,
+        fragments: [],
+        seq: 0,
+        watchedAt: now(),
+        stop: () => {},
+        timer: setInterval(() => {
+          if (now() - video.watchedAt > DISPLAY_VIDEO_LEASE_MS) this.stopDisplayVideo(capture);
+        }, DISPLAY_VIDEO_LEASE_MS / 2),
+      };
+      video.timer.unref();
+      video.stop = captureDisplayVideo(
+        capture.container,
+        (header) => {
+          video.header = header.toString('base64');
+        },
+        (data, keyframe) => {
+          const fragment = { seq: ++video.seq, data: data.toString('base64') };
+          // A player can only start at a keyframe, so what is kept starts at
+          // the newest one. The cap only matters if keyframes stopped arriving,
+          // and then a late player waits for the next one rather than this
+          // growing.
+          if (keyframe) video.fragments = [fragment];
+          else if (video.fragments.length > 0 && video.fragments.length < MAX_DISPLAY_FRAGMENTS) video.fragments.push(fragment);
+          else video.fragments = [];
+          this.emit('task:display_video', { taskId, stream: video.stream, ...fragment, keyframe });
+        },
+      );
+      capture.video = video;
+    }
+    capture.video.watchedAt = now();
+    return true;
+  }
+
+  stopDisplayVideo(capture: DisplayCapture) {
+    if (!capture.video) return;
+    clearInterval(capture.video.timer);
+    capture.video.stop();
+    capture.video = null;
+  }
+
+  // What a player of the agent display's video needs to start: the
+  // recording's `stream` number, its init segment, and the fragments since its
+  // last keyframe. Read by the app when it starts watching, when a
+  // `task:display_video` event names a stream it has not started, and after
+  // the event stream shed events. Stream 0 means nothing is being recorded.
+  displayVideo(taskId: string): DisplayVideoStream {
+    const video = this.displayCaptures.get(taskId)?.video;
+    if (!video?.header) return { stream: video?.stream ?? 0, header: null, fragments: [] };
+    const { stream, header, fragments } = video;
+    return { stream, header, fragments };
   }
 
   // Drop a build's tail once it's over (either way), and say so, so the box goes

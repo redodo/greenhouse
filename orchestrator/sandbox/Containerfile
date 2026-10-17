@@ -100,6 +100,25 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
       libgtk-3-0 libxss1 librsvg2-bin poppler-utils \
     && rm -rf /var/lib/apt/lists/*
 
+# Video and sound for the agent display. The capture script in
+# src/agent-display.ts starts a PulseAudio server with a null sink at
+# /tmp/greenhouse-audio/native, and while someone watches the display enlarged,
+# ffmpeg records the display and that sink's monitor into the H.264 and Opus
+# stream the app plays. The client.conf drop-in
+# makes that socket the default server for every PulseAudio client in the
+# image, whatever its HOME or XDG_RUNTIME_DIR, so Chromium, Firefox or `paplay`
+# started by the agent play into it without any environment variable.
+# `autospawn = no` keeps a client that starts before the server from starting a
+# second one of its own. About 120MB installed on top of the stage so far: 78MB
+# of it is ffmpeg, most of whose libraries Playwright's dependencies already
+# installed, and about 40MB PulseAudio.
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      pulseaudio ffmpeg \
+    && rm -rf /var/lib/apt/lists/* \
+    && mkdir -p /etc/pulse/client.conf.d \
+    && printf '%s\n' 'default-server = unix:/tmp/greenhouse-audio/native' 'autospawn = no' \
+      > /etc/pulse/client.conf.d/greenhouse.conf
+
 # scc (https://github.com/boyter/scc) — the code counter behind the Codebase
 # tab's per-row statistics (orchestrator/src/scc.ts). Unlike the language servers
 # below, this one belongs in the *base* image: it is a single static Go binary
