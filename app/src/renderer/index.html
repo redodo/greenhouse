@@ -3,9 +3,11 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <!-- media-src blob: is for the agent display's live video (display-video.tsx),
+         which plays a MediaSource through a blob: URL. -->
     <meta
       http-equiv="Content-Security-Policy"
-      content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: attachment:; media-src 'self' attachment:; frame-src http://127.0.0.1:* http://localhost:* widget:"
+      content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: attachment:; media-src 'self' attachment: blob:; frame-src http://127.0.0.1:* http://localhost:* widget:"
     />
     <title>Greenhouse</title>
   </head>
