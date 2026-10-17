@@ -4430,10 +4430,16 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
    column of cards, one per running request. The 14px between cards is the
    conversation timeline's own gap. */
 .overview {
+  /* the cards' offsetParent, which ProjectOverview's FLIP measures against */
+  position: relative;
   margin-top: 20px;
   display: flex;
   flex-direction: column;
   gap: 14px;
+}
+/* A card whose request stopped running, while it collapses (CardSlot). */
+.overview-slot.leaving {
+  pointer-events: none;
 }
 .overview-head {
   margin: 0;

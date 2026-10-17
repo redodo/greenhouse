@@ -8,7 +8,7 @@
 // "Running" is `run_state === 'running'`, which is what gives a sidebar row its
 // spinner, and includes a paused turn: pausing from a card's header keeps the
 // card on screen, showing Resume.
-import React from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { Task } from './env';
 import { ActivityCard, ActivityStats, useActivity, useDisplayFrame, useImageBuildLog, useThinking } from './ActivityPane';
 import { agentStatus, buildingImage } from './agent-status';
@@ -29,17 +29,146 @@ export default function ProjectOverview({
   /** Select a request in the main pane. */
   onOpen: (taskId: string) => void;
 }): React.ReactElement {
-  if (tasks.length === 0) {
+  // A request that stops running keeps its card on screen while the card
+  // collapses (CardSlot), at the position it had. A request that runs again
+  // before that ends is taken off this list and shows as a running card again.
+  const [leaving, setLeaving] = useState<{ task: Task; index: number }[]>([]);
+  const prev = useRef(tasks);
+  useLayoutEffect(() => {
+    const ids = new Set(tasks.map((t) => t.id));
+    const gone = prev.current.flatMap((task, index) => (ids.has(task.id) ? [] : [{ task, index }]));
+    prev.current = tasks;
+    setLeaving((l) => {
+      const kept = l.filter((x) => !ids.has(x.task.id));
+      return gone.length === 0 && kept.length === l.length ? l : [...kept, ...gone];
+    });
+  }, [tasks]);
+  const slots = tasks.map((task) => ({ task, leaving: false }));
+  for (const { task, index } of leaving) {
+    if (!slots.some((x) => x.task.id === task.id)) slots.splice(Math.min(index, slots.length), 0, { task, leaving: true });
+  }
+
+  // Cards present when the overview opens are already there; only a card added
+  // after the first paint grows in.
+  const painted = useRef(false);
+  const appearing = painted.current;
+  useEffect(() => {
+    painted.current = true;
+  });
+
+  // When the order of the cards changes, each card that stays plays its move
+  // from its old place (FLIP). The old places have to be read before React
+  // commits the new order, so they are read here during render, from the DOM
+  // the previous commit left, once per new order.
+  const listRef = useRef<HTMLDivElement>(null);
+  const order = slots.map((x) => x.task.id).join(' ');
+  const lastOrder = useRef(order);
+  const oldTops = useRef<Map<string, number> | null>(null);
+  if (order !== lastOrder.current) {
+    lastOrder.current = order;
+    oldTops.current = slotTops(listRef.current);
+  }
+  useLayoutEffect(() => {
+    const before = oldTops.current;
+    oldTops.current = null;
+    if (!before || reducedMotion()) return;
+    for (const [id, top] of slotTops(listRef.current)) {
+      const from = before.get(id);
+      const el = listRef.current?.querySelector<HTMLElement>(`[data-slot="${CSS.escape(id)}"]`);
+      if (from === undefined || Math.abs(from - top) < 1) continue;
+      el?.animate?.([{ transform: `translateY(${from - top}px)` }, { transform: 'translateY(0px)' }], {
+        duration: SLOT_MS,
+        easing: M3_EMPHASIZED_DECELERATE,
+        composite: 'add',
+      });
+    }
+  });
+
+  if (slots.length === 0) {
     return <div className="placeholder">No agent is running. Select a request, or create a new one.</div>;
   }
   return (
-    <div className="overview">
+    <div className="overview" ref={listRef}>
       <h2 className="overview-head">
         {tasks.length} running request{tasks.length === 1 ? '' : 's'}
       </h2>
-      {tasks.map((t) => (
-        <OverviewCard key={t.id} task={t} onOpen={onOpen} />
+      {slots.map(({ task, leaving: isLeaving }) => (
+        <CardSlot
+          key={task.id}
+          id={task.id}
+          appear={appearing}
+          leaving={isLeaving}
+          onGone={() => setLeaving((l) => l.filter((x) => x.task.id !== task.id))}
+        >
+          <OverviewCard task={task} onOpen={onOpen} />
+        </CardSlot>
       ))}
+    </div>
+  );
+}
+
+const SLOT_MS = 240;
+// --m3-emphasized-decelerate, for el.animate(), which cannot read a CSS variable.
+const M3_EMPHASIZED_DECELERATE = 'cubic-bezier(0.05, 0.7, 0.1, 1)';
+const reducedMotion = (): boolean => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
+
+// Each card's offsetTop in the overview, which is the cards' offsetParent.
+function slotTops(list: HTMLElement | null): Map<string, number> {
+  const tops = new Map<string, number>();
+  list?.querySelectorAll<HTMLElement>('[data-slot]').forEach((el) => tops.set(el.dataset.slot!, el.offsetTop));
+  return tops;
+}
+
+// One card's place in the overview. A card added after the first paint grows
+// from no height and fades in; a card whose request stopped running shrinks
+// to no height and fades out, and `onGone` then removes it. The animated
+// bottom margin goes from minus the overview's 14px gap to 0, so the gap
+// grows and shrinks with the card instead of appearing or disappearing at
+// once, and the cards below move with it.
+function CardSlot({
+  id,
+  appear,
+  leaving,
+  onGone,
+  children,
+}: {
+  id: string;
+  appear: boolean;
+  leaving: boolean;
+  onGone: () => void;
+  children: React.ReactNode;
+}): React.ReactElement {
+  const ref = useRef<HTMLDivElement>(null);
+  const [grow] = useState(appear);
+  const shown = (h: number): Keyframe => ({ height: `${h}px`, opacity: 1, marginBottom: '0px', overflow: 'hidden' });
+  const hidden: Keyframe = { height: '0px', opacity: 0, marginBottom: '-14px', overflow: 'hidden' };
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!grow || !el?.animate || reducedMotion()) return;
+    el.animate([hidden, shown(el.offsetHeight)], { duration: SLOT_MS, easing: M3_EMPHASIZED_DECELERATE });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  const gone = useRef(onGone);
+  gone.current = onGone;
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!leaving) return;
+    if (!el?.animate || reducedMotion()) {
+      gone.current();
+      return;
+    }
+    const anim = el.animate([shown(el.offsetHeight), hidden], {
+      duration: SLOT_MS,
+      easing: M3_EMPHASIZED_DECELERATE,
+      fill: 'forwards',
+    });
+    anim.onfinish = () => gone.current();
+    return () => anim.cancel();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [leaving]);
+  return (
+    <div className={`overview-slot ${leaving ? 'leaving' : ''}`} ref={ref} data-slot={id}>
+      {children}
     </div>
   );
 }

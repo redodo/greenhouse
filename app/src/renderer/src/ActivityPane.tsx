@@ -1293,38 +1293,168 @@ export function ActivityCard({
     <PeekImages taskId={taskId} images={images} display={null} displaySeeded animate={settled && appearing} />
   );
 
+  // Each step row's distance from the top of .peek-body as of the last
+  // commit, keyed like the rows themselves. Once the steps fill their column,
+  // a new step at the bottom moves every row above it up by its own height;
+  // the rows play that move as a translate from where they were (FLIP, as
+  // PeekImages does for its tiles), and the new rows start the same distance
+  // further down, under the column's clipped bottom edge, so the whole list
+  // moves up together. While the column still has room, a new step moves no
+  // row and nothing plays here: the section's height animates instead
+  // (SmoothHeight).
+  const bodyRef = useRef<HTMLDivElement>(null);
+  const rowTops = useRef(new Map<string, number>());
+  const rowKeys = [...tail.map(({ i }) => String(i)), ...(thinking ? ['thinking'] : [])];
+  useLayoutEffect(() => {
+    const body = bodyRef.current;
+    const next = new Map<string, number>();
+    let shift = 0;
+    const added: HTMLElement[] = [];
+    if (body) {
+      const top = body.getBoundingClientRect().top;
+      Array.from(body.children).forEach((el, j) => {
+        const key = rowKeys[j];
+        if (key === undefined || !(el instanceof HTMLElement)) return;
+        const y = el.getBoundingClientRect().top - top;
+        next.set(key, y);
+        const before = rowTops.current.get(key);
+        if (before === undefined) added.push(el);
+        else if (Math.abs(before - y) >= 1) {
+          shift = before - y;
+          slideY(el, shift);
+        }
+      });
+    }
+    if (shift !== 0) added.forEach((el) => slideY(el, shift));
+    rowTops.current = next;
+  });
+
+  // The two changes that replace content rather than add to it fade the new
+  // content in, each in the commit it happens, and only after the first paint:
+  // the first thought taking the status label's place, and the agent display
+  // starting, which moves the pictures and the steps into the column beside
+  // the frame. The space either one takes is animated by SmoothHeight.
+  const hasThought = lastThoughtIdx >= 0;
+  const leadRef = useRef<HTMLSpanElement>(null);
+  const mainRef = useRef<HTMLDivElement>(null);
+  const shown = useRef({ hasThought, display: !!display });
+  useLayoutEffect(() => {
+    const was = shown.current;
+    shown.current = { hasThought, display: !!display };
+    if (!appearing || reducedMotion()) return;
+    const fade = (el: Element | null | undefined, from = 'none'): void => {
+      el?.animate?.([{ opacity: 0, transform: from }, { opacity: 1, transform: 'none' }], {
+        duration: MOVE_MS,
+        easing: M3_EMPHASIZED_DECELERATE,
+      });
+    };
+    if (hasThought && !was.hasThought) fade(leadRef.current?.querySelector('.elevated-thought'));
+    if (!!display !== was.display) {
+      fade(mainRef.current?.querySelector('.activity-card-display'), 'scale(0.96)');
+      fade(mainRef.current?.querySelector('.activity-card-side'));
+    }
+  });
+
   return (
     <button className="activity-peek-box activity-card" onClick={onOpen}>
-      <span className="activity-card-lead">
-        {/* The status stays readable on hover once a thought has replaced it. */}
-        <span className="activity-card-loader" title={status}>
-          <ActivityNodeFace spin={spin} building={building} />
+      <SmoothHeight>
+        <span className="activity-card-lead" ref={leadRef}>
+          {/* The status stays readable on hover once a thought has replaced it. */}
+          <span className="activity-card-loader" title={status}>
+            <ActivityNodeFace spin={spin} building={building} />
+          </span>
+          {hasThought ? (
+            <ElevatedThought it={items[lastThoughtIdx]} id={lastThoughtIdx} icon={false} />
+          ) : (
+            <span className="activity-card-status">{status}</span>
+          )}
         </span>
-        {lastThoughtIdx >= 0 ? (
-          <ElevatedThought it={items[lastThoughtIdx]} id={lastThoughtIdx} icon={false} />
-        ) : (
-          <span className="activity-card-status">{status}</span>
-        )}
-      </span>
-      {buildLog && <BuildLog text={buildLog} className="activity-card-build-log" label="Container image build log" />}
+      </SmoothHeight>
+      <SmoothHeight>
+        {buildLog && <BuildLog text={buildLog} className="activity-card-build-log" label="Container image build log" />}
+      </SmoothHeight>
       {!display && pictures}
-      {(display || steps) && (
-        <div className={`activity-card-main ${display ? 'with-display' : ''}`}>
-          {display && <DisplayTile taskId={taskId} frame={display} className="activity-card-display" />}
-          <div className="activity-card-side">
-            {display && pictures}
-            {steps && (
-              <div className={`peek-body ${settled ? '' : 'no-anim'}`}>
-                {tail.map(({ it, i }) => (
-                  <ActItem key={i} it={it} />
-                ))}
-                {thinking && <ThinkingRow thinking={thinking} />}
-              </div>
-            )}
+      <SmoothHeight>
+        {(display || steps) && (
+          <div className={`activity-card-main ${display ? 'with-display' : ''}`} ref={mainRef}>
+            {display && <DisplayTile taskId={taskId} frame={display} className="activity-card-display" />}
+            <div className="activity-card-side">
+              {display && pictures}
+              {steps && (
+                <div className={`peek-body ${settled ? '' : 'no-anim'}`} ref={bodyRef}>
+                  {tail.map(({ it, i }) => (
+                    <ActItem key={i} it={it} />
+                  ))}
+                  {thinking && <ThinkingRow thinking={thinking} />}
+                </div>
+              )}
+            </div>
           </div>
-        </div>
-      )}
+        )}
+      </SmoothHeight>
     </button>
+  );
+}
+
+const MOVE_MS = 240;
+const reducedMotion = (): boolean => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
+
+// Play an element's vertical move of `dy` pixels as a translate from where it
+// was to where it is. `add` so a move that starts while an earlier one is
+// under way continues from where that one has the element.
+function slideY(el: HTMLElement, dy: number): void {
+  if (reducedMotion()) return;
+  el.animate?.([{ transform: `translateY(${dy}px)` }, { transform: 'translateY(0px)' }], {
+    duration: MOVE_MS,
+    easing: M3_EMPHASIZED_DECELERATE,
+    composite: 'add',
+  });
+}
+
+// A block whose height follows its content's over MOVE_MS instead of changing
+// in one frame, so whatever comes after it in the layout moves down or up
+// with it rather than jumping. A ResizeObserver on the inner element reports
+// each change to the content's height after layout and before paint, and the
+// outer element's height is animated from the previous height, or from what
+// it is on screen part way through an earlier animation, to the new height. The overflow is clipped only while an animation plays, so a popup
+// inside is not cut off the rest of the time. The first height observed is
+// the starting point and does not animate, so content already there when the
+// block mounts does not grow in.
+function SmoothHeight({ children }: { children: React.ReactNode }): React.ReactElement {
+  const outer = useRef<HTMLDivElement>(null);
+  const inner = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const o = outer.current;
+    const i = inner.current;
+    // jsdom implements neither
+    if (!o || !i || typeof ResizeObserver === 'undefined' || !o.animate) return;
+    let last: number | null = null;
+    const ro = new ResizeObserver(() => {
+      const h = i.offsetHeight;
+      const prev = last;
+      last = h;
+      if (prev === null || prev === h || reducedMotion()) return;
+      // By now the outer element's auto height is the new one, unless an
+      // earlier animation is still setting it.
+      const playing = o.getAnimations();
+      const from = playing.length > 0 ? o.getBoundingClientRect().height : prev;
+      playing.forEach((a) => a.cancel());
+      o.style.overflow = 'hidden';
+      const anim = o.animate([{ height: `${from}px` }, { height: `${h}px` }], {
+        duration: MOVE_MS,
+        easing: M3_EMPHASIZED_DECELERATE,
+      });
+      anim.onfinish = () => {
+        o.style.overflow = '';
+      };
+    });
+    ro.observe(i);
+    return () => ro.disconnect();
+  }, []);
+  return (
+    <div ref={outer}>
+      <div ref={inner}>{children}</div>
+    </div>
   );
 }
 
