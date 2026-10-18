@@ -213,21 +213,28 @@ export class OrchestratorClient extends EventEmitter {
     }
   }
 
+  get running(): boolean {
+    return !!this.proc && this.proc.exitCode === null && this.proc.signalCode === null;
+  }
+
   request(cmd: string, args: unknown): Promise<unknown> {
     return new Promise((resolve, reject) => {
       // Once the server is gone every command fails the same way, with a message
       // that says why rather than an EPIPE/'write of null' from below.
-      if (!this.proc || this.proc.exitCode !== null || this.proc.signalCode !== null) {
+      if (!this.running) {
         reject(new Error('orchestrator server is not running'));
         return;
       }
       const id = this.nextId++;
       this.pending.set(id, { resolve, reject });
-      this.proc.stdin!.write(JSON.stringify({ id, cmd, args }) + '\n');
+      this.proc!.stdin!.write(JSON.stringify({ id, cmd, args }) + '\n');
     });
   }
 
+  // Idempotent: the server's shutdown handler is not, and a quit can reach here
+  // twice (window-all-closed, then will-quit).
   stop(): void {
+    if (this.stopping) return;
     this.stopping = true;
     this.proc?.kill('SIGTERM');
   }

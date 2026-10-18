@@ -1,5 +1,5 @@
 import { cpSync, existsSync, mkdirSync, readdirSync, rmSync } from 'fs';
-import { resolve } from 'path';
+import { join, resolve } from 'path';
 import { defineConfig, externalizeDepsPlugin } from 'electron-vite';
 import react from '@vitejs/plugin-react';
 import type { Plugin } from 'vite';
@@ -36,9 +36,43 @@ function excalidrawAssets(): Plugin {
   };
 }
 
+// `bun run dev` rebuilds the main bundle when one of its modules changes, and
+// electron-vite restarts Electron after every main rebuild. The orchestrator
+// server is not part of that bundle: main spawns it as a child process, which
+// keeps the code it loaded at start, so a merge used to leave the app running
+// new UI against the old orchestrator. Watching the orchestrator's sources from
+// the main build makes an edit to them rebuild main too, and the Electron
+// restart that follows stops the old server and starts a new one. The quit path
+// in src/main/index.ts waits for the old server's shutdown, which pauses running
+// turns (the next server resumes them) and stops Live Revisions.
+//
+// The file list is read again at every build, so a file added after `bun run
+// dev` started is watched from the next restart on. Tests are skipped because
+// the server never loads them.
+const ORCHESTRATOR_SOURCES = ['bin', 'src', 'prompts', 'sandbox'].map((dir) => resolve('../orchestrator', dir));
+
+function orchestratorFiles(dir: string): string[] {
+  return readdirSync(dir, { withFileTypes: true, recursive: true })
+    .filter((e) => e.isFile() && !e.name.endsWith('.test.ts'))
+    .map((e) => join(e.parentPath, e.name));
+}
+
+function watchOrchestrator(): Plugin {
+  return {
+    name: 'watch-orchestrator',
+    buildStart() {
+      if (!this.meta.watchMode) return;
+      for (const dir of ORCHESTRATOR_SOURCES) {
+        if (!existsSync(dir)) continue;
+        for (const file of orchestratorFiles(dir)) this.addWatchFile(file);
+      }
+    },
+  };
+}
+
 export default defineConfig({
   main: {
-    plugins: [externalizeDepsPlugin()],
+    plugins: [externalizeDepsPlugin(), watchOrchestrator()],
   },
   preload: {
     plugins: [externalizeDepsPlugin()],

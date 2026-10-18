@@ -131,14 +131,17 @@ adoptLoginShellPath();
 // (see the 'second-instance' handler below).
 //
 // In dev the lock is also contended by our *own* predecessor: `bun run dev`
-// (electron-vite --watch) restarts us on every main-process edit by SIGTERMing
-// the old process and spawning the replacement immediately, without waiting for
-// the old one to exit. The replacement then loses the lock to a corpse and, if
-// it gave up at once, the reload would just kill the app — no window at all
-// until you re-ran `bun run dev` by hand. So keep asking for a few seconds
-// before concluding a *real* other instance holds it. A packaged launch has no
-// such predecessor and still bails immediately.
-const LOCK_WAIT_MS = app.isPackaged ? 0 : 5_000;
+// (electron-vite --watch) restarts us on every main-process or orchestrator
+// edit by SIGTERMing the old process and spawning the replacement immediately,
+// without waiting for the old one to exit. The old one holds the lock until its
+// orchestrator server has shut down (see the will-quit handler), which is what
+// keeps the two servers from overlapping. If the replacement gave up at once,
+// the reload would just kill the app: no window at all until you re-ran `bun
+// run dev` by hand. So keep asking for longer than the predecessor can take to
+// exit before concluding a *real* other instance holds it. A packaged launch has
+// no such predecessor and still bails immediately.
+const SERVER_STOP_WAIT_MS = 15_000;
+const LOCK_WAIT_MS = app.isPackaged ? 0 : SERVER_STOP_WAIT_MS + 5_000;
 const LOCK_RETRY_MS = 100;
 const singleInstanceLock: Promise<boolean> = new Promise((resolve) => {
   const deadline = Date.now() + LOCK_WAIT_MS;
@@ -1446,4 +1449,26 @@ app.whenReady().then(async () => {
 app.on('window-all-closed', () => {
   client?.stop();
   if (process.platform !== 'darwin') app.quit();
+});
+
+// Exit only once the orchestrator server has finished its shutdown (pausing the
+// containers of running turns so the next server resumes them, and removing
+// Live Revision containers). Exiting first left that shutdown running in an
+// orphan while the next launch's server started on the same database: in dev,
+// where every orchestrator edit restarts the app, the new server could reconcile
+// a turn before the old one had paused its container. Bounded, so a server that
+// hangs on the way down cannot hold the quit, and the single-instance lock with
+// it, for longer than the next dev launch waits for that lock.
+let serverStopped = false;
+app.on('will-quit', (e) => {
+  if (serverStopped || !client?.running) return;
+  e.preventDefault();
+  const exit = (): void => {
+    if (serverStopped) return;
+    serverStopped = true;
+    app.exit(0);
+  };
+  client.once('server-exit', exit);
+  setTimeout(exit, SERVER_STOP_WAIT_MS);
+  client.stop();
 });

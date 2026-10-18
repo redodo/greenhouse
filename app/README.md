@@ -64,6 +64,7 @@ reloading as much as it has to and no more:
 | `src/renderer/` | Vite HMR — component state survives                |
 | `src/preload/`  | rebuild, then the renderer full-reloads            |
 | `src/main/`     | rebuild, then Electron restarts (windows reopen)   |
+| `../orchestrator/{bin,src,prompts,sandbox}/` | Electron restarts, and with it the orchestrator server |
 
 The `--watch` matters more than it looks, and this is the flag to suspect if the
 app starts misbehaving after you merge something. Without it electron-vite builds
@@ -81,9 +82,14 @@ Two consequences worth knowing:
 - An Electron restart closes popout windows and briefly blanks the main one.
   That's the cost of a main-process edit actually taking effect.
 - The restart is what makes `requestSingleInstanceLock()` in `src/main/index.ts`
-  retry rather than quit on the first refusal — electron-vite spawns the
-  replacement without waiting for the old process to exit, so the new one has to
-  outlast a corpse still holding the lock. See the comment there.
+  retry rather than quit on the first refusal. electron-vite spawns the
+  replacement without waiting for the old process to exit, and the old process
+  keeps the lock until its orchestrator server has shut down, so the new one
+  waits for it. See the comment there.
+- The orchestrator server is a child process outside the main bundle, so
+  `electron.vite.config.ts` adds its sources to the main build's watch list.
+  Restarting it pauses the containers of running turns, which the new server
+  resumes, and stops every Live Revision, which has to be launched again.
 
 ## Zooming
 
