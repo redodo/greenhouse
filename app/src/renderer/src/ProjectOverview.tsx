@@ -206,6 +206,14 @@ function OverviewCard({ task, onOpen }: { task: Task; onOpen: (taskId: string) =
   // about to leave this list, and its answer or review belongs in the request
   // itself, so the card has no box for it.
   const canMessage = ['QUEUED', 'WORKING', 'REBASING'].includes(task.lifecycle);
+  // Until it is clicked the reply box is a one-line placeholder, so a card is
+  // mostly its activity rather than a toolbar most cards never use. A saved
+  // draft (text or attachments) opens the full box at once, so it stays visible,
+  // but without taking the focus, which only the click asks for. Sending folds
+  // the box back to the placeholder.
+  const [composing, setComposing] = useState<'draft' | 'clicked' | null>(() =>
+    loadComposerDraft(task.id).trim() ? 'draft' : null,
+  );
 
   const details = [task.base_branch, task.model, task.effort].filter(Boolean).join(' · ');
 
@@ -278,7 +286,12 @@ function OverviewCard({ task, onOpen }: { task: Task; onOpen: (taskId: string) =
             onOpen={() => onOpen(task.id)}
           />
         )}
-        {canMessage && (
+        {canMessage && !composing && (
+          <button className="overview-card-reply" onClick={() => setComposing('clicked')}>
+            Message the agent…
+          </button>
+        )}
+        {canMessage && composing && (
           <ConversationComposer
             taskId={task.id}
             mode="update"
@@ -289,6 +302,8 @@ function OverviewCard({ task, onOpen }: { task: Task; onOpen: (taskId: string) =
             canInterrupt={running}
             onAddContextDir={addContextDir}
             focusShortcut={false}
+            autoFocus={composing === 'clicked'}
+            onSent={() => setComposing(null)}
           />
         )}
       </div>

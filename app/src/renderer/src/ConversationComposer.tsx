@@ -77,6 +77,7 @@ export default function ConversationComposer({
   onSent,
   onAddContextDir,
   focusShortcut = true,
+  autoFocus = false,
 }: {
   taskId: string;
   mode: ComposerMode;
@@ -99,6 +100,9 @@ export default function ConversationComposer({
    *  on screen at once, the project overview's cards, since one key cannot pick
    *  between them. */
   focusShortcut?: boolean;
+  /** Focus the field on mount, for a caller that mounts the box in answer to a
+   *  click on a placeholder for it. */
+  autoFocus?: boolean;
 }): React.ReactElement {
   const box = useRef<CommentBoxCommands | null>(null);
   const section = useRef<HTMLElement>(null);
@@ -227,6 +231,7 @@ export default function ConversationComposer({
     <section className="convo-composer" ref={section}>
       <CommentBox
         ref={box}
+        autoFocus={autoFocus}
         placeholder={
           mode === 'answer'
             ? `Answer the agent… (${focusHint}drop a file or paste a screenshot to attach)`

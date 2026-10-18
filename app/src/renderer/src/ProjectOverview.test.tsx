@@ -10,7 +10,7 @@ import userEvent from '@testing-library/user-event';
 import ProjectOverview from './ProjectOverview';
 import { makeMessage, makeTask } from './test-fixtures';
 import type { ActivityItem, Message } from './env';
-import { flushComposerDrafts } from './composer-draft';
+import { flushComposerDrafts, saveComposerDraft } from './composer-draft';
 
 function installApi(
   activity: Record<string, ActivityItem[]>,
@@ -94,10 +94,16 @@ describe('project overview', () => {
       />,
     );
     const b = card('Request B');
-    const input = (await within(b).findByLabelText(/Message the agent/)) as HTMLElement;
+    // The reply box is a placeholder until clicked; the click opens the full
+    // box with the caret in it, and sending folds it back.
+    expect(within(b).queryByRole('button', { name: 'Send' })).toBeNull();
+    await userEvent.click(within(b).getByRole('button', { name: 'Message the agent…' }));
+    const input = within(b).getByLabelText(/Message the agent/) as HTMLElement;
+    expect(document.activeElement).toBe(input);
     await userEvent.type(input, 'use the other flag');
     await userEvent.click(within(b).getByRole('button', { name: 'Send' }));
     expect(api.sendMessage).toHaveBeenCalledWith('b', 'use the other flag', false);
+    await within(b).findByRole('button', { name: 'Message the agent…' });
 
     await userEvent.click(within(b).getByRole('button', { name: /Pause/ }));
     expect(api.pauseTask).toHaveBeenCalledWith('b');
@@ -105,5 +111,20 @@ describe('project overview', () => {
     expect(api.openTaskWindow).toHaveBeenCalledWith('b');
     await userEvent.click(screen.getByRole('button', { name: 'Request A' }));
     expect(onOpen).toHaveBeenCalledWith('a');
+  });
+
+  it('opens the full reply box at once for a saved draft, without focusing it', async () => {
+    installApi({}, {});
+    saveComposerDraft('a', 'half-written');
+    flushComposerDrafts();
+    render(
+      <ProjectOverview
+        tasks={[makeTask({ id: 'a', title: 'Request A', lifecycle: 'WORKING', run_state: 'running' })]}
+        onOpen={() => {}}
+      />,
+    );
+    const input = within(card('Request A')).getByLabelText(/Message the agent/) as HTMLElement;
+    expect(input.textContent).toBe('half-written');
+    expect(document.activeElement).not.toBe(input);
   });
 });

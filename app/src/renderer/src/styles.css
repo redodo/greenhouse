@@ -4662,6 +4662,24 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   margin-top: 0;
   --cb-scroll-shadow: 0 0 0 0 transparent;
 }
+/* The reply box before it is clicked: a button painted as the empty field of
+   the box it opens into (same surface, border, radius, face and placeholder
+   colour), one line tall and without the toolbar or the footnotes. */
+.overview-card-reply {
+  margin: 12px;
+  padding: 9px 11px;
+  text-align: left;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--font-mono);
+  font-variant-ligatures: var(--mono-ligatures);
+  color: var(--muted);
+  background: oklch(from var(--panel2) calc(l + 0.03) c h);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  cursor: text;
+}
 
 /* single-task popout window (no sidebar) */
 .popout-window {
