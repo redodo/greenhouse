@@ -30,6 +30,10 @@ import type { ChildProcess } from 'node:child_process';
 // Anything else in that directory rides along inside the context, which is what
 // makes "put a start script and a seed script next to it" work.
 //
+// …or, when the image has the label DISPLAY_LABEL=wayland, a desktop program
+// whose CMD opens a window on the human's own Wayland desktop instead of serving
+// the port (_runOnDesktop).
+//
 // Three things separate this from the derived project image (podman.ts's
 // ensureProjectImage) and they all follow from "the image IS the revision":
 //
@@ -196,11 +200,90 @@ function tagFor(key: string) {
   return crypto.createHash('sha256').update(key).digest('hex').slice(0, 12);
 }
 
+// The name of a desktop program's sound server container, and of the volume
+// the two share.
+function soundName(container: string) {
+  return `${container}-sound`;
+}
+
 // The two image repositories this manager builds into, one per kind. podman
 // stores an unqualified build tag under `localhost/`, which is how `images`
 // lists them back (reapLeftovers).
 const LIVE_REVISION_IMAGE = 'greenhouse-live-revision';
 const DEMO_IMAGE = 'greenhouse-demo';
+
+// A Live Revision whose image has this label set to `wayland` is a desktop
+// program (a game, say) rather than something served on a port. Its container
+// is run with no network and no published port, and is given the human's
+// Wayland socket, a sound socket that can only play (startSound) and the GPUs
+// from Configuration → Agent settings, so its window opens on the human's own
+// desktop and draws and plays there directly, with nothing encoded or streamed.
+// It is read from the built image rather than from the Containerfile's text, so
+// a LABEL inherited from the project's base image counts too. Only a revision
+// reads it: a live demo is an agent's attachment, and putting a window on the
+// human's desktop is not something an agent's archive gets to ask for.
+export const DISPLAY_LABEL = 'greenhouse.live-revision.display';
+
+// Where the program finds the desktop inside its container.
+const DISPLAY_RUNTIME_DIR = '/run/greenhouse-display';
+const SOUND_DIR = '/run/greenhouse-sound';
+
+// The host sockets a desktop program is given, or why it cannot run.
+export type DesktopSockets = { wayland: string | null; pulse: string | null; reason: string | null };
+
+function isSocket(file: string | null) {
+  try {
+    return !!file && fs.statSync(file).isSocket();
+  } catch {
+    return false;
+  }
+}
+
+// The Wayland and PulseAudio sockets of the session this orchestrator runs in,
+// found the way their own client libraries find them. PipeWire serves the same
+// PulseAudio socket through pipewire-pulse, so one path covers both sound
+// servers. Only Linux has a desktop a container can reach: on macOS podman runs
+// containers in a VM.
+export function desktopSockets(env: NodeJS.ProcessEnv = process.env, platform: string = process.platform): DesktopSockets {
+  if (platform !== 'linux') {
+    return { wayland: null, pulse: null, reason: 'a Live Revision that runs on the desktop needs Linux' };
+  }
+  const runtime = env.XDG_RUNTIME_DIR || null;
+  const name = env.WAYLAND_DISPLAY || 'wayland-0';
+  const wayland = path.isAbsolute(name) ? name : runtime && path.join(runtime, name);
+  const pulse = env.PULSE_SERVER?.startsWith('unix:')
+    ? env.PULSE_SERVER.slice('unix:'.length)
+    : runtime && path.join(runtime, 'pulse', 'native');
+  if (!isSocket(wayland)) {
+    return {
+      wayland: null,
+      pulse: null,
+      reason: `this image is labelled ${DISPLAY_LABEL}=wayland, and no Wayland socket was found ` +
+        `(${wayland || 'XDG_RUNTIME_DIR is not set'}). It needs a Wayland desktop session; ` +
+        'an X11 session is not supported, because any X11 client can read every window and keystroke.',
+    };
+  }
+  return { wayland, pulse: isSocket(pulse) ? pulse : null, reason: null };
+}
+
+// The sound server a desktop program plays through. A PulseAudio socket on its
+// own would also let the program record every source on the desktop, the
+// microphone included, and load modules that do the same, so the program gets
+// this one instead: a PulseAudio daemon in its own container whose only sink
+// forwards to the desktop's server and which has no source of its own. Module
+// loading is switched off once it has started, so a client cannot add one.
+// `latencyMs` is the forwarding buffer (Configuration → Containers, 20ms by
+// default); the module's own default is about 100ms, which is audibly late for
+// a game. Run from the agent image, which installs PulseAudio for the agent
+// display.
+function soundServerArgs(latencyMs: number) {
+  return [
+    '-n', '--daemonize=no', '--exit-idle-time=-1', '--use-pid-file=no',
+    '--disallow-module-loading=yes', '--disallow-exit=yes',
+    '-L', `module-native-protocol-unix socket=${SOUND_DIR}/native auth-anonymous=1`,
+    '-L', `module-tunnel-sink server=unix:/run/desktop-sound/native sink_name=desktop latency_msec=${latencyMs}`,
+  ];
+}
 
 // Owns every container launched *for a human to click through* this session:
 // their images, and the two countdowns that reclaim each after the human closes
@@ -230,6 +313,8 @@ export type LiveRevisionStatus = {
   url?: string | null;
   error?: string | null;
   log: string;
+  // Running on the human's desktop (DISPLAY_LABEL) rather than served at `url`.
+  display?: boolean;
 };
 
 // What a launch is of, resolved by the Orchestrator before it gets here
@@ -262,12 +347,21 @@ type LiveState = {
   container?: string;
   image?: string;
   hostPort?: number;
+  display?: boolean;
+  // A desktop program's `podman logs -f`, which runs for as long as it does.
+  follow?: ChildProcess | null;
 };
 
-// What a launch answers with: where to point the frame, and the image and
-// container it is being served from (which is how a caller tells one launch's
-// artifacts from the next one's).
-export type LaunchedRevision = { url: string; hostPort: number; image: string; container: string };
+// What a launch answers with: where to point the frame (null for a program
+// running on the desktop), and the image and container it is being served from
+// (which is how a caller tells one launch's artifacts from the next one's).
+export type LaunchedRevision = {
+  url: string | null;
+  hostPort: number;
+  image: string;
+  container: string;
+  display: boolean;
+};
 
 export type LiveRevisionOptions = {
   config: Record<string, any>;
@@ -275,6 +369,11 @@ export type LiveRevisionOptions = {
   waitForPort: (port: number, timeoutMs: number) => Promise<boolean>;
   release?: (key: string) => void;
   gpuDevices?: () => string[];
+  desktop?: () => DesktopSockets;
+  // The image the sound server runs from, built if it has to be.
+  soundImage?: () => Promise<string>;
+  // The sound server's forwarding buffer, read per launch.
+  soundLatencyMs?: () => number;
 };
 
 export class LiveRevisionManager {
@@ -282,6 +381,9 @@ export class LiveRevisionManager {
   declare emitStatus: LiveRevisionOptions['emit'];
   declare waitForPort: LiveRevisionOptions['waitForPort'];
   declare gpuDevices: () => string[];
+  declare desktop: () => DesktopSockets;
+  declare soundImage: (() => Promise<string>) | null;
+  declare soundLatencyMs: () => number;
   declare release: (key: string) => void;
   declare live: Map<string, LiveState>;
   declare stopTimers: Map<string, NodeJS.Timeout>;
@@ -289,12 +391,23 @@ export class LiveRevisionManager {
   declare logs: BuildLogFeed;
 
   constructor(
-    { config, emit, waitForPort, release = (_key: string) => {}, gpuDevices = (): string[] => [] }:
-      LiveRevisionOptions,
+    {
+      config,
+      emit,
+      waitForPort,
+      release = (_key: string) => {},
+      gpuDevices = (): string[] => [],
+      desktop = () => desktopSockets(),
+      soundImage,
+      soundLatencyMs = () => 20,
+    }: LiveRevisionOptions,
   ) {
     this.config = config;
     this.emitStatus = emit;
     this.waitForPort = waitForPort;
+    this.desktop = desktop;
+    this.soundImage = soundImage ?? null;
+    this.soundLatencyMs = soundLatencyMs;
     // The `--device` values the human passed through in Configuration → Agent
     // settings, read per launch (a function, not a snapshot) so switching a GPU
     // on reaches the next launch.
@@ -319,7 +432,13 @@ export class LiveRevisionManager {
   status(key: string): LiveRevisionStatus {
     const st = this.live.get(key);
     if (!st) return { phase: 'idle', log: '' };
-    return { phase: st.phase ?? 'idle', url: st.url ?? null, error: st.error ?? null, log: this.logs.text(key) };
+    return {
+      phase: st.phase ?? 'idle',
+      url: st.url ?? null,
+      error: st.error ?? null,
+      log: this.logs.text(key),
+      display: !!st.display,
+    };
   }
 
   _set(key: string, fields: Partial<LiveState>) {
@@ -337,6 +456,7 @@ export class LiveRevisionManager {
         url: st.url ?? null,
         error: st.error ?? null,
         log: this.logs.text(key),
+        display: !!st.display,
         ...extra,
       });
     } catch { /* status is a nicety and never breaks a launch */ }
@@ -378,9 +498,12 @@ export class LiveRevisionManager {
     // without it, relaunching after the agent pushed would re-attach to the
     // container built from the revision before.
     const prev = this.live.get(src.key);
+    if (prev?.phase === 'live' && prev.image === image && prev.display) {
+      return { url: null, hostPort: src.hostPort, image, container, display: true };
+    }
     if (prev?.phase === 'live' && prev.image === image && (await this.waitForPort(src.hostPort, 400))) {
       this._set(src.key, { phase: 'live', url, error: null });
-      return { url, hostPort: src.hostPort, image, container };
+      return { url, hostPort: src.hostPort, image, container, display: false };
     }
 
     // …and the image that one was built from has nothing left holding it, so
@@ -392,17 +515,20 @@ export class LiveRevisionManager {
     }
 
     this.logs.reset(src.key);
-    this._set(src.key, { phase: 'building', url: null, error: null, image, container });
+    this._set(src.key, { phase: 'building', url: null, error: null, image, container, display: false });
     const onLine = (line: string) => this.logs.append(src.key, line);
+    let display = false;
     try {
       const { code, err } = src.archive
         ? await this._buildArchive(src, image, onLine)
         : await this._buildRevision(src, image, onLine);
       if (code !== 0) throw new Error(`podman build failed: ${err || 'see the build log'}`);
+      if (!src.archive) display = await this._displayMode(image);
     } catch (e) {
       this._set(src.key, { phase: 'error', error: errorMessage(e) });
       throw e;
     }
+    if (display) return this._runOnDesktop(src, image, container);
 
     this._set(src.key, { phase: 'starting' });
     let logStream: ChildProcess | null = null;
@@ -477,7 +603,124 @@ export class LiveRevisionManager {
     }
 
     this._set(src.key, { phase: 'live', url, error: null });
-    return { url, hostPort: src.hostPort, image, container };
+    return { url, hostPort: src.hostPort, image, container, display: false };
+  }
+
+  // Whether the built image asks to run on the desktop (DISPLAY_LABEL). A value
+  // other than `wayland` is refused rather than served on a port, since a
+  // project that set the label meant something by it.
+  async _displayMode(image: string) {
+    const { code, out, err } = await run([
+      'image', 'inspect', '--format', `{{index .Config.Labels "${DISPLAY_LABEL}"}}`, image,
+    ]);
+    if (code !== 0) throw new Error(`podman image inspect failed: ${err || out || 'no output'}`);
+    const value = out.trim();
+    if (!value || value === '<no value>') return false;
+    if (value === 'wayland') return true;
+    throw new Error(`${DISPLAY_LABEL} is "${value}"; the only supported value is "wayland"`);
+  }
+
+  // Run a desktop program: the sound server first, so the program finds it at
+  // start, then the program itself. The launch returns once the container has
+  // started; the container's output keeps going into the log for as long as it
+  // runs, since a desktop program has no page to show it in, and `podman wait`
+  // reports when the human quits it.
+  async _runOnDesktop(src: LiveRevisionSource, image: string, container: string): Promise<LaunchedRevision> {
+    this._set(src.key, { phase: 'starting', display: true });
+    let follow: ChildProcess | null = null;
+    try {
+      const desktop = this.desktop();
+      if (!desktop.wayland) throw new Error(desktop.reason || 'no Wayland socket was found');
+      await rm(container).catch(() => {});
+      await this._removeSound(container);
+      const sound = desktop.pulse ? await this._startSound(src, container, desktop.pulse) : false;
+      if (!sound) this.logs.append(src.key, 'No PulseAudio or PipeWire socket was found, so this runs without sound.');
+      const { code, err, out } = await run([
+        'run', '-d', '--name', container,
+        ...labelArgs({ kind: 'live-revision', projectId: src.projectId, detail: src.label }),
+        // Nothing of the host but the sockets below: no network, no published
+        // port, no capabilities and no way to gain any.
+        '--network', 'none',
+        '--cap-drop', 'all',
+        '--security-opt', 'no-new-privileges',
+        '--shm-size', '1g',
+        ...this.gpuDevices().flatMap((d) => ['--device', d]),
+        '-v', `${desktop.wayland}:${DISPLAY_RUNTIME_DIR}/wayland-0`,
+        '-e', `XDG_RUNTIME_DIR=${DISPLAY_RUNTIME_DIR}`,
+        '-e', 'WAYLAND_DISPLAY=wayland-0',
+        ...(sound
+          ? ['-v', `${soundName(container)}:${SOUND_DIR}`, '-e', `PULSE_SERVER=unix:${SOUND_DIR}/native`]
+          : []),
+        image,
+      ]);
+      if (code !== 0) throw new Error(`podman run failed: ${err || out || 'no output'}`);
+      this.logs.append(src.key, RUN_LOG_SEPARATOR);
+      const onLine = (line: string) => this.logs.append(src.key, line);
+      run(['logs', '-f', container], {
+        onLine,
+        onErrLine: onLine,
+        onSpawn: (p: ChildProcess) => { follow = p; },
+      }).catch(() => {});
+      run(['wait', container]).then(({ out: exitCode }) => this._exited(src.key, container, exitCode.trim()));
+    } catch (e) {
+      await this._removeSound(container);
+      this._set(src.key, { phase: 'error', error: errorMessage(e) });
+      throw e;
+    }
+    this._set(src.key, { phase: 'live', url: null, error: null, follow });
+    return { url: null, hostPort: src.hostPort, image, container, display: true };
+  }
+
+  // The sound server for `container`, on a podman volume the program's
+  // container mounts too, so the only file the two share is its socket.
+  // Returns false, and the program runs without sound, when it does not come up.
+  async _startSound(src: LiveRevisionSource, container: string, pulse: string) {
+    const onLine = (line: string) => this.logs.append(src.key, line);
+    if (!this.soundImage) return false;
+    const image = await this.soundImage();
+    const name = soundName(container);
+    const { code, err } = await run([
+      'run', '-d', '--name', name,
+      ...labelArgs({ kind: 'live-revision', projectId: src.projectId, detail: `sound for ${src.label}` }),
+      '--network', 'none',
+      '--cap-drop', 'all',
+      '--security-opt', 'no-new-privileges',
+      '-v', `${pulse}:/run/desktop-sound/native`,
+      '-v', `${soundName(container)}:${SOUND_DIR}`,
+      '--entrypoint', 'pulseaudio',
+      image,
+      ...soundServerArgs(this.soundLatencyMs()),
+    ]);
+    if (code !== 0) {
+      onLine(`The sound server did not start (${err.trim() || `exit ${code}`}), so this runs without sound.`);
+      return false;
+    }
+    // The socket appears once the daemon has loaded its modules, which is well
+    // under a second; the program would otherwise start before it and find none.
+    for (let i = 0; i < 50; i++) {
+      if ((await run(['exec', name, 'test', '-S', `${SOUND_DIR}/native`])).code === 0) return true;
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+    onLine('The sound server did not open its socket, so this runs without sound.');
+    await this._removeSound(container);
+    return false;
+  }
+
+  async _removeSound(container: string) {
+    await run(['rm', '-f', '-t', '1', soundName(container)]).catch(() => {});
+    await run(['volume', 'rm', '-f', soundName(container)]).catch(() => {});
+  }
+
+  // The human quit the program, or it crashed. Its output stays in the log with
+  // the exit code under it, and launching again starts a new container. A
+  // container that stop() removed is already accounted for.
+  async _exited(key: string, container: string, exitCode: string) {
+    const st = this.live.get(key);
+    if (!st?.display || st.container !== container || st.phase !== 'live') return;
+    try { st.follow?.kill(); } catch { /* it ended with its container */ }
+    await this._removeSound(container);
+    this.logs.append(key, `──────── exited with code ${exitCode || 'unknown'} ────────`);
+    this._set(key, { phase: 'exited', follow: null });
   }
 
   // A **revision**: stage its whole tree into a temporary context directory and
@@ -548,8 +791,12 @@ export class LiveRevisionManager {
   // memory for something nobody is watching), and the image follows after the
   // longer, configurable retention — reopening within it costs a cache hit
   // instead of a whole rebuild (§3.3).
+  //
+  // A desktop program is stopped at once instead: its window is on the desktop,
+  // and closing the Live Revision window is how the human stops it.
   close(key: string, { containerMs, imageMs }: { containerMs: number; imageMs: number }) {
     this._cancelReclaim(key);
+    if (this.live.get(key)?.display) containerMs = 0;
     const stop = setTimeout(() => {
       this.stopTimers.delete(key);
       this.stop(key).catch(() => {});
@@ -582,8 +829,12 @@ export class LiveRevisionManager {
   async stop(key: string) {
     const st = this.live.get(key);
     if (!st?.container) return false;
-    await run(['rm', '-f', '-t', '1', st.container]);
+    // Set first, so the `podman wait` of a desktop program does not report the
+    // removal as the program exiting (_exited).
     this._set(key, { phase: 'idle', url: null });
+    try { st.follow?.kill(); } catch { /* it ended with its container */ }
+    await run(['rm', '-f', '-t', '1', st.container]);
+    if (st.display) await this._removeSound(st.container);
     return true;
   }
 

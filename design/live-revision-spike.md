@@ -949,7 +949,7 @@ for a plain `podman run` to check the ones whose outer container is rootful.
 ## 10. The contract, decided in review
 
 Each of these was a contract question rather than an implementation detail,
-which is why this document exists instead of a branch. All seven are answered;
+which is why this document exists instead of a branch. All eight are answered;
 the sections above are written as decided, and this is the summary.
 
 | # | Question | Decided |
@@ -961,6 +961,7 @@ the sections above are written as decided, and this is the summary.
 | 5 | Who gets `--device /dev/fuse` | **Everyone**, since its reach is the container's own mount namespace and it keeps the contract free of a capabilities field. `CAP_SYS_ADMIN`, which only the rootful inner mode wants, stays out (§4.4) |
 | 6 | The GitHub PRs page | **Offered there too**, reading the PR head: this rests on trusting the person who opened it, and the review surface's own base-tip rule is untouched (§7) |
 | 7 | Image retention | **A timeout after the Live Revision is closed**, configurable in a new **Configuration → Containers** section that also gathers the live-demo, request-container and language-server timeouts (§3.3) |
+| 8 | A desktop program, a game for instance, which a frame of a port cannot run in real time | **One label in the same Containerfile**, `greenhouse.live-revision.display=wayland`, rather than a second directory. Linux only. The container gets no network and no port, only the human's Wayland socket, a play-only PulseAudio socket from a separate sound server container, and the configured GPUs; its window opens on the human's desktop (live-revision.ts's `_runOnDesktop`) |
 
 Two smaller things folded in rather than asked about: the build-log broadcaster
 shared with the activity pane and the peek (§5.2), and a standalone

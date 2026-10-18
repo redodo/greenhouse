@@ -117,6 +117,11 @@ export const config = {
   // is the 0.74s cache hit rather than the whole build, short enough that an
   // afternoon of launching different revisions doesn't fill a disk.
   liveRevisionImageTimeoutSec: Number(process.env.GREENHOUSE_LIVE_REVISION_IMAGE_TIMEOUT_SEC || 7200),
+  // How far ahead a desktop Live Revision's sound server buffers what it
+  // forwards to the desktop (live-revision.ts's soundServerArgs), which is how
+  // much later its sound plays than a native program's. 20ms measured as 18-22ms
+  // added; 10ms as 8-12ms, at a higher risk of crackling when the CPU is busy.
+  desktopSoundLatencyMs: Number(process.env.GREENHOUSE_DESKTOP_SOUND_LATENCY_MS || 20),
   // The same bound for a review peek's LSP container (lsp.ts), which is a
   // separate lifetime deliberately: a human can browse a request's code long
   // after its agent container was reclaimed, so the peek keeps its own clock,

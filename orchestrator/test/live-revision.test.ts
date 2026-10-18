@@ -37,7 +37,11 @@ const ctl = {
   serving: true, // does the published port answer once the container is up?
   buildCode: 0,
   logStreamKilled: 0,
+  displayLabel: '<no value>', // what `podman image inspect` reads for the display label
+  exit: null as ((code: string) => void) | null, // ends a `podman wait`, as the program exiting does
   reset() {
+    this.displayLabel = '<no value>';
+    this.exit = null;
     this.argv = [];
     this.psJson = '[]';
     this.images = '';
@@ -61,6 +65,10 @@ mock.module(podmanUrl, {
       }
       if (args[0] === 'ps') return { code: 0, out: ctl.psJson, err: '' };
       if (args[0] === 'images') return { code: 0, out: ctl.images, err: '' };
+      if (args[0] === 'image' && args[1] === 'inspect') return { code: 0, out: `${ctl.displayLabel}\n`, err: '' };
+      if (args[0] === 'wait') {
+        return new Promise((resolve) => { ctl.exit = (code) => resolve({ code: 0, out: `${code}\n`, err: '' }); });
+      }
       if (args[0] === 'logs' && args.includes('-f')) {
         // What a start script says while it seeds its data, as `podman logs -f`
         // streams it. The caller kills this child rather than waiting for it.
@@ -90,7 +98,7 @@ mock.module(podmanUrl, {
 });
 
 const { Orchestrator } = await import('../src/orchestrator.ts');
-const { validateLiveRevisionContainerfile, stageLiveRevisionContext } = await import(
+const { validateLiveRevisionContainerfile, stageLiveRevisionContext, desktopSockets } = await import(
   '../src/live-revision.ts'
 );
 
@@ -454,7 +462,7 @@ test('a demo hands the builder the archive itself, on stdin', async () => {
   assert.ok(run.includes('DEMO_PORT=30000'), `a demo is handed $DEMO_PORT: ${run.join(' ')}`);
   assert.ok(!run.some((a) => a.startsWith('LIVE_REVISION_PORT')), 'and not the other name');
   // ?path= rides through to the URL the frame opens.
-  assert.match(served, /^http:\/\/127\.0\.0\.1:\d+\/inbox$/);
+  assert.match(served!, /^http:\/\/127\.0\.0\.1:\d+\/inbox$/);
   orch.stop().catch(() => {});
 });
 
@@ -483,7 +491,7 @@ test('a demo still launches once the request has been integrated', async () => {
   const url = `attachment://demo/${path.basename(archive)}`;
   assert.equal(orch.liveRevisionAvailability({ kind: 'demo', url }).available, true);
   const { url: served } = await orch.launchLiveRevision({ kind: 'demo', url });
-  assert.match(served, /^http:\/\/127\.0\.0\.1:\d+\/$/);
+  assert.match(served!, /^http:\/\/127\.0\.0\.1:\d+\/$/);
 
   // An archive the store no longer holds is the one thing that can go wrong, and
   // it says so on the button rather than failing at launch.
@@ -530,5 +538,167 @@ test('boot collects the images a previous run left past their retention', async 
       ['rmi', '-f', 'localhost/greenhouse-demo:abcdef012345'],
     ],
   );
+  orch.stop().catch(() => {});
+});
+
+// A Live Revision whose image is labelled greenhouse.live-revision.display=wayland
+// is a desktop program, a game for instance: it runs with the human's Wayland
+// socket and a play-only sound socket instead of a published port.
+
+const DESKTOP = { wayland: '/run/user/1000/wayland-0', pulse: '/run/user/1000/pulse/native', reason: null };
+
+async function desktopOrch() {
+  const { dir, sha } = repoWith({ '.greenhouse/live-revision/Containerfile': CONTAINERFILE });
+  const orch = await makeOrch();
+  seedProject(orch, dir);
+  orch.liveRevisions.desktop = () => DESKTOP;
+  orch.liveRevisions.soundImage = async () => 'greenhouse-agent-claude';
+  return { orch, source: { kind: 'codebase', projectId: 'p1', revision: sha } as CodeSource };
+}
+
+test('a labelled image runs on the desktop with no network and no port', async () => {
+  ctl.reset();
+  ctl.displayLabel = 'wayland';
+  // Nothing serves a port here, and nothing should wait for one.
+  ctl.serving = false;
+  const { orch, source } = await desktopOrch();
+
+  const launched = await orch.launchLiveRevision(source);
+  assert.equal(launched.display, true);
+  assert.equal(launched.url, null);
+
+  const runs = ctl.argv.filter((a) => a[0] === 'run');
+  const [sound, program] = runs;
+  assert.equal(runs.length, 2, 'the sound server, then the program');
+  const volume = `${launched.container}-sound:/run/greenhouse-sound`;
+
+  // The sound server holds the desktop's socket and offers the program one that
+  // can only play.
+  assert.equal(sound[sound.indexOf('--entrypoint') + 1], 'pulseaudio');
+  assert.ok(sound.includes(`${DESKTOP.pulse}:/run/desktop-sound/native`));
+  assert.ok(sound.includes(volume));
+  assert.ok(sound.includes('--disallow-module-loading=yes'), 'a client cannot load a source in');
+  assert.ok(sound.some((a) => a.startsWith('module-tunnel-sink ')), 'its one sink forwards to the desktop');
+  assert.ok(!sound.some((a) => a.includes('source')), 'and it has no source');
+
+  // The program gets the Wayland socket and that volume, and nothing else.
+  assert.equal(program[program.indexOf('--name') + 1], launched.container);
+  assert.ok(program.includes(`${DESKTOP.wayland}:/run/greenhouse-display/wayland-0`));
+  assert.ok(program.includes('WAYLAND_DISPLAY=wayland-0'));
+  assert.ok(program.includes(volume));
+  assert.ok(program.includes('PULSE_SERVER=unix:/run/greenhouse-sound/native'));
+  assert.ok(!program.includes(DESKTOP.pulse + ':/run/desktop-sound/native'), 'never the desktop’s own sound socket');
+  assert.equal(program[program.indexOf('--network') + 1], 'none');
+  assert.equal(program[program.indexOf('--cap-drop') + 1], 'all');
+  assert.ok(program.includes('no-new-privileges'));
+  assert.ok(!program.includes('-p'), 'no port is published');
+  assert.ok(!program.includes('/dev/fuse'));
+  assert.ok(!program.some((a) => a.includes('LIVE_REVISION_PORT')));
+
+  const status = orch.liveRevisionAvailability(source);
+  assert.equal(status.phase, 'live');
+  assert.equal(status.display, true);
+
+  // Reopening the window while it runs re-attaches rather than starting a second one.
+  ctl.argv = [];
+  await orch.launchLiveRevision(source);
+  assert.equal(ctl.argv.filter((a) => a[0] === 'run' || a[0] === 'build').length, 0);
+  orch.stop().catch(() => {});
+});
+
+test('quitting the program keeps its output and removes its sound server', async () => {
+  ctl.reset();
+  ctl.displayLabel = 'wayland';
+  const { orch, source } = await desktopOrch();
+  const { container } = await orch.launchLiveRevision(source);
+
+  ctl.argv = [];
+  ctl.exit!('0');
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  const status = orch.liveRevisionAvailability(source);
+  assert.equal(status.phase, 'exited');
+  assert.match(status.log!, /seeding demo data[\s\S]*exited with code 0/);
+  assert.ok(ctl.argv.some((a) => a.join(' ') === `rm -f -t 1 ${container}-sound`));
+  assert.ok(ctl.argv.some((a) => a.join(' ') === `volume rm -f ${container}-sound`));
+  orch.stop().catch(() => {});
+});
+
+test('closing the window stops a desktop program at once', async () => {
+  ctl.reset();
+  ctl.displayLabel = 'wayland';
+  const { orch, source } = await desktopOrch();
+  const { container } = await orch.launchLiveRevision(source);
+
+  ctl.argv = [];
+  orch.closeLiveRevision(source);
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  assert.ok(ctl.argv.some((a) => a.join(' ') === `rm -f -t 1 ${container}`), 'the program is removed');
+  assert.ok(ctl.argv.some((a) => a.join(' ') === `rm -f -t 1 ${container}-sound`), 'with its sound server');
+  // stop() is the removal, so the `podman wait` it ends is not an exit.
+  ctl.exit!('137');
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  assert.equal(orch.liveRevisionAvailability(source).phase, 'idle');
+  orch.stop().catch(() => {});
+});
+
+test('a labelled image with no Wayland desktop says why instead of running', async () => {
+  ctl.reset();
+  ctl.displayLabel = 'wayland';
+  const { orch, source } = await desktopOrch();
+  orch.liveRevisions.desktop = () => desktopSockets({}, 'darwin');
+  await assert.rejects(orch.launchLiveRevision(source), /needs Linux/);
+  assert.equal(ctl.argv.filter((a) => a[0] === 'run').length, 0);
+
+  ctl.displayLabel = 'x11';
+  await assert.rejects(orch.launchLiveRevision(source), /only supported value is "wayland"/);
+  orch.stop().catch(() => {});
+});
+
+test('the desktop sockets are found where their client libraries look', async () => {
+  const net = await import('node:net');
+  const runtime = fs.mkdtempSync(path.join(os.tmpdir(), 'live-rev-runtime-'));
+  fs.mkdirSync(path.join(runtime, 'pulse'));
+  const listen = (file: string) =>
+    new Promise<import('node:net').Server>((resolve) => {
+      const server = net.createServer();
+      server.listen(file, () => resolve(server));
+    });
+  const servers = [
+    await listen(path.join(runtime, 'wayland-1')),
+    await listen(path.join(runtime, 'pulse', 'native')),
+  ];
+  try {
+    assert.deepEqual(desktopSockets({ XDG_RUNTIME_DIR: runtime, WAYLAND_DISPLAY: 'wayland-1' }, 'linux'), {
+      wayland: path.join(runtime, 'wayland-1'),
+      pulse: path.join(runtime, 'pulse', 'native'),
+      reason: null,
+    });
+    // An X11 session has no Wayland socket, and is refused rather than given the X socket.
+    const x11 = desktopSockets({ XDG_RUNTIME_DIR: runtime, DISPLAY: ':0' }, 'linux');
+    assert.equal(x11.wayland, null);
+    assert.match(x11.reason!, /X11 session is not supported/);
+    // No sound server is not a failure: the program runs silent.
+    fs.rmSync(path.join(runtime, 'pulse', 'native'));
+    assert.equal(desktopSockets({ XDG_RUNTIME_DIR: runtime, WAYLAND_DISPLAY: 'wayland-1' }, 'linux').pulse, null);
+  } finally {
+    for (const s of servers) s.close();
+    fs.rmSync(runtime, { recursive: true, force: true });
+  }
+});
+
+test('the sound server buffers for the configured delay, 20ms unless set', async () => {
+  ctl.reset();
+  ctl.displayLabel = 'wayland';
+  const { orch, source } = await desktopOrch();
+  const tunnel = () => ctl.argv.find((a) => a[0] === 'run')!.find((a) => a.startsWith('module-tunnel-sink '))!;
+
+  await orch.launchLiveRevision(source);
+  assert.match(tunnel(), / latency_msec=20$/);
+
+  await orch.liveRevisions.stop(orch.liveRevisionAvailability(source).key);
+  fs.writeFileSync(orch.config.settingsFile, JSON.stringify({ desktopSoundLatencyMs: '10' }));
+  ctl.argv = [];
+  await orch.launchLiveRevision(source);
+  assert.match(tunnel(), / latency_msec=10$/, 'read at the next launch');
   orch.stop().catch(() => {});
 });

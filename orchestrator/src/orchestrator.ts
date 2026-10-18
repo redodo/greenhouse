@@ -1103,6 +1103,8 @@ export class Orchestrator extends EventEmitter {
       waitForPort: (port: number, timeout: number) => this.waitForPort(port, timeout),
       release: (key: string) => this.releaseHostPorts(key),
       gpuDevices: () => this.gpuDevices(),
+      soundImage: () => this.ensureReviewImage(),
+      soundLatencyMs: () => this.desktopSoundLatencyMs(),
     });
     // No Live Revision survives this process (their containers are removed on
     // shutdown, and anything left behind is an orphan nothing can reach), so
@@ -2256,15 +2258,23 @@ export class Orchestrator extends EventEmitter {
   // scc and every count would fail with 127. Skipped when imageDir isn't a real
   // Containerfile (a packaged deployment that pre-builds the image).
   async codebaseImage(projectId: string, repoDir: string) {
+    await this.ensureReviewImage();
+    return this.projectImageFor(projectId, repoDir, 'HEAD')();
+  }
+
+  // The review image (reviewImage), built first if its sources changed. Also the
+  // image a desktop Live Revision's sound server runs from, since it installs
+  // PulseAudio for the agent display.
+  async ensureReviewImage() {
+    const { image, target } = this.reviewImage();
     if (this.config.imageDir && fs.existsSync(path.join(this.config.imageDir, 'Containerfile'))) {
-      const { image, target } = this.reviewImage();
       await ensureImage(image, this.config.imageDir, {
         target,
         claudeVersion: readSettings(this.config.settingsFile).claudeCodeVersion || '',
         codexVersion: readSettings(this.config.settingsFile).codexVersion || '',
       });
     }
-    return this.projectImageFor(projectId, repoDir, 'HEAD')();
+    return image;
   }
 
   // Raw file content for the Codebase tab's viewer. On the working tree it reads
@@ -2562,6 +2572,7 @@ export class Orchestrator extends EventEmitter {
       defaultContainerIdleTimeoutSec: this.config.containerIdleTimeoutSec,
       defaultLspIdleTimeoutSec: this.config.lspIdleTimeoutSec,
       defaultLiveRevisionImageTimeoutSec: this.config.liveRevisionImageTimeoutSec,
+      defaultDesktopSoundLatencyMs: this.config.desktopSoundLatencyMs,
       // Where the Greenhouse API listens when it is switched on
       // (settings.apiEnabled), so the setting can say which socket a client
       // would open rather than making the human work out which runtime
@@ -2644,6 +2655,13 @@ export class Orchestrator extends EventEmitter {
   liveRevisionImageTimeoutMs() {
     const n = Number(readSettings(this.config.settingsFile).liveRevisionImageTimeoutSec);
     return (Number.isFinite(n) && n > 0 ? n : this.config.liveRevisionImageTimeoutSec) * 1000;
+  }
+
+  // ...and how long a desktop Live Revision's sound server buffers before the
+  // desktop plays it, read per launch.
+  desktopSoundLatencyMs() {
+    const n = Number(readSettings(this.config.settingsFile).desktopSoundLatencyMs);
+    return Number.isFinite(n) && n > 0 ? Math.round(n) : this.config.desktopSoundLatencyMs;
   }
 
   // ...and for a review peek's own container, which keeps a separate clock

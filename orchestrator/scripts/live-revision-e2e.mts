@@ -86,7 +86,7 @@ const build0 = Date.now();
 const { url, hostPort, image, container } = await orch.launchLiveRevision(source);
 step(`first launch: ${url} (${((Date.now() - build0) / 1000).toFixed(2)}s, including the build)`);
 
-const body = await fetch(url).then((r) => r.text());
+const body = await fetch(url!).then((r) => r.text());
 step(`GET ${url} → ${JSON.stringify(body.trim())}`);
 if (!body.includes('revision one')) throw new Error('the revision is not what answered');
 
@@ -105,7 +105,7 @@ git('commit', '-qam', 'revision two');
 const sha2 = git('rev-parse', 'HEAD').trim();
 const second = Date.now();
 const two = await orch.launchLiveRevision({ kind: 'codebase', projectId: 'p1', revision: sha2 });
-const body2 = await fetch(two.url).then((r) => r.text());
+const body2 = await fetch(two.url!).then((r) => r.text());
 step(
   `second revision ${sha2.slice(0, 8)} on ${two.url} in ${((Date.now() - second) / 1000).toFixed(2)}s → ` +
   `${JSON.stringify(body2.trim())}`,

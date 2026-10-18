@@ -1,6 +1,6 @@
 ---
 name: greenhouse-config
-description: The `.greenhouse/` project-config contract of Greenhouse, the tool this agent runs inside — `Containerfile` (the sandbox image extension), `lsp.json` (language servers for the review's code peek), `checks.yaml` (per-request CI), `live-revision/` (the whole revision, built and served on a port for the human to click through). Use when asked to add or change LSP/language-server support, a derived container image, project dependencies preinstalled for tasks, CI checks, or a Live Revision for a repo, and whenever you are about to write a file under `.greenhouse/` (or `.adoption/`) — the formats are not guessable and nothing else documents them.
+description: The `.greenhouse/` project-config contract of Greenhouse, the tool this agent runs inside — `Containerfile` (the sandbox image extension), `lsp.json` (language servers for the review's code peek), `checks.yaml` (per-request CI), `live-revision/` (the whole revision, built and served on a port for the human to click through, or run as a desktop program such as a game). Use when asked to add or change LSP/language-server support, a derived container image, project dependencies preinstalled for tasks, CI checks, or a Live Revision for a repo, and whenever you are about to write a file under `.greenhouse/` (or `.adoption/`) — the formats are not guessable and nothing else documents them.
 ---
 
 # The `.greenhouse/` project config
@@ -243,6 +243,35 @@ curl -s -o /dev/null -w '%{http_code}\n' --retry 30 --retry-all-errors http://12
 
 A screenshot of what that serves is the thing to attach — the port answering is
 not the application being ready.
+
+### A desktop program instead of a port
+
+A game or another program with a window of its own sets one label in the same
+Containerfile:
+
+```dockerfile
+LABEL greenhouse.live-revision.display=wayland
+```
+
+Greenhouse then runs the image on the human's own Linux desktop instead of
+serving a port: the program's window opens there and draws with the GPUs the
+human configured, at native frame rate, and the human plays it with their own
+keyboard, mouse and sound. In exchange the container has no network, no
+published port, no capabilities and no files of the human's. What it does get:
+
+- **The Wayland socket** as `$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY`. There is no X11
+  socket, so the program must speak Wayland itself: winit, wgpu, Bevy and SDL2
+  all do (SDL2 picks Wayland when `DISPLAY` is unset). Install the Mesa drivers
+  (`mesa-vulkan-drivers`, `libegl1`) in the image, from a distribution new
+  enough to know the human's GPU.
+- **A PulseAudio socket** as `$PULSE_SERVER`, which plays to the desktop and
+  has no source to record. Any PulseAudio client works, and so does PipeWire's
+  PulseAudio layer.
+
+`CMD` starts the program, and the program exiting is the end of the run: the
+window shows its output and offers to run it again. Only `wayland` is a valid
+value. On a macOS host the launch fails and says why, and a live demo ignores
+the label.
 
 ## What is not configurable
 
