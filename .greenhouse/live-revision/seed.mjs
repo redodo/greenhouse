@@ -9,9 +9,8 @@
 // an install's worth of it — twenty projects and a thousand requests — so the
 // surfaces that only misbehave at scale (a rail that has to scroll, a list two
 // hundred rows long, a badge that runs out of digits) can be tried here at all.
-// There are no secrets in it and none is needed: the Claude account is the
-// human's to add from inside the running Live Revision (Configuration → Claude
-// login), which is the one thing this deliberately leaves empty.
+// There are no secrets in it and no account: the Live Revision runs without
+// network (see the Containerfile), so a login could not complete there anyway.
 import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
@@ -789,19 +788,6 @@ fs.writeFileSync(
     null,
     2,
   ),
-);
-
-// Open filling the display rather than at the 1100x780 default, since the
-// "display" here is whatever the human's browser frame is. Maximized, so the
-// window manager fits it to the work area the panels leave rather than sliding
-// its bottom edge under the window list.
-// `Greenhouse`, not the package name: app/src/main/index.ts calls
-// app.setName('Greenhouse'), and that is what userData is keyed on.
-const userData = path.join(HOME, '.config', 'Greenhouse');
-fs.mkdirSync(userData, { recursive: true });
-fs.writeFileSync(
-  path.join(userData, 'window-state.json'),
-  JSON.stringify({ x: 0, y: 0, width: 1600, height: 1000, isMaximized: true, isMinimized: false }),
 );
 
 const counted = (sql) => db.prepare(sql).get().n;

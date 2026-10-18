@@ -1,15 +1,18 @@
 # This repo's own Live Revision (design/live-revision-spike.md): press the button
 # on a request, a codebase revision or a pull request and this is what gets built
-# and served, so Greenhouse can be clicked through at that revision.
+# and run, so Greenhouse can be clicked through at that revision.
 #
 # Unlike `.greenhouse/Containerfile` this is a STANDALONE Containerfile: it
 # declares its own FROM, its own CMD, and it is not an agent sandbox, it is the
-# product, built and served for a human to click through.
+# product, built and run for a human to click through.
 #
-# Greenhouse is an Electron desktop app, so "serve the application on a port"
-# means serving its *window*: Xvfb holds the display, x11vnc exports it, and
-# websockify serves the noVNC web client on the published port. A browser is
-# then the whole client.
+# Greenhouse is an Electron desktop app, so it runs as a desktop program (the
+# label below): its window opens on the human's own Wayland desktop and draws
+# with the GPUs configured in Agent settings, with the desktop's own keyboard,
+# mouse and clipboard. The container gets the Wayland socket and a PulseAudio
+# socket, and no network, no published port, no capabilities and no files of
+# the human's (live-revision.ts's `_runOnDesktop`). Closing the app's window
+# ends the run.
 #
 # Every instruction below is ordered by how often it changes, slowest first:
 # the distribution packages, then the toolchain, then the dependencies keyed on
@@ -17,25 +20,24 @@
 # once per commit anyone opens, so what a step costs is decided by how much of
 # the file sits above it: everything above the first changed line is a cache
 # hit. Keep new steps in that order.
-FROM node:22-slim
+#
+# Trixie rather than bookworm because the window draws on the human's GPU, and
+# bookworm's Mesa does not know recent ones (an RDNA4 card, for one).
+FROM node:22-trixie-slim
 
-# The display stack, plus the shared libraries Electron needs on a slim base.
+LABEL greenhouse.live-revision.display=wayland
+
+# The shared libraries Electron needs on a slim base, Mesa for its GPU process
+# (EGL and GBM, with the DRI drivers for whichever render node is passed in),
+# and a session bus, which Electron and GTK look for at start.
 RUN apt-get update && apt-get install -y --no-install-recommends \
-      xvfb x11vnc novnc websockify \
-      git ca-certificates curl unzip procps \
-      libgtk-3-0 libnss3 libxss1 libxtst6 libasound2 libgbm1 libdrm2 \
-      libatspi2.0-0 libcups2 libpango-1.0-0 libcairo2 \
+      git ca-certificates curl unzip procps dbus \
+      libgtk-3-0 libnss3 libasound2 libgbm1 libdrm2 libegl1 libgl1-mesa-dri \
+      libatspi2.0-0 libcups2 libpango-1.0-0 libcairo2 libpulse0 \
     && rm -rf /var/lib/apt/lists/*
 
-# A desktop on that display, and an editor on that desktop, so "Open in editor"
-# is a feature the human can press here: gedit opens in a real window, placed,
-# decorated, focused and listed on a panel.
-#
-# This is GNOME Flashback's session — metacity as the window manager, gnome-panel
-# as the desktop shell — which is the GNOME that runs on a GPU-less Xvfb, where
-# gnome-shell wants GL. A window manager also fixes something older than this
-# feature: with none, the app window never took X input focus and clicks landed
-# nowhere (live-revision-spike.md §6.3).
+# An editor, so "Open in editor" is a feature the human can press here: gedit
+# is a GTK program, so it opens as a second Wayland window on the same desktop.
 #
 # `gio` (libglib2.0-bin) plus a system-wide default per MIME type is what makes
 # the *unconfigured* editor work too: with `editorCommand` empty the app hands
@@ -43,15 +45,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 # defaults. `.ts` is in the list because shared-mime-info reads it as an MPEG
 # transport stream, and here it is TypeScript.
 #
-# A terminal, for the same reason as the editor: a Live Revision is a machine the
-# human is looking at through a window, and some questions ("what is the app
-# saying?", "what is in that file?") want a shell. It arrives on gnome-panel's
-# Applications menu, and start.sh opens one on the app's log at boot. xterm rather
-# than a desktop-suite terminal because it is ~2MB with the X libraries the image
-# already has, and it takes its font and colours from the command line, which is
-# how start.sh dresses that window to match the app.
-#
-# A colour emoji font rides along with the desktop's own, because an emoji is
+# A colour emoji font is installed with the desktop's own, because an emoji is
 # one of the two marks a project can wear in the nav rail: the picker stores it
 # as the glyph itself and the app draws it in the system emoji font
 # (EmojiStyle.NATIVE, app/src/renderer/src/emoji-picker.tsx), so the rail, the
@@ -60,8 +54,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 # packages `playwright install --with-deps chromium` pulls into the base sandbox
 # image; here it is asked for by name.
 RUN apt-get update && apt-get install -y --no-install-recommends \
-      dbus-x11 metacity gnome-panel gedit xterm \
-      xdg-utils libglib2.0-bin desktop-file-utils x11-xserver-utils \
+      gedit xdg-utils libglib2.0-bin desktop-file-utils \
       adwaita-icon-theme gnome-themes-extra fonts-dejavu-core fonts-noto-color-emoji \
     && rm -rf /var/lib/apt/lists/* \
     && { echo '[Default Applications]'; \
@@ -73,42 +66,19 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
          done; } > /usr/share/applications/mimeapps.list \
     && update-desktop-database
 
-# podman, so this Live Revision can run the thing Greenhouse is about: building
-# the sandbox image and starting a task container. Same package set this repo's
-# own `.greenhouse/Containerfile` installs, plus two things a container runtime
-# needs when it is itself inside a container:
-#   * `iptables`, which netavark's firewall driver executes to set up a bridge;
-#     without it every nested run ends at "netavark: No such file or directory".
-#   * `default_sysctls = []`, because podman's defaults include
-#     `net.ipv4.ping_group_range`, and `/proc/sys` arrives read-only here.
-# The container also wants `--device /dev/fuse --cap-add=sys_admin,net_admin
-# --security-opt unmask=/sys/fs/cgroup` at launch. See the spike's §0 and §4.4.
-RUN apt-get update && apt-get install -y --no-install-recommends \
-      podman netavark aardvark-dns catatonit fuse-overlayfs uidmap slirp4netns iptables \
-    && rm -rf /var/lib/apt/lists/* \
-    && printf 'unqualified-search-registries = ["docker.io"]\n' > /etc/containers/registries.conf \
-    && printf '[containers]\ndefault_sysctls = []\n' > /etc/containers/containers.conf
-
 # ripgrep, because the Codebase tab's content search is `searchWorkingTree` in
 # orchestrator/src/git.ts spawning the system `rg`. Without the binary that
 # search returns "ripgrep (rg) is not installed on the host" instead of results,
 # so inside a Live Revision the tab looks broken rather than unconfigured.
+#
+# There is no podman, Claude Code or Codex CLI: a desktop program's container
+# has no network and no capabilities, so a nested container could not start and
+# a login could not reach its server. The app reports each one as not installed.
 RUN apt-get update && apt-get install -y --no-install-recommends ripgrep \
     && rm -rf /var/lib/apt/lists/*
 
 ENV BUN_INSTALL=/usr/local
 RUN curl -fsSL https://bun.sh/install | bash
-
-# Claude Code and the Codex CLI, so the human can run the "Get token" and "Sign
-# in to Codex" flows from inside the Live Revision instead of pasting a token
-# from their own machine. The CLIs are what `beginTokenSetup` and
-# `beginCodexLogin` spawn; neither contains a credential of its own, so the
-# image stays secret-free. One limit: `codex login` opens the browser itself and
-# receives the OAuth redirect on localhost:1455, and this image has no browser,
-# so a Codex sign-in started here can only be completed by a browser that can
-# reach this container's port 1455; the human's own browser reaches their own
-# machine's instead.
-RUN npm install -g @anthropic-ai/claude-code @openai/codex
 
 # Dependencies BEFORE the source, keyed on the manifests and lockfile alone, so
 # editing a source file leaves the install cached and rebuilds the app alone.
@@ -125,5 +95,4 @@ RUN cd /src && bun install --frozen-lockfile
 COPY . /src
 RUN cd /src/app && bun run build
 
-ENV LIVE_REVISION_PORT=30000
 CMD ["bash", "/src/.greenhouse/live-revision/start.sh"]
