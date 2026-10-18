@@ -2859,13 +2859,26 @@ export class Orchestrator extends EventEmitter {
     // injected message leaves turn_id null even though it also belongs to the
     // running turn: that turn keeps running and ends with a message of its own,
     // which is what claims its activity.
-    this.addMessage(taskId, {
+    const messageId = this.addMessage(taskId, {
       author: 'human', kind: 'answer', body,
       turnId: interrupting ? this.runningTurnId(taskId) : null,
     });
     this.updateTask(taskId, { is_waiting_on_user: 0, updated_at: now(), unread: 0 }); // turn-take: human -> ai
     this.resumeIfPaused(task);
-    const injected = !interrupt && inFlight && session!.injectMessage(buildInjectedMessage(body), body);
+    // An injected message never passes through runTurn, which is where a turn
+    // prompt's attachments are copied into the clone, so the copy is made here;
+    // without it the agent is handed `attachment://` URLs it cannot open. The
+    // message id keys the files apart from the running turn's own. The raw
+    // body is what a re-queue sends as a turn, and runTurn copies that one.
+    const injected =
+      !interrupt &&
+      inFlight &&
+      session!.injectMessage(
+        buildInjectedMessage(
+          mountEmbeddedAttachments(body, this.cloneRepoDir(task), messageId, this.config.attachmentsDir),
+        ),
+        body,
+      );
     if (!injected) {
       this.enqueueTurn(
         taskId,

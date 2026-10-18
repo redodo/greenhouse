@@ -268,6 +268,31 @@ test('a message to an agent mid-turn is written into that turn instead of queuin
   orch.stop?.();
 });
 
+test('a screenshot in a message injected mid-turn reaches the agent as a file in its clone', async () => {
+  const orch = await makeOrch();
+  const task = seedTask(orch);
+  const { proc, session } = liveSession(orch, task.id);
+  fs.mkdirSync(orch.config.attachmentsDir, { recursive: true });
+  fs.writeFileSync(path.join(orch.config.attachmentsDir, '0a1b2c3d.png'), 'png bytes');
+
+  const body = 'the button is cut off here\n\n![screenshot](attachment://img/0a1b2c3d.png)';
+  orch.sendMessage(task.id, body);
+
+  // The agent cannot open an `attachment://` URL, so the injected text names a
+  // copy under the clone instead, the same as a queued turn's prompt does.
+  const written = proc.stdinData.trim().split('\n').map((l: string) => JSON.parse(l));
+  const content: string = written[1].message.content;
+  assert.doesNotMatch(content, /attachment:\/\//);
+  const rel = content.match(/!\[screenshot\]\((\.agent\/review-attachments\/[^)]+\.png)\)/)?.[1];
+  assert.ok(rel, content);
+  assert.equal(fs.readFileSync(path.join(orch.cloneRepoDir(task), rel), 'utf8'), 'png bytes');
+
+  // The conversation keeps the original reference, which is what the app renders.
+  assert.equal(orch.db.prepare<MessageRow>(`SELECT * FROM message WHERE task_id=?`).get(task.id)!.body, body);
+  session.kill();
+  orch.stop?.();
+});
+
 test('a turn that had a message injected ends on its own result when nothing follows', async () => {
   const orch = await makeOrch();
   const task = seedTask(orch);
