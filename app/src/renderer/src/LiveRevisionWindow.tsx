@@ -29,6 +29,11 @@ import ErrorBoundary from './ErrorBoundary';
 // So the window's Ctrl+=/-/0 and ctrl+scroll are the frame's here, at a level of
 // the frame's own that starts at 100% whatever the app is zoomed to
 // (frame-zoom.ts, and framedZoom in the main process).
+//
+// An image labelled `greenhouse.live-revision.display=wayland` is a desktop
+// program instead (live-revision.ts's DISPLAY_LABEL): its window opens on the
+// human's own desktop, so there is nothing to frame, and this window shows the
+// program's output while it runs. Closing this window stops the program.
 
 // What the loader says per phase. The build is the long wait and the only one with
 // anything to read, so it gets the log box; the two short phases just say what
@@ -40,6 +45,7 @@ const PHASE_TEXT: Record<LiveRevisionPhase, string> = {
   building: 'Building the image for this revision…',
   starting: 'Starting the container…',
   live: 'Waiting for the application…',
+  exited: 'The program exited',
   error: 'Live Revision failed',
 };
 
@@ -55,6 +61,7 @@ export default function LiveRevisionWindow({
   const [phase, setPhase] = useState<LiveRevisionPhase>('building');
   const [log, setLog] = useState('');
   const [error, setError] = useState<string | null>(null);
+  const [display, setDisplay] = useState(false);
   // Which status broadcasts are this window's. The orchestrator keys them on the
   // revision (`task:<id>`, `codebase:<project>:<sha>`, …), which only it can
   // work out, so the key is asked for beside the launch rather than before it:
@@ -106,6 +113,7 @@ export default function LiveRevisionWindow({
       if (s.key !== key) return;
       setPhase(s.phase);
       setLog(s.log ?? '');
+      setDisplay(!!s.display);
       if (s.phase === 'error' && s.error) setError(s.error);
     });
   }, [key]);
@@ -116,8 +124,9 @@ export default function LiveRevisionWindow({
     setLive(null);
     setPhase('building');
     try {
-      const { url } = await window.api.launchLiveRevision(source);
-      setLive({ url });
+      const { url, display } = await window.api.launchLiveRevision(source);
+      setDisplay(display);
+      if (url) setLive({ url });
     } catch (e) {
       setError(String((e as Error)?.message ?? e));
       setPhase('error');
@@ -164,6 +173,25 @@ export default function LiveRevisionWindow({
                   <div className="compose-actions">
                     <button className="primary" onClick={launch}>
                       Try again
+                    </button>
+                  </div>
+                )}
+              </div>
+            ) : display && (phase === 'live' || phase === 'exited') ? (
+              <div className="live-revision-loading live-revision-desktop">
+                <div className="live-revision-phase">
+                  {phase === 'live' ? 'Running in its own window on your desktop' : PHASE_TEXT.exited}
+                </div>
+                <div className="live-revision-note">
+                  {phase === 'live'
+                    ? 'It has no network and no access to your files. Closing this window stops it.'
+                    : 'Its output is below.'}
+                </div>
+                {log && <BuildLog text={log} className="live-revision-log" label="Program output" />}
+                {phase === 'exited' && (
+                  <div className="compose-actions">
+                    <button className="primary" onClick={launch}>
+                      Run again
                     </button>
                   </div>
                 )}

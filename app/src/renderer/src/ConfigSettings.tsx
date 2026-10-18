@@ -124,6 +124,7 @@ function ConfigForm({
   const [containerIdleTimeoutSec, setContainerIdleTimeoutSec] = useState('');
   const [lspIdleTimeoutSec, setLspIdleTimeoutSec] = useState('');
   const [liveRevisionImageTimeoutSec, setLiveRevisionImageTimeoutSec] = useState('');
+  const [desktopSoundLatencyMs, setDesktopSoundLatencyMs] = useState('');
   const [additionalPrompt, setAdditionalPrompt] = useState('');
   const [diffLayout, setDiffLayout] = useState('unified');
   const [loadingIndicator, setLoadingIndicator] = useState('morph');
@@ -175,6 +176,7 @@ function ConfigForm({
       setContainerIdleTimeoutSec(c.settings.containerIdleTimeoutSec);
       setLspIdleTimeoutSec(c.settings.lspIdleTimeoutSec);
       setLiveRevisionImageTimeoutSec(c.settings.liveRevisionImageTimeoutSec);
+      setDesktopSoundLatencyMs(c.settings.desktopSoundLatencyMs);
       setAdditionalPrompt(c.settings.additionalPrompt || '');
       setDiffLayout(c.settings.diffLayout === 'split' ? 'split' : 'unified');
       setLoadingIndicator(c.settings.loadingIndicator === 'dot' ? 'dot' : 'morph');
@@ -249,6 +251,7 @@ function ConfigForm({
       containerIdleTimeoutSec,
       lspIdleTimeoutSec,
       liveRevisionImageTimeoutSec,
+      desktopSoundLatencyMs,
       additionalPrompt,
     });
     setConfig(c);
@@ -721,6 +724,22 @@ function ConfigForm({
                 value={liveRevisionImageTimeoutSec}
                 onChange={(e) => setLiveRevisionImageTimeoutSec(e.target.value)}
                 placeholder={`default${config ? ` (${config.defaultLiveRevisionImageTimeoutSec})` : ''}`}
+              />
+
+              <label className="field-label">Desktop Live Revision sound delay (milliseconds)</label>
+              <p className="hint">
+                A Live Revision that runs on your desktop, such as a game, plays its sound through a
+                sound server that cannot record. That server buffers this long before your desktop
+                plays the sound, so this is how much later the sound is than the picture. Lower
+                values can crackle when the CPU is busy. Applies at the next launch.
+              </p>
+              <input
+                type="number"
+                min={1}
+                step={1}
+                value={desktopSoundLatencyMs}
+                onChange={(e) => setDesktopSoundLatencyMs(e.target.value)}
+                placeholder={`default${config ? ` (${config.defaultDesktopSoundLatencyMs})` : ''}`}
               />
             </>
           )}

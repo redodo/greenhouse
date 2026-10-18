@@ -151,7 +151,7 @@ installStubApi({
       });
       await new Promise((r) => setTimeout(r, 220));
     }
-    return { url: LIVE_URL, hostPort: Number(new URL(LIVE_URL).port) };
+    return { url: LIVE_URL, hostPort: Number(new URL(LIVE_URL).port), display: false };
   },
   closeLiveRevision: async () => ({ key: KEY }),
   // The strip's own three calls. `onFullScreen` has to answer with a real

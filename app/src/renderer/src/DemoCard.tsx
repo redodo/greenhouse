@@ -30,6 +30,8 @@ const PHASE_TEXT: Record<LiveRevisionPhase, string> = {
   building: 'Building the demo image…',
   starting: 'Starting the container…',
   live: 'Waiting for the demo…',
+  // A demo is always served on its port, so never runs on the desktop to exit.
+  exited: 'The demo stopped',
   error: 'The demo failed to start',
 };
 
@@ -103,7 +105,7 @@ export function DemoCard({ url, label }: { url: string; label?: string }): React
       .catch(() => {});
     try {
       const { url: served } = await window.api.launchLiveRevision(source);
-      if (alive.current) setLive({ url: served });
+      if (alive.current && served) setLive({ url: served });
     } catch (e) {
       const message = String((e as Error)?.message ?? e);
       if (!alive.current) return;

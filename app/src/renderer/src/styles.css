@@ -5117,6 +5117,16 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
 .live-revision-log {
   height: 340px;
 }
+/* A program running on the desktop (LiveRevisionWindow's `display`): the
+   phase line and the program's output, at the error box's text size rather
+   than the loader's. */
+.live-revision-desktop {
+  font-size: 14px;
+}
+.live-revision-note {
+  text-align: center;
+  color: var(--muted);
+}
 .live-revision-error {
   display: flex;
   flex-direction: column;

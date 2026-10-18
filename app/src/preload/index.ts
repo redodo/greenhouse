@@ -483,14 +483,16 @@ const api = {
       revision?: string;
       /** Why it can't be launched — what the disabled button's tooltip says. */
       reason: string | null;
-      phase: 'idle' | 'building' | 'starting' | 'live' | 'error';
+      phase: 'idle' | 'building' | 'starting' | 'live' | 'exited' | 'error';
       url?: string | null;
       log?: string;
+      display?: boolean;
     }>,
   launchLiveRevision: (source: LiveRevisionSource) =>
     ipcRenderer.invoke('orchestrator:cmd', 'launchLiveRevision', { source }) as Promise<{
-      url: string;
+      url: string | null;
       hostPort: number;
+      display: boolean;
     }>,
   closeLiveRevision: (source: LiveRevisionSource) =>
     ipcRenderer.invoke('orchestrator:cmd', 'closeLiveRevision', { source }),

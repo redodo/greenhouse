@@ -278,3 +278,32 @@ it('holds the revision where it is when the app around it is zoomed', async () =
   act(() => void window.dispatchEvent(new Event('resize')));
   expect(frame().style.transform).toBe(`scale(${1 / 1.2})`);
 });
+
+it('shows a desktop program’s output instead of a frame, and offers to run it again once it exits', async () => {
+  let emit: ((evt: { name: string; data: unknown }) => void) | null = null;
+  const api = installApi({
+    onEvent: vi.fn((cb) => {
+      emit = cb as typeof emit;
+      return () => {};
+    }),
+    launchLiveRevision: vi.fn().mockResolvedValue({ url: null, hostPort: 20011, display: true }),
+  });
+  render(<LiveRevisionWindow source={SOURCE} label="A game" />);
+  await waitFor(() => expect(api.liveRevisionAvailability).toHaveBeenCalled());
+  await waitFor(() => expect(emit).toBeTruthy());
+
+  act(() => emit!({
+    name: 'live_revision:status',
+    data: { key: 'task:t1', phase: 'live', display: true, log: 'Selected GPU 0: radv' },
+  }));
+  await waitFor(() => expect(screen.getByText(/Running in its own window on your desktop/)).toBeTruthy());
+  expect(screen.getByText(/Selected GPU 0: radv/)).toBeTruthy();
+  expect(document.querySelector('iframe')).toBeNull();
+
+  act(() => emit!({
+    name: 'live_revision:status',
+    data: { key: 'task:t1', phase: 'exited', display: true, log: 'Selected GPU 0: radv\nexited with code 0' },
+  }));
+  await userEvent.click(await screen.findByRole('button', { name: 'Run again' }));
+  expect(api.launchLiveRevision).toHaveBeenCalledTimes(2);
+});

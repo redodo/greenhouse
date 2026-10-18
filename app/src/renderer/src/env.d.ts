@@ -482,8 +482,9 @@ export type LiveRevisionSource =
 
 // Where a Live Revision is between the press and the frame. `building` is the long
 // one (a first build is minutes, an unchanged revision is under a second), and the
-// only one with a log worth showing.
-export type LiveRevisionPhase = 'idle' | 'building' | 'starting' | 'live' | 'error';
+// only one with a log worth showing. `exited` is only reached by a program that
+// runs on the desktop (`display`), when the human quits it.
+export type LiveRevisionPhase = 'idle' | 'building' | 'starting' | 'live' | 'exited' | 'error';
 
 export type LiveRevisionStatus = {
   key: string;
@@ -497,6 +498,8 @@ export type LiveRevisionStatus = {
   url?: string | null;
   log?: string;
   error?: string | null;
+  /** The image is labelled to run on the human's desktop rather than be served at `url`. */
+  display?: boolean;
 };
 
 export type Task = {
@@ -783,6 +786,7 @@ export type AppSettings = {
   containerIdleTimeoutSec: string;
   lspIdleTimeoutSec: string;
   liveRevisionImageTimeoutSec: string;
+  desktopSoundLatencyMs: string;
   additionalPrompt: string;
   diffLayout: string; // 'unified' | 'split'
   loadingIndicator: string;
@@ -840,6 +844,7 @@ export type Config = {
   defaultContainerIdleTimeoutSec: number;
   defaultLspIdleTimeoutSec: number;
   defaultLiveRevisionImageTimeoutSec: number;
+  defaultDesktopSoundLatencyMs: number;
   // Where the Greenhouse API listens when settings.apiEnabled is on; empty when
   // this install serves none at all.
   apiSocket: string;
@@ -1112,7 +1117,7 @@ declare global {
         target?: 'base' | 'tip',
       ): Promise<{ branch: string; previousSha: string; taskSha: string }>;
       liveRevisionAvailability(source: LiveRevisionSource): Promise<LiveRevisionStatus>;
-      launchLiveRevision(source: LiveRevisionSource): Promise<{ url: string; hostPort: number }>;
+      launchLiveRevision(source: LiveRevisionSource): Promise<{ url: string | null; hostPort: number; display: boolean }>;
       closeLiveRevision(source: LiveRevisionSource): Promise<{ key: string }>;
       createTaskFromSuggestion(suggestionId: string): Promise<string>;
       setTaskSuggestionDismissed(suggestionId: string, dismissed: boolean): Promise<void>;
