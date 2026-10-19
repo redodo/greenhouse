@@ -611,10 +611,10 @@ export function mdToHtml(src: string, opts?: MdOptions): string {
 
 
 // Resolves one clicked `.md-doc-ref` button into what to open. `fileContext`
-// (only set for a doc rendered *inside* a DocSheet panel, via its own
-// `renderBody`) is what lets a plain relative link — a repo doc's own raw,
-// never-rewritten content linking a sibling `.md` — resolve at all: it has no
-// scheme, so it's only openable relative to the doc it's already in.
+// (set for a doc rendered *inside* a DocSheet panel, via its own `renderBody`,
+// or for a submission's link the orchestrator did not rewrite, see Markdown's
+// `docBase`) is what lets a plain relative link resolve at all: it has no
+// scheme, so it's only openable relative to a known doc or commit.
 function resolveDocTarget(ref: HTMLElement, fileContext?: FileLinkContext): FileTarget | null {
   const url = ref.dataset.doc;
   if (!url) return null;
@@ -648,6 +648,7 @@ function resolveDocTarget(ref: HTMLElement, fileContext?: FileLinkContext): File
 export function Markdown({
   source,
   fileContext,
+  docBase,
   sheets,
   suggestBase,
 }: {
@@ -660,6 +661,13 @@ export function Markdown({
   // — the (project, revision, directory) a plain relative link in that file's
   // own content resolves against.
   fileContext?: FileLinkContext;
+  // Set only for an agent's submission in the conversation (MessageCard): the
+  // project and commit a repo-relative doc link in it opens at. The orchestrator
+  // rewrites such a link to a `repo-file://` URL when it stores the message, but a
+  // message stored before it did so for that form of link (a `#heading` on one,
+  // say) holds the link as the agent wrote it. Unlike `fileContext`, this widens
+  // nothing else about which links are openable.
+  docBase?: FileLinkContext;
   // Set only when this Markdown renders *inside* an already-open sheet stack —
   // a file reference then pushes onto that same stack instead of portaling a
   // second, independent scrim over it.
@@ -745,7 +753,7 @@ export function Markdown({
           // usually lands on its icon or label span.
           const ref = target.closest?.('.md-doc-ref') as HTMLElement | null;
           if (ref?.dataset.doc) {
-            const resolved = resolveDocTarget(ref, fileContext);
+            const resolved = resolveDocTarget(ref, fileContext ?? docBase);
             if (resolved) (sheets ? sheets.file : setDoc)(resolved);
             return;
           }

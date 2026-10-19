@@ -194,6 +194,7 @@ export function MessageCard({
   threadCode,
   suggestions,
   taskId,
+  projectId,
   readOnly,
   onOpenFiles,
   entering,
@@ -204,11 +205,19 @@ export function MessageCard({
   threadCode?: Record<string, ThreadCode>;
   suggestions: TaskSuggestion[];
   taskId: string;
+  projectId?: string;
   readOnly: boolean;
   onOpenFiles: () => void;
   entering?: boolean;
 }): React.ReactElement {
   const payload = parsePayload(msg);
+  // A submission records the commit it was made at, which is where a doc link in
+  // it that was stored without being rewritten resolves (Markdown's `docBase`).
+  const head: unknown = payload.head_commit;
+  const docBase =
+    projectId && typeof head === 'string' && head
+      ? { projectId, revision: head, dir: '' }
+      : undefined;
   const questions: { id: string; text: string }[] = payload.questions || [];
   const commits: { sha?: string; subject?: string }[] = payload.commits || [];
   const msgThreads = threads.filter((t) => (payload.threadIds || []).includes(t.id));
@@ -223,7 +232,7 @@ export function MessageCard({
       </div>
       {msg.body?.trim() ? (
         <div className="msg-card-body msg-md">
-          <Markdown source={msg.body} />
+          <Markdown source={msg.body} docBase={docBase} />
         </div>
       ) : msgThreads.length === 0 && questions.length === 0 ? (
         <div className="msg-card-body empty">
@@ -1741,6 +1750,7 @@ export default function RequestDetail({
                           threadCode={meta?.threadCode}
                           suggestions={suggestionsFor(entry.msg, suggestions)}
                           taskId={task.id}
+                          projectId={task.project_id}
                           readOnly={task.lifecycle === 'ADOPTED' || task.lifecycle === 'MERGED'}
                           onOpenFiles={() => showTab('files')}
                           entering={freshEntries.has(entry.msg.id)}

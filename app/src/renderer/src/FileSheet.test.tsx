@@ -3,6 +3,8 @@ import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Markdown, mdToHtml } from './markdown';
+import { MessageCard } from './RequestDetail';
+import { makeMessage } from './test-fixtures';
 
 // Stubs the one API call the doc sheet makes: reading a Markdown attachment's
 // text back out of the attachments store (main's `read-attachment-text`).
@@ -169,6 +171,31 @@ describe('repo-file doc reference (revision-aware)', () => {
 
     await userEvent.click(screen.getByText('its rollout'));
     expect(api.readCodebaseFile).toHaveBeenLastCalledWith('proj1', 'design/migration.md', 'deadbeef');
+  });
+
+  it("opens a submission's unrewritten doc link at the commit the submission records", async () => {
+    // A message stored before the orchestrator rewrote this form of link holds
+    // it as the agent wrote it; the submission's head_commit is where it opens.
+    const api = installRepoApi({ 'design/notes.md': '# Plan\n\n## What was built' });
+    const msg = makeMessage({
+      kind: 'submission',
+      body: 'The ["What was built"](design/notes.md#what-was-built) section has the numbers.',
+      payload: JSON.stringify({ reason: 'initial', head_commit: 'deadbeef' }),
+    });
+    render(
+      <MessageCard
+        msg={msg}
+        threads={[]}
+        suggestions={[]}
+        taskId="t1"
+        projectId="proj1"
+        readOnly={false}
+        onOpenFiles={() => {}}
+      />,
+    );
+    await userEvent.click(screen.getByText('"What was built"'));
+    expect(api.readCodebaseFile).toHaveBeenCalledWith('proj1', 'design/notes.md', 'deadbeef');
+    await waitFor(() => expect(document.querySelector('.sheet-body-file h2')?.textContent).toBe('What was built'));
   });
 
   it('renders a same-doc heading link inside a repo doc as a button, not a file reference', async () => {
