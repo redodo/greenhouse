@@ -2,7 +2,8 @@ import React from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { Markdown } from './markdown';
+import { Markdown, mdToHtml } from './markdown';
+import { findHeading, headingSlug } from './markdown-toc';
 
 // The table of contents of a Markdown file sheet (markdown-toc.tsx): docked
 // right of the prose when the sheet is wide, behind a header button when it
@@ -107,5 +108,25 @@ describe('a Markdown file sheet’s table of contents', () => {
     resize(900);
     await waitFor(() => expect(document.querySelector('.doc-toc.docked')).toBeTruthy());
     expect(document.querySelector('.doc-toc.floating')).toBeNull();
+  });
+});
+
+// A link to a heading (`notes.md#what-was-built`) names it by the slug GitHub
+// gives it, which is what agents and READMEs write after the `#`.
+describe('heading anchors', () => {
+  it('slugs a heading the way GitHub does', () => {
+    expect(headingSlug('"What was built"')).toBe('what-was-built');
+    expect(headingSlug('3. First run')).toBe('3-first-run');
+    expect(headingSlug('Toolchain notes (Bun & Node)')).toBe('toolchain-notes-bun--node');
+    expect(headingSlug('snake_case and déjà vu')).toBe('snake_case-and-déjà-vu');
+  });
+
+  it('finds a heading by its slug, numbering repeats in document order', () => {
+    const root = document.createElement('div');
+    root.innerHTML = mdToHtml('# Plan\n\n## Notes\n\n## `Notes`\n\n### What was built');
+    expect(findHeading(root, 'what-was-built')?.tagName).toBe('H3');
+    expect(findHeading(root, 'notes')).toBe(root.querySelectorAll('h2')[0]);
+    expect(findHeading(root, 'notes-1')).toBe(root.querySelectorAll('h2')[1]);
+    expect(findHeading(root, 'missing')).toBeNull();
   });
 });

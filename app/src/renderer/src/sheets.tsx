@@ -85,10 +85,11 @@ export type AskSelection = AskTarget & { ranges: CodeSelection['ranges'] };
 //  - `attachment`: a frozen, non-revisioned Markdown snapshot — a human-attached
 //    `.md` file, or a doc referenced before doc links went revision-aware.
 // `line`, when set, is scrolled to and marked on open (a peek's location row
-// opening the file it points into).
+// opening the file it points into). `anchor`, when set, is the fragment of a
+// link to one of a Markdown file's headings, scrolled to on open.
 export type FileTarget =
   | { kind: 'attachment'; url: string; title: string; isPath: boolean }
-  | { kind: 'repo'; projectId: string; path: string; revision: string | null; line?: number }
+  | { kind: 'repo'; projectId: string; path: string; revision: string | null; line?: number; anchor?: string }
   | { kind: 'review'; source: ReviewSource; path: string; line?: number };
 
 // Passed to a repo/task file's own rendered Markdown so a plain relative link
@@ -102,7 +103,8 @@ export type FileLinkContext = { projectId: string; revision: string | null; dir:
 // (which is what it used to do, nine times over). Same rule as source-tree.ts's
 // `treeFor`: take a union apart in one place, next to where it's declared.
 //
-//  - `path`/`title`/`isPath`/`line`: what the header shows and what to scroll to.
+//  - `path`/`title`/`isPath`/`line`/`anchor`: what the header shows and what to
+//    scroll to.
 //  - `initialRevision`: where the sheet's revision picker starts. A repo file opens
 //    at the revision it was referenced at; anything else opens on its own tree,
 //    which the picker spells `null`.
@@ -115,6 +117,7 @@ export type FileTargetFacts = {
   title: string;
   isPath: boolean;
   line: number | undefined;
+  anchor: string | undefined;
   initialRevision: string | null;
   reviewSource: ReviewSource | null;
   repoProjectId: string | null;
@@ -122,7 +125,13 @@ export type FileTargetFacts = {
 };
 
 export function fileTargetFacts(target: FileTarget): FileTargetFacts {
-  const common = { initialRevision: null, reviewSource: null, repoProjectId: null, attachmentUrl: null };
+  const common = {
+    anchor: undefined,
+    initialRevision: null,
+    reviewSource: null,
+    repoProjectId: null,
+    attachmentUrl: null,
+  };
   switch (target.kind) {
     case 'attachment':
       return {
@@ -140,6 +149,7 @@ export function fileTargetFacts(target: FileTarget): FileTargetFacts {
         title: target.path,
         isPath: true,
         line: target.line,
+        anchor: target.anchor,
         initialRevision: target.revision,
         repoProjectId: target.projectId,
       };

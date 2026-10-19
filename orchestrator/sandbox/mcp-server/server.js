@@ -240,8 +240,10 @@ const IMAGE_ATTACH_NOTE =
   'The `reply` may also reference a Markdown doc the same way, as a plain Markdown *link* to a ' +
   '.md file **in the repo** — normally one you just committed on the branch — by its ' +
   'repo-relative path, `[Design notes](design/notes.md)`: it renders as a link the human clicks ' +
-  'to read the doc in a side sheet (headed by that path). That is for material that stands alone ' +
-  '(a design write-up, a plan, benchmark tables); what the human needs while reading the ' +
+  'to read the doc in a side sheet (headed by that path). Append a heading\'s GitHub-style ' +
+  'slug, `design/notes.md#results`, to open the sheet at that heading. That is for material ' +
+  'that stands alone (a design write-up, a plan, benchmark tables); what the human needs ' +
+  'while reading the ' +
   'conversation, like options you are laying out or what an attached widget shows, belongs in ' +
   'the reply itself, not behind a link. A doc outside the checkout (e.g. /tmp) is rejected — the ' +
   'human has to be able to find the same file in the diff.';
@@ -825,7 +827,10 @@ function validateImages(args) {
         if (DRAWING_SRC_RE.test(src)) checkContainerDrawingFile(src);
         else if (CAST_SRC_RE.test(src)) checkContainerCastFile(src);
         else if (MEDIA_SRC_RE.test(src)) checkContainerMediaFile(src);
-        else if (DOC_SRC_RE.test(src)) checkContainerDocFile(src);
+        // A doc link may end in a heading's `#fragment`, which is not part of the path.
+        else if (DOC_SRC_RE.test(src.replace(/#.*$/, ''))) {
+          checkContainerDocFile(src.replace(/#.*$/, ''));
+        }
       }
     }
   }

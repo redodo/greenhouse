@@ -483,21 +483,28 @@ function extractLinkRefs(text: string, ctx: AttachmentCtx) {
       const r = storeContainerFile(src, ctx, CAST_SRC_RE.test(src) ? CAST_OPTS : MEDIA_OPTS);
       return r.url ? `${prefix}${r.url})` : `(attachment error: ${r.error})`;
     }
-    if (!DOC_SRC_RE.test(src) || !ctx.commit) return match;
-    const abs = path.posix.isAbsolute(src)
-      ? path.posix.normalize(src)
-      : path.posix.join(CONTAINER_REPO_ROOT, src);
+    // A doc link may name one of its headings (`design/notes.md#results`). The
+    // fragment is not part of the file's path: it is checked and encoded without
+    // it, then appended to the rewritten URL unchanged, and the side sheet scrolls
+    // to the heading whose GitHub-style slug it is (markdown-toc.tsx's findHeading).
+    const hash = src.indexOf('#');
+    const file = hash === -1 ? src : src.slice(0, hash);
+    const fragment = hash === -1 ? '' : src.slice(hash);
+    if (!DOC_SRC_RE.test(file) || !ctx.commit) return match;
+    const abs = path.posix.isAbsolute(file)
+      ? path.posix.normalize(file)
+      : path.posix.join(CONTAINER_REPO_ROOT, file);
     const rel = path.posix.relative(CONTAINER_REPO_ROOT, abs);
     if (!rel || rel.startsWith('../')) {
-      return `(doc reference error: "${src}" is not a file in the repo)`;
+      return `(doc reference error: "${file}" is not a file in the repo)`;
     }
     if (ctx.cloneDir && git(ctx.cloneDir, ['cat-file', '-e', `${ctx.commit}:${rel}`]).code !== 0) {
-      return `(doc reference error: "${src}" isn't committed on the branch yet — commit it, then link it)`;
+      return `(doc reference error: "${file}" isn't committed on the branch yet — commit it, then link it)`;
     }
     ctx.preserveRevision?.();
     const url =
       `${REPO_FILE_SCHEME}://${encodeURIComponent(ctx.projectId ?? '')}/` +
-      `${encodeURIComponent(ctx.commit ?? '')}/${encodeURIComponent(rel)}`;
+      `${encodeURIComponent(ctx.commit ?? '')}/${encodeURIComponent(rel)}${fragment}`;
     return `${prefix}${url})`;
   });
 }

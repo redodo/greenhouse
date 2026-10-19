@@ -4,6 +4,7 @@ import { Marked, Renderer, type Tokens } from 'marked';
 import ImageModal from './ImageModal';
 import { parseRepoFileUrl, resolveRepoPath, type RenderMarkdown } from './FileSheet';
 import SheetStack from './sheet-stack';
+import { scrollToAnchor } from './markdown-toc';
 import type { FileLinkContext, FileTarget, SheetApi } from './sheets';
 import { highlightFencedCode } from './highlight';
 import type { RequestRef } from './env';
@@ -263,19 +264,20 @@ function docButton(url: string, label: ChipLabel, docPath?: string): string {
     `</button>`
   );
 }
-// A repo-file:// URL carries its repo-relative path in itself — decode it
-// purely for display (the button's title/fallback label), without waiting for
-// the sheet to fetch anything.
-function repoFilePath(url: string): string | undefined {
-  const m = /^repo-file:\/\/[^/]+\/[^/]+\/(.+)$/.exec(url);
-  if (!m) return undefined;
-  try {
-    return decodeURIComponent(m[1]);
-  } catch {
-    return undefined;
-  }
+// A link to one of a doc's own headings (`[Results](#results)`), inside a repo
+// doc's rendered body: a button like a doc reference's, without the doc icon,
+// since it scrolls the doc it is in rather than opening another (see Markdown's
+// click handler).
+function anchorButton(anchor: string, label: ChipLabel): string {
+  const e = escapeHtml;
+  return (
+    `<button type="button" class="md-doc-ref" data-anchor="${e(anchor)}" title="${e(label.text)}">` +
+    `<span class="md-doc-name">${label.html}</span></button>`
+  );
 }
-const DOC_REF_HREF = /^(?!https?:|data:).*\.(?:md|markdown)$/i;
+// A doc link may name a heading (`notes.md#results`, or the rewritten
+// `repo-file://…/notes.md#results`), which the sheet scrolls to on open.
+const DOC_REF_HREF = /^(?!https?:|data:).*\.(?:md|markdown)(?:#.*)?$/i;
 
 // A repo doc's own body may link a sibling file that *isn't* Markdown (a
 // design doc pointing at the source it describes) — the file-sheet popout
@@ -470,7 +472,7 @@ class AppRenderer extends Renderer {
       html: this.parser.parseInline(token.tokens),
     };
     if (href.startsWith('attachment://doc/')) return docButton(href, label, title || undefined);
-    if (DOC_REF_HREF.test(href)) return docButton(href, label, repoFilePath(href));
+    if (DOC_REF_HREF.test(href)) return docButton(href, label, parseRepoFileUrl(href)?.path);
     // A `.excalidraw` attachment is an ordinary file attachment that happens to
     // be openable — the chip becomes a button onto the drawing editor
     // (drawing.tsx). Claimed before the inert file chip, which would take it.
@@ -485,6 +487,7 @@ class AppRenderer extends Renderer {
     if (href.startsWith('data:') || href.startsWith('attachment://')) return fileChip(label);
     if (/^https?:\/\//i.test(href))
       return `<a href="${escapeHtml(href)}" target="_blank" rel="noreferrer">${label.html}</a>`;
+    if (this.opts?.anyExt && href.startsWith('#')) return anchorButton(href.slice(1), label);
     if (this.opts?.anyExt && BARE_LINK_HREF.test(href)) return docButton(href, label);
     // Nothing we can open, and nothing worth a dead <a>: an incidental
     // `[label](some/path)` in reply text, or a bare email GFM autolinked into a
@@ -624,13 +627,19 @@ function resolveDocTarget(ref: HTMLElement, fileContext?: FileLinkContext): File
     return { kind: 'attachment', url, title: label || 'Document', isPath: false };
   }
   const parsed = parseRepoFileUrl(url);
-  if (parsed) return { kind: 'repo', projectId: parsed.projectId, path: parsed.path, revision: parsed.commit };
+  if (parsed) {
+    const { projectId, path, commit, anchor } = parsed;
+    return { kind: 'repo', projectId, path, revision: commit, ...(anchor ? { anchor } : {}) };
+  }
   if (fileContext) {
+    const hash = url.indexOf('#');
+    const anchor = hash === -1 ? '' : url.slice(hash + 1);
     return {
       kind: 'repo',
       projectId: fileContext.projectId,
-      path: resolveRepoPath(fileContext.dir, url),
+      path: resolveRepoPath(fileContext.dir, hash === -1 ? url : url.slice(0, hash)),
       revision: fileContext.revision,
+      ...(anchor ? { anchor } : {}),
     };
   }
   return null; // a bare relative link with nowhere to resolve against
@@ -723,6 +732,12 @@ export function Markdown({
             .request;
           if (request) {
             window.api.openTaskWindow(request);
+            return;
+          }
+          // A link to a heading of the doc this body is (anchorButton) — scroll to it.
+          const anchor = (target.closest?.('.md-doc-ref') as HTMLElement | null)?.dataset.anchor;
+          if (anchor != null) {
+            if (bodyRef.current) scrollToAnchor(bodyRef.current, anchor);
             return;
           }
           // A doc reference (docButton, from AppRenderer.link) — open the referenced

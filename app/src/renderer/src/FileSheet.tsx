@@ -4,7 +4,7 @@ import CodeView from './CodeView';
 import { langFor } from './highlight';
 import { codeGestures, useSelectionActions } from './lsp-peek';
 import ImageFilePreview, { isImagePath, type ImageFileSource } from './image-file';
-import { useDocToc } from './markdown-toc';
+import { scrollToAnchor, useDocToc } from './markdown-toc';
 import {
   SheetPanel,
   fileSheetSource,
@@ -58,14 +58,21 @@ export function resolveRepoPath(dir: string, href: string): string {
   return out.join('/');
 }
 
-// `repo-file://<project>/<commit>/<url-encoded/repo/path>` (attachments.ts) —
-// every segment individually percent-encoded, so a path with slashes stays a
-// single opaque path.
-export function parseRepoFileUrl(url: string): { projectId: string; commit: string; path: string } | null {
-  const m = /^repo-file:\/\/([^/]+)\/([^/]+)\/(.+)$/.exec(url);
+// `repo-file://<project>/<commit>/<url-encoded/repo/path>[#heading]`
+// (attachments.ts) — every segment individually percent-encoded, so a path with
+// slashes stays a single opaque path, and a `#` can only start the fragment.
+export function parseRepoFileUrl(
+  url: string,
+): { projectId: string; commit: string; path: string; anchor?: string } | null {
+  const m = /^repo-file:\/\/([^/]+)\/([^/]+)\/([^#]+)(?:#(.+))?$/.exec(url);
   if (!m) return null;
   try {
-    return { projectId: decodeURIComponent(m[1]), commit: decodeURIComponent(m[2]), path: decodeURIComponent(m[3]) };
+    return {
+      projectId: decodeURIComponent(m[1]),
+      commit: decodeURIComponent(m[2]),
+      path: decodeURIComponent(m[3]),
+      ...(m[4] ? { anchor: m[4] } : {}),
+    };
   } catch {
     return null;
   }
@@ -109,7 +116,7 @@ export function FilePanel({
   const rootRef = useRef<HTMLDivElement>(null);
   // What kind of target this is, asked once (sheets.tsx's fileTargetFacts) — the
   // body below reads these facts rather than re-testing `target.kind` at each turn.
-  const { path, title, isPath, line, initialRevision, reviewSource, repoProjectId, attachmentUrl } =
+  const { path, title, isPath, line, anchor, initialRevision, reviewSource, repoProjectId, attachmentUrl } =
     useMemo(() => fileTargetFacts(target), [target]);
 
   // Where this sheet's picker stands. A repo file starts at the revision it was
@@ -283,6 +290,16 @@ export function FilePanel({
       />
     );
   }
+
+  // Scroll a heading-anchored open (`notes.md#results`) to that heading once the
+  // Markdown it is in has rendered. Only on the first render of each file, so the
+  // revision picker or a late image does not move the reader back.
+  const anchored = useRef<string | null>(null);
+  useEffect(() => {
+    const el = rootRef.current;
+    if (!anchor || mdSource == null || !el || anchored.current === path) return;
+    if (scrollToAnchor(el, anchor)) anchored.current = path;
+  }, [anchor, mdSource, path]);
 
   // A Markdown body gets its own table of contents, docked right of the prose
   // when the sheet is wide enough and behind a header button when it isn't.

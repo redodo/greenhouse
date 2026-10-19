@@ -6,9 +6,10 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 //
 // It reads the *rendered* body rather than the Markdown source: mdToHtml already
 // turned `##` into an <h2>, so the headings are right there in the DOM with
-// their inline markup resolved, and nothing in markdown.tsx has to grow an
-// anchor/slug scheme it has no other use for. That also means one implementation
-// covers every flavour of file sheet (repo file, task file, attachment).
+// their inline markup resolved, and markdown.tsx gives them no ids. That also
+// means one implementation covers every flavour of file sheet (repo file, task
+// file, attachment). A link to a heading (`notes.md#results`) is resolved the
+// same way, by slugging the rendered headings' text (findHeading).
 //
 // Two layouts, per the request, picked from the width the reviewer dragged the
 // sheet to:
@@ -41,6 +42,54 @@ function scrollParent(el: HTMLElement): HTMLElement | null {
     if (/auto|scroll/.test(getComputedStyle(p).overflowY)) return p;
   }
   return null;
+}
+
+// Scroll `el`'s scroller so that `el` sits SCROLL_MARGIN below its top edge.
+function scrollToHeading(el: HTMLElement): void {
+  const scroller = scrollParent(el);
+  if (scroller) {
+    scroller.scrollTop +=
+      el.getBoundingClientRect().top - scroller.getBoundingClientRect().top - SCROLL_MARGIN;
+  }
+}
+
+// The anchor GitHub gives a heading, which is what an agent or a README writes
+// after the `#`: lower-cased, punctuation other than `-` and `_` dropped, and each
+// space turned into a `-`.
+export function headingSlug(text: string): string {
+  return text
+    .trim()
+    .toLowerCase()
+    .replace(/[^\p{L}\p{M}\p{N}\s_-]/gu, '')
+    .replace(/\s/g, '-');
+}
+
+// The heading under `root` that `anchor` (a link's fragment, without the `#`)
+// names, or null. A repeated heading gets `-1`, `-2`, … appended in document
+// order, as on GitHub.
+export function findHeading(root: HTMLElement, anchor: string): HTMLElement | null {
+  let want = anchor;
+  try {
+    want = decodeURIComponent(anchor);
+  } catch {
+    // A malformed escape is compared as written.
+  }
+  want = want.toLowerCase();
+  const seen = new Map<string, number>();
+  for (const h of root.querySelectorAll<HTMLElement>('h1, h2, h3, h4, h5, h6')) {
+    const slug = headingSlug(h.textContent ?? '');
+    const n = seen.get(slug) ?? 0;
+    seen.set(slug, n + 1);
+    if ((n ? `${slug}-${n}` : slug) === want) return h;
+  }
+  return null;
+}
+
+// Scrolls to the heading `anchor` names, if `root` has one. Returns whether it did.
+export function scrollToAnchor(root: HTMLElement, anchor: string): boolean {
+  const h = findHeading(root, anchor);
+  if (h) scrollToHeading(h);
+  return !!h;
 }
 
 function TocList({
@@ -198,18 +247,13 @@ export function useDocToc(
 
   const pick = useCallback(
     (i: number) => {
-      const el = root.current;
       const target = entries[i]?.el;
-      if (!el || !target) return;
-      const scroller = scrollParent(el);
-      if (scroller) {
-        scroller.scrollTop +=
-          target.getBoundingClientRect().top - scroller.getBoundingClientRect().top - SCROLL_MARGIN;
-      }
+      if (!target) return;
+      scrollToHeading(target);
       setActive(i);
       setOpen(false);
     },
-    [entries, root],
+    [entries],
   );
 
   if (!entries.length) return { button: null, toc: null, docked: false };

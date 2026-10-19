@@ -156,6 +156,33 @@ describe('repo-file doc reference (revision-aware)', () => {
     expect(titles).toEqual(['design/notes.md', 'design/migration.md']);
   });
 
+  it('opens a link to a heading as the doc itself, not as a file named with the fragment', async () => {
+    const api = installRepoApi({
+      'design/notes.md': '# Plan\n\nSee [its rollout](migration.md#rollout).',
+      'design/migration.md': '# Migration\n\n## Rollout',
+    });
+    const url = `${repoFileUrl('proj1', 'deadbeef', 'design/notes.md')}#plan`;
+    render(<Markdown source={`See [the plan](${url}).`} />);
+    await userEvent.click(screen.getByText('the plan'));
+    expect(api.readCodebaseFile).toHaveBeenLastCalledWith('proj1', 'design/notes.md', 'deadbeef');
+    await waitFor(() => expect(screen.getByText('its rollout')).toBeTruthy());
+
+    await userEvent.click(screen.getByText('its rollout'));
+    expect(api.readCodebaseFile).toHaveBeenLastCalledWith('proj1', 'design/migration.md', 'deadbeef');
+  });
+
+  it('renders a same-doc heading link inside a repo doc as a button, not a file reference', async () => {
+    const api = installRepoApi({ 'design/notes.md': '# Plan\n\nJump to [results](#results).\n\n## Results' });
+    render(<Markdown source={`See [Design notes](${repoFileUrl('proj1', 'deadbeef', 'design/notes.md')}).`} />);
+    await userEvent.click(screen.getByText('Design notes'));
+    await waitFor(() => expect(screen.getByText('results')).toBeTruthy());
+    const jump = screen.getByText('results').closest('button') as HTMLElement;
+    expect(jump.dataset.anchor).toBe('results');
+    await userEvent.click(jump);
+    expect(api.readCodebaseFile).toHaveBeenCalledTimes(1);
+    expect(document.querySelectorAll('.sheet-panel.sheet-file').length).toBe(1);
+  });
+
   it('steps back one level on Escape before closing the whole stack', async () => {
     installRepoApi({
       'design/notes.md': 'See [migration plan](migration.md) for details.',

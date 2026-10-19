@@ -153,3 +153,16 @@ test('a Markdown doc link is still a live repo reference, not a copy-out', () =>
   assert.equal(copied.length, 0);
   assert.match(out, /repo-file:\/\/p1\/abc123\/design%2Fnotes\.md/);
 });
+
+test('a doc link to one of its headings keeps the fragment outside the encoded path', () => {
+  const ctx: AttachmentCtx = {
+    container: 'task-1',
+    attachmentsDir: path.join(root, 'store'),
+    cloneDir: null,
+    commit: 'abc123',
+    projectId: 'p1',
+    preserveRevision: () => {},
+  };
+  const out = extractAttachments('See [results](design/notes.md#what-was-built)', ctx);
+  assert.equal(out, 'See [results](repo-file://p1/abc123/design%2Fnotes.md#what-was-built)');
+});

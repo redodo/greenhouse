@@ -1015,6 +1015,11 @@ absolute path under `/workspace/repo` is accepted too):
 See [Design notes](design/notes.md) for the migration plan.
 ```
 
+A link may also name one of the doc's headings by its GitHub-style slug,
+`[Results](design/notes.md#what-was-built)`. The fragment is not part of the path:
+it stays after the encoded path in the rewritten URL, and the side sheet opens
+scrolled to that heading.
+
 Only a link whose target *looks like* a Markdown path (`.md`/`.markdown`) is
 treated this way; a `.excalidraw` link is a **drawing** (below), and an `http(s)`
 link, or a link to any other kind of file, is left exactly as written. Unlike a
