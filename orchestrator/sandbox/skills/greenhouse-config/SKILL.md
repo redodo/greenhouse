@@ -209,8 +209,9 @@ carrying that file's rules across is the mistake to avoid:
 
 The port arrives as `$LIVE_REVISION_PORT` and the server must bind `0.0.0.0` (a
 localhost bind is unreachable through the publish). One port: an API beside a UI
-goes behind the same one. The container is unprivileged, with network access and
-`/dev/fuse`, and gets no mount of the human's repository.
+goes behind the same one. The container is unprivileged, with network access,
+`/dev/fuse`, and `/dev/kvm` when the host has one, and gets no mount of the
+human's repository.
 
 ```dockerfile
 FROM node:22-slim
@@ -267,6 +268,8 @@ published port, no capabilities and no files of the human's. What it does get:
 - **A PulseAudio socket** as `$PULSE_SERVER`, which plays to the desktop and
   has no source to record. Any PulseAudio client works, and so does PipeWire's
   PulseAudio layer.
+- **`/dev/kvm`** when the host has one, so an emulator or VM boots with
+  hardware virtualization.
 
 `CMD` starts the program, and the program exiting is the end of the run: the
 window shows its output and offers to run it again. Only `wayland` is a valid

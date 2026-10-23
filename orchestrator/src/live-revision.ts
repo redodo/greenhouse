@@ -224,6 +224,10 @@ const DEMO_IMAGE = 'greenhouse-demo';
 // human's desktop is not something an agent's archive gets to ask for.
 export const DISPLAY_LABEL = 'greenhouse.live-revision.display';
 
+// The device an emulator or VM inside a Live Revision opens for hardware
+// virtualization.
+const KVM_DEVICE = '/dev/kvm';
+
 // Where the program finds the desktop inside its container.
 const DISPLAY_RUNTIME_DIR = '/run/greenhouse-display';
 const SOUND_DIR = '/run/greenhouse-sound';
@@ -369,6 +373,8 @@ export type LiveRevisionOptions = {
   waitForPort: (port: number, timeoutMs: number) => Promise<boolean>;
   release?: (key: string) => void;
   gpuDevices?: () => string[];
+  // Whether the host has a usable /dev/kvm, checked per launch.
+  kvm?: () => boolean;
   desktop?: () => DesktopSockets;
   // The image the sound server runs from, built if it has to be.
   soundImage?: () => Promise<string>;
@@ -381,6 +387,7 @@ export class LiveRevisionManager {
   declare emitStatus: LiveRevisionOptions['emit'];
   declare waitForPort: LiveRevisionOptions['waitForPort'];
   declare gpuDevices: () => string[];
+  declare kvm: () => boolean;
   declare desktop: () => DesktopSockets;
   declare soundImage: (() => Promise<string>) | null;
   declare soundLatencyMs: () => number;
@@ -397,6 +404,7 @@ export class LiveRevisionManager {
       waitForPort,
       release = (_key: string) => {},
       gpuDevices = (): string[] => [],
+      kvm = () => fs.existsSync(KVM_DEVICE),
       desktop = () => desktopSockets(),
       soundImage,
       soundLatencyMs = () => 20,
@@ -412,6 +420,7 @@ export class LiveRevisionManager {
     // settings, read per launch (a function, not a snapshot) so switching a GPU
     // on reaches the next launch.
     this.gpuDevices = gpuDevices;
+    this.kvm = kvm;
     // Hand the host port back to the pool when a live revision is collected —
     // the reservation outlives the container by design (so reopening keeps its
     // port), but not the image it belonged to.
@@ -564,8 +573,9 @@ export class LiveRevisionManager {
         // Any GPU the human passed through (Configuration → Agent settings),
         // which a Live Revision needs stated explicitly since it stays
         // unprivileged: `nvidia.com/gpu=all` or `/dev/dri`, the same devices the
-        // agent that wrote the revision worked with.
-        ...this.gpuDevices().flatMap((d) => ['--device', d]),
+        // agent that wrote the revision worked with. /dev/kvm as well, when the
+        // host has one (see deviceArgs).
+        ...this.deviceArgs(),
         '-e', `${src.archive ? 'DEMO_PORT' : 'LIVE_REVISION_PORT'}=${CONTAINER_PORT}`,
         // Host loopback, exactly as a live demo publishes: reachable from the
         // app's frame and the human's browser, and from nowhere else.
@@ -606,6 +616,18 @@ export class LiveRevisionManager {
     return { url, hostPort: src.hostPort, image, container, display: false };
   }
 
+  // The `--device` arguments every Live Revision container gets: the GPUs the
+  // human passed through, then /dev/kvm when the host has it. An agent's
+  // container is privileged and sees /dev/kvm without asking, so an emulator or
+  // VM the agent ran at hardware speed would otherwise boot without
+  // acceleration, or refuse to boot, in the Live Revision of the same code.
+  // Opening /dev/kvm needs no capability, only the node's file mode, so this
+  // grants nothing the `--cap-drop all` of a desktop program takes away.
+  deviceArgs() {
+    const devices = [...this.gpuDevices(), ...(this.kvm() ? [KVM_DEVICE] : [])];
+    return devices.flatMap((d) => ['--device', d]);
+  }
+
   // Whether the built image asks to run on the desktop (DISPLAY_LABEL). A value
   // other than `wayland` is refused rather than served on a port, since a
   // project that set the label meant something by it.
@@ -644,7 +666,7 @@ export class LiveRevisionManager {
         '--cap-drop', 'all',
         '--security-opt', 'no-new-privileges',
         '--shm-size', '1g',
-        ...this.gpuDevices().flatMap((d) => ['--device', d]),
+        ...this.deviceArgs(),
         '-v', `${desktop.wayland}:${DISPLAY_RUNTIME_DIR}/wayland-0`,
         '-e', `XDG_RUNTIME_DIR=${DISPLAY_RUNTIME_DIR}`,
         '-e', 'WAYLAND_DISPLAY=wayland-0',

@@ -158,6 +158,7 @@ test('a Live Revision gets the same GPU, beside the /dev/fuse it always has', as
       `INSERT INTO project (id,name,host_gitdir,created_at,updated_at) VALUES ('p1','app',?,?,?)`,
     )
     .run(dir, t, t);
+  orch.liveRevisions.kvm = () => false;
   ctl.reset();
 
   await orch.launchLiveRevision({ kind: 'codebase', projectId: 'p1', revision: sha });
@@ -165,5 +166,23 @@ test('a Live Revision gets the same GPU, beside the /dev/fuse it always has', as
   assert.deepEqual(devices(ctl.call('run')!), ['/dev/fuse', '/dev/dri']);
   // Still unprivileged: a GPU is a device, not a reason to widen the sandbox.
   assert.ok(!ctl.call('run')!.includes('--privileged'));
+  await orch.stop().catch(() => {});
+});
+
+test('a Live Revision gets /dev/kvm when the host has one', async () => {
+  const orch = await makeOrch({ gpuDevices: '/dev/dri' });
+  const { dir, sha } = repoWithLiveRevision();
+  const t = Date.now();
+  orch.db
+    .prepare(
+      `INSERT INTO project (id,name,host_gitdir,created_at,updated_at) VALUES ('p1','app',?,?,?)`,
+    )
+    .run(dir, t, t);
+  orch.liveRevisions.kvm = () => true;
+  ctl.reset();
+
+  await orch.launchLiveRevision({ kind: 'codebase', projectId: 'p1', revision: sha });
+
+  assert.deepEqual(devices(ctl.call('run')!), ['/dev/fuse', '/dev/dri', '/dev/kvm']);
   await orch.stop().catch(() => {});
 });

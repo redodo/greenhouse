@@ -552,6 +552,7 @@ async function desktopOrch() {
   const orch = await makeOrch();
   seedProject(orch, dir);
   orch.liveRevisions.desktop = () => DESKTOP;
+  orch.liveRevisions.kvm = () => true;
   orch.liveRevisions.soundImage = async () => 'greenhouse-agent-claude';
   return { orch, source: { kind: 'codebase', projectId: 'p1', revision: sha } as CodeSource };
 }
@@ -593,6 +594,8 @@ test('a labelled image runs on the desktop with no network and no port', async (
   assert.ok(program.includes('no-new-privileges'));
   assert.ok(!program.includes('-p'), 'no port is published');
   assert.ok(!program.includes('/dev/fuse'));
+  // Hardware virtualization, for an emulator run as the program.
+  assert.equal(program[program.indexOf('/dev/kvm') - 1], '--device');
   assert.ok(!program.some((a) => a.includes('LIVE_REVISION_PORT')));
 
   const status = orch.liveRevisionAvailability(source);
