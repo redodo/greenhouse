@@ -1,10 +1,9 @@
 import type { Task } from './env';
 
-// Two questions about a request's lifecycle that more than one surface asks: the
-// sidebar buckets rows by them (App.tsx's GROUPS), and the title bar's search
-// box filters on them as `is:done` and `is:abandoned` (request-query.ts). One
-// definition each, so a request counted as finished in one place is counted as
-// finished in the other.
+// Two questions about a request's lifecycle that the sidebar asks twice: once to
+// order its rows (App.tsx's inboxRank) and once to group them under headings
+// (GROUPS). One definition each, so a request ordered as finished is also listed
+// under the finished heading.
 
 // Integrated: the work reached the human's repository, as a new branch (Adopt)
 // or on the base branch itself (Merge to base).

@@ -7,7 +7,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import App from './App';
 import TitleBar from './TitleBar';
-import type { Config, Project, Task } from './env';
+import type { Config, Project, RequestSearchHit, Task } from './env';
 import { makeConfig, makeProject, makeSettings, makeTask } from './test-fixtures';
 
 function installApi(tasks: Task[], projects: Project[], config: Config) {
@@ -21,6 +21,27 @@ function installApi(tasks: Task[], projects: Project[], config: Config) {
     setTitleBarColors: vi.fn(),
     onFullScreen: vi.fn(() => () => {}),
     onEvent: vi.fn().mockReturnValue(() => {}),
+    // Opening a result mounts the request's review, which these cases never
+    // look at: left loading, rather than handed the catch-all's undefined.
+    getReview: vi.fn(() => new Promise(() => {})),
+    // The orchestrator's matching has its own tests (orchestrator/test/
+    // request-search.test.ts); this stands in for it with a title substring and
+    // the message text in MESSAGES, which is enough to tell what the box sends
+    // and what it does with the answer.
+    searchRequests: vi.fn(async (query: string, projectId: string | null) =>
+      tasks
+        .filter((t) => projectId === null || t.project_id === projectId)
+        .flatMap((t) => {
+          const word = query.toLowerCase();
+          const at = t.title.toLowerCase().indexOf(word);
+          if (at >= 0) return [{ id: t.id, titleMarks: [[at, at + word.length] as [number, number]] }];
+          const said = MESSAGES[t.id];
+          const saidAt = said?.toLowerCase().indexOf(word) ?? -1;
+          return saidAt >= 0
+            ? [{ id: t.id, snippet: said, titleMarks: [], snippetMarks: [[saidAt, saidAt + word.length] as [number, number]] }]
+            : [];
+        }),
+    ),
   };
   (window as unknown as { api: typeof api }).api = new Proxy(api, {
     get(target, prop: string) {
@@ -37,6 +58,7 @@ const TASKS = [
   makeTask({ id: 'bbb22222', title: 'Highlight the query', project_id: 'p1', lifecycle: 'MERGED', updated_at: 500 }),
   makeTask({ id: 'ccc33333', title: 'Speak the review aloud', project_id: 'p2', updated_at: 400 }),
 ];
+const MESSAGES: Record<string, string> = { aaa11111: 'Paint the query term by term under the caret' };
 const PROJECTS = [makeProject({ id: 'p1', name: 'Greenhouse' }), makeProject({ id: 'p2', name: 'Orchid & Oak' })];
 
 const renderWindow = (): void => {
@@ -97,30 +119,27 @@ describe('the title bar search box', () => {
     expect(document.querySelector('.titlebar-title')).toBeTruthy();
   });
 
-  it('opens on Ctrl+Space with the current project quoted, and the caret after it', async () => {
+  it('opens empty on Ctrl+Space, listing the current project by recency', async () => {
     renderWindow();
     await waitFor(() => expect(screen.getByText('Highlight the query')).toBeTruthy());
 
     pressChord();
-    expect(box().value).toBe('project:"Greenhouse" ');
+    expect(box().value).toBe('');
     expect(document.activeElement).toBe(box());
-    expect(box().selectionStart).toBe('project:"Greenhouse" '.length);
-    // The project's own requests, most recently active first.
     expect(rows()).toEqual(['Highlight the query', 'Search box in the title bar']);
   });
 
-  // At rest the strip reads as a prompt: the box holds nothing, and clicking it
-  // is the other way to the same query the chord opens with.
+  // At rest the strip reads as a prompt: the box holds nothing, and it is
+  // emptied again when it is left.
   it('is empty until it is taken up, and empty again once it is left', async () => {
     renderWindow();
     await waitFor(() => expect(screen.getByText('Highlight the query')).toBeTruthy());
     expect(box().value).toBe('');
     expect(box().placeholder).toBe('Search requests');
 
-    fireEvent.focus(box());
-    await waitFor(() => expect(box().value).toBe('project:"Greenhouse" '));
-
-    type('project:"Greenhouse" search');
+    box().focus();
+    type('search');
+    await waitFor(() => expect(rows()).toEqual(['Search box in the title bar']));
     // Left the way a click elsewhere in the page leaves it: the focus moves off
     // the field (a bare blur event with the field still active is what the
     // window losing the focus looks like, which is the case further down).
@@ -137,14 +156,14 @@ describe('the title bar search box', () => {
     renderWindow();
     await waitFor(() => expect(screen.getByText('Highlight the query')).toBeTruthy());
     pressChord();
-    type('project:"Greenhouse" search');
-    expect(rows()).toEqual(['Search box in the title bar']);
+    type('search');
+    await waitFor(() => expect(rows()).toEqual(['Search box in the title bar']));
 
     // A window blur leaves the field as the document's active element; only the
     // focus moving elsewhere in the page takes that away first.
     box().focus();
     fireEvent.blur(box());
-    expect(box().value).toBe('project:"Greenhouse" search');
+    expect(box().value).toBe('search');
     expect(rows()).toEqual(['Search box in the title bar']);
   });
 
@@ -163,14 +182,15 @@ describe('the title bar search box', () => {
     renderWindow();
     await waitFor(() => expect(screen.getByText('Highlight the query')).toBeTruthy());
     pressChord();
-    type('project:"Greenhouse" search');
+    type('search');
+    await waitFor(() => expect(rows()).toEqual(['Search box in the title bar']));
     box().focus();
     fireEvent.blur(box());
     const screenX = Object.getOwnPropertyDescriptor(window, 'screenX');
     Object.defineProperty(window, 'screenX', { value: 160, configurable: true });
     try {
       fireEvent.focus(box());
-      expect(box().value).toBe('project:"Greenhouse" search');
+      expect(box().value).toBe('search');
       expect(rows()).toEqual(['Search box in the title bar']);
     } finally {
       if (screenX) Object.defineProperty(window, 'screenX', screenX);
@@ -178,32 +198,14 @@ describe('the title bar search box', () => {
     }
   });
 
-  it('paints the qualifier and its value apart, and marks one nobody filters on', async () => {
-    renderWindow();
-    await waitFor(() => expect(screen.getByText('Highlight the query')).toBeTruthy());
-    pressChord();
-
-    type('status:merged ratio:2');
-    const keys = [...document.querySelectorAll('.tbs-paint .tbs-key')];
-    const values = [...document.querySelectorAll('.tbs-paint .tbs-val')];
-    expect(keys.map((k) => k.textContent)).toEqual(['status:', 'ratio:']);
-    expect(values.map((v) => v.textContent)).toEqual(['merged', '2']);
-    // `ratio:` is nobody's qualifier, and only that half of the term is marked.
-    expect(keys[0].className).not.toContain('tbs-bad');
-    expect(keys[1].className).toContain('tbs-bad');
-    expect(values[1].className).not.toContain('tbs-bad');
-    // The paint holds the query character for character, or it would slide out
-    // of line with the text in the field above it.
-    expect(document.querySelector('.tbs-paint')?.textContent).toBe('status:merged ratio:2');
-  });
-
   it('filters as you type and opens the picked request in this window', async () => {
     renderWindow();
     await waitFor(() => expect(screen.getByText('Highlight the query')).toBeTruthy());
     pressChord();
 
-    type('project:"Greenhouse" search');
-    expect(rows()).toEqual(['Search box in the title bar']);
+    type('search');
+    await waitFor(() => expect(rows()).toEqual(['Search box in the title bar']));
+    expect(window.api.searchRequests).toHaveBeenLastCalledWith('search', 'p1');
 
     fireEvent.keyDown(box(), { key: 'Enter' });
     await waitFor(() => expect(openRow()).toBe('Search box in the title bar'));
@@ -211,33 +213,45 @@ describe('the title bar search box', () => {
     expect(document.querySelector('.tbs-results')).toBeNull();
   });
 
-  // What the human asked for after the first round: with the caret in a
-  // qualifier's value, the list is that qualifier's values rather than requests.
-  it('offers the projects while a project: value is typed, and writes the pick into the query', async () => {
+  // A request found by its conversation rather than its title says why it is
+  // in the list.
+  it('quotes the message text that matched under a title that did not', async () => {
     renderWindow();
     await waitFor(() => expect(screen.getByText('Highlight the query')).toBeTruthy());
     pressChord();
 
-    type('project:');
-    expect(rows()).toEqual(['Greenhouse', 'Orchid & Oak']);
-
-    fireEvent.keyDown(box(), { key: 'ArrowDown' });
-    fireEvent.keyDown(box(), { key: 'Enter' });
-    // Quoted because the name has a space in it, and the list goes back to
-    // being the requests that query finds.
-    await waitFor(() => expect(box().value).toBe('project:"Orchid & Oak" '));
-    await waitFor(() => expect(rows()).toEqual(['Speak the review aloud']));
+    type('caret');
+    await waitFor(() => expect(rows()).toEqual(['Search box in the title bar']));
+    expect(document.querySelector('.tbs-row .tbs-snippet')?.textContent).toBe(MESSAGES.aaa11111);
+    expect(document.querySelector('.tbs-row .tbs-snippet .tbs-mark')?.textContent).toBe('caret');
   });
 
-  it('offers the statuses the requests actually have, most used first', async () => {
+  it('highlights the words the orchestrator marked in a title', async () => {
     renderWindow();
     await waitFor(() => expect(screen.getByText('Highlight the query')).toBeTruthy());
     pressChord();
 
-    type('status:');
-    expect(rows()).toEqual(['awaiting_review', 'merged']);
-    type('status:me');
-    expect(rows()).toEqual(['merged']);
+    type('box');
+    await waitFor(() => expect(rows()).toEqual(['Search box in the title bar']));
+    expect([...document.querySelectorAll('.tbs-row .tbs-title .tbs-mark')].map((m) => m.textContent)).toEqual(['box']);
+  });
+
+  // An answer the orchestrator sends after a newer keystroke is the answer to
+  // a query the box no longer holds.
+  it('drops an answer that arrives after a newer query was typed', async () => {
+    renderWindow();
+    await waitFor(() => expect(screen.getByText('Highlight the query')).toBeTruthy());
+    let answerFirst: (r: RequestSearchHit[]) => void = () => {};
+    vi.mocked(window.api.searchRequests).mockImplementationOnce(
+      () => new Promise((resolve) => (answerFirst = resolve)),
+    );
+    pressChord();
+
+    type('high');
+    type('search');
+    await waitFor(() => expect(rows()).toEqual(['Search box in the title bar']));
+    await act(async () => answerFirst([{ id: 'bbb22222', titleMarks: [] }]));
+    expect(rows()).toEqual(['Search box in the title bar']);
   });
 
   it('steps through the results with the arrow keys', async () => {
@@ -250,18 +264,45 @@ describe('the title bar search box', () => {
     await waitFor(() => expect(openRow()).toBe('Search box in the title bar'));
   });
 
-  // The box searches every project, so a result can be somewhere the window is
-  // not: opening it goes there rather than selecting a row nothing shows.
-  it('switches project for a result from another one', async () => {
+  // "Current project" is on by default; turned off, the box searches every
+  // project, and a result can be somewhere the window is not: opening it goes
+  // there rather than selecting a row nothing shows.
+  it('searches every project with Current project off, and switches project for a result', async () => {
     renderWindow();
     await waitFor(() => expect(screen.getByText('Highlight the query')).toBeTruthy());
     pressChord();
 
     type('aloud');
-    expect(rows()).toEqual(['Speak the review aloud']);
+    await waitFor(() => expect(screen.getByText('No requests match')).toBeTruthy());
+    const toggle = screen.getByRole('button', { name: 'Current project' });
+    expect(toggle.getAttribute('aria-pressed')).toBe('true');
+
+    fireEvent.click(toggle);
+    expect(toggle.getAttribute('aria-pressed')).toBe('false');
+    // The caret stays in the field, so typing goes on where it was.
+    expect(document.activeElement).toBe(box());
+    await waitFor(() => expect(rows()).toEqual(['Speak the review aloud']));
+    expect(window.api.searchRequests).toHaveBeenLastCalledWith('aloud', null);
+    expect(document.querySelector('.tbs-row .tbs-project')?.textContent).toBe('Orchid & Oak');
+
     fireEvent.keyDown(box(), { key: 'Enter' });
     await waitFor(() => expect(openRow()).toBe('Speak the review aloud'));
     expect(document.querySelector('.project-item.active')?.getAttribute('aria-label')).toBe('Orchid & Oak');
+  });
+
+  it('lists every project by recency when Current project is off and nothing is typed', async () => {
+    renderWindow();
+    await waitFor(() => expect(screen.getByText('Highlight the query')).toBeTruthy());
+    pressChord();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Current project' }));
+    expect(rows()).toEqual(['Highlight the query', 'Speak the review aloud', 'Search box in the title bar']);
+    // Every row names its project, the current one's included.
+    expect([...document.querySelectorAll('.tbs-row .tbs-project')].map((p) => p.textContent)).toEqual([
+      'Greenhouse',
+      'Orchid & Oak',
+      'Greenhouse',
+    ]);
   });
 
   it('says so when nothing matches, and closes on Escape', async () => {
@@ -269,9 +310,9 @@ describe('the title bar search box', () => {
     await waitFor(() => expect(screen.getByText('Highlight the query')).toBeTruthy());
     pressChord();
 
-    type('project:"Greenhouse" nothing here');
+    type('nothing here');
+    await waitFor(() => expect(screen.getByText('No requests match')).toBeTruthy());
     expect(rows()).toEqual([]);
-    expect(screen.getByText('No requests match')).toBeTruthy();
 
     fireEvent.keyDown(box(), { key: 'Escape' });
     await waitFor(() => expect(document.querySelector('.tbs-results')).toBeNull());

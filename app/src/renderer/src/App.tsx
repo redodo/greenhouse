@@ -255,7 +255,7 @@ function RailProject({
 
 // Active requests first, adopted/merged ones below them, given-up ones last of
 // all; each group stays newest-first by updated_at. isResolved/isAbandoned are
-// lifecycle.ts's, shared with the title bar's search box; abandoned is checked
+// defined in lifecycle.ts, shared with GROUPS below; abandoned is checked
 // *before* needsAttention everywhere below, since a request abandoned while it
 // was waiting on the human keeps `is_waiting_on_user` and "needs you" is exactly what
 // it no longer does.

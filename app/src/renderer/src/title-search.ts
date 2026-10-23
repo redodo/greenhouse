@@ -8,10 +8,11 @@ import type { Project, Task } from './env';
 // as props. One window is one JavaScript realm holding at most one App, so there
 // is one publication per window and nothing has to be keyed by anything.
 
-/** What the box needs from App: the requests to search, the projects they
-    belong to (a request's own row does not hold its project's name, which
-    `project:` filters on), which project is selected (the query the box opens
-    with names it), and how to open a result. */
+/** What the box needs from App: the requests it lists, the projects they
+    belong to (a request's own row does not hold its project's name, which a
+    result from another project is labelled with), which project is selected
+    (the "Current project" toggle limits the search to it), and how to open a
+    result. */
 export type SearchControls = {
   tasks: Record<string, Task>;
   projects: Record<string, Project>;

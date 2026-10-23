@@ -400,6 +400,26 @@ export function SearchIcon(): React.ReactElement {
   );
 }
 
+// A check mark: the "on" mark of a toggle such as the title bar search's
+// "Current project". Drawn in currentColor, so it takes the label's colour.
+export function CheckIcon(): React.ReactElement {
+  return (
+    <svg
+      viewBox="0 0 16 16"
+      width="11"
+      height="11"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M3 8.5 6.5 12 13 4.5" />
+    </svg>
+  );
+}
+
 // Folder-picker button icon, used next to path inputs to open the OS directory
 // chooser. Also the Codebase tree's collapsed-directory glyph.
 export function FolderIcon(): React.ReactElement {

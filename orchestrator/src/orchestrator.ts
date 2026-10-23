@@ -129,6 +129,7 @@ import {
   storedAttachmentNames,
 } from './attachments.ts';
 import { buildRequestIndex, excerpt } from './request-index.ts';
+import { prepareMessages, rankRequests, type PreparedText, type SearchResult } from './request-search.ts';
 import {
   fetchPrObjects,
   githubRepoFor,
@@ -1019,6 +1020,7 @@ export class Orchestrator extends EventEmitter {
   declare loginProc: any;
   declare codexLoginProc: any;
   declare baseCommitIndexes: Map<string, any>;
+  declare searchTexts: Map<string, { count: number; messages: PreparedText }>;
   declare cloneReadyTimeoutMs: number;
 
   // How to construct one. `openDb` is async (Kysely's migrator executes through
@@ -1071,7 +1073,9 @@ export class Orchestrator extends EventEmitter {
     // tree's in-flight search, so a newer real-time search kills the rg still
     // running for the last one — see searchTree.
     this.searchAborters = new Map();
-    // taskId -> pending auto-stop timer for a launched-but-unattended live
+    // taskId -> its messages prepared for the title bar's search, and how many
+    // messages that was built from. See searchRequests.
+    this.searchTexts = new Map();
     // taskId -> pending idle-stop timer for a container frozen between turns.
     // See scheduleContainerIdleStop: the freeze keeps a whole container
     // resident, so it needs a bound.
@@ -6157,6 +6161,46 @@ export class Orchestrator extends EventEmitter {
       /* not fatal — see above */
     }
   }
+
+  // The title bar's search box (app TitleBarSearch.tsx): the requests whose
+  // title and messages match `query`, best first (src/request-search.ts says
+  // how), in one project or, with `projectId` null, in all of them.
+  //
+  // Preparing a request's messages for matching (building the set of their
+  // words) costs about twice what the matching itself does, and a search runs
+  // on every keystroke, so the prepared text is kept per request. Message bodies are never edited once written and messages are
+  // never deleted on their own, so the number of a request's messages tells
+  // whether its entry is current, and the query that counts them reads no
+  // bodies.
+  searchRequests({ query, projectId }: { query: string; projectId: string | null }): SearchResult[] {
+    let tasks = q.selectFrom('task')
+      .select((eb) => [
+        'task.id', 'task.title', 'task.updated_at',
+        eb.selectFrom('message').select((m) => m.fn.countAll<number>().as('n'))
+          .whereRef('message.task_id', '=', 'task.id').where('message.body', '!=', '').as('count'),
+      ]);
+    if (projectId) tasks = tasks.where('task.project_id', '=', projectId);
+    const rows = this.db.all(tasks) as { id: string; title: string; updated_at: number; count: number }[];
+    const stale = rows.filter((r) => this.searchTexts.get(r.id)?.count !== r.count).map((r) => r.id);
+    if (stale.length) {
+      const bodies = new Map<string, string[]>(stale.map((id) => [id, []]));
+      for (const m of this.db.all(
+        q.selectFrom('message').select(['task_id', 'body'])
+          .where('task_id', 'in', stale).where('body', '!=', '').orderBy('created_at'),
+      )) bodies.get(m.task_id)!.push(m.body);
+      for (const [id, list] of bodies) {
+        this.searchTexts.set(id, { count: list.length, messages: prepareMessages(list) });
+      }
+    }
+    // A search across every project sees every request, so it is where the
+    // entries of deleted requests are dropped.
+    if (!projectId && this.searchTexts.size > rows.length) {
+      const live = new Set(rows.map((r) => r.id));
+      for (const id of this.searchTexts.keys()) if (!live.has(id)) this.searchTexts.delete(id);
+    }
+    return rankRequests(query, rows.map((r) => ({ ...r, messages: this.searchTexts.get(r.id)!.messages })));
+  }
+
 
   // The base branch's FIRST-PARENT commits, newest first, plus the positions to
   // slice it by — from ONE `git log` of the host repo rather than a `rev-list`

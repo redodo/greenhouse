@@ -502,6 +502,17 @@ export type LiveRevisionStatus = {
   display?: boolean;
 };
 
+// One request the title bar's search box found (orchestrator/src/request-search.ts
+// SearchResult): its id, the message text that matched when its title did not,
+// and where the query's words are in the title and in that text, as [start, end)
+// offsets for the row to highlight.
+export type RequestSearchHit = {
+  id: string;
+  snippet?: string;
+  titleMarks: [number, number][];
+  snippetMarks?: [number, number][];
+};
+
 export type Task = {
   id: string;
   title: string;
@@ -872,6 +883,8 @@ declare global {
       onFullScreen(cb: (on: boolean) => void): () => void;
       listTasks(): Promise<Task[]>;
       getTask(id: string): Promise<Task | undefined>;
+      // The title bar's search box (orchestrator/src/request-search.ts).
+      searchRequests(query: string, projectId: string | null): Promise<RequestSearchHit[]>;
       getConfig(): Promise<Config>;
       saveSettings(patch: Partial<AppSettings>): Promise<Config>;
       saveTaskScroll(

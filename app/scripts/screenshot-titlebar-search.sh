@@ -2,25 +2,27 @@
 # Headless capture of the title bar's search box (TitleBarSearch.tsx): the real
 # app under Xvfb, driven over the DevTools protocol the same way
 # scripts/screenshot-row-context-menu.sh drives it, because what the box shows is
-# the requests the orchestrator serves and no static harness holds those.
+# the requests the orchestrator serves and searches, and no static harness holds
+# those.
 #
 # Two app launches against a throwaway HOME, as that script does: the first
 # creates a couple of projects and their requests through the real
-# `window.api`, then the lifecycles, unread flags and timestamps that make the
-# list worth searching are written straight into the scratch SQLite database
-# (nothing else sets them without an agent and a container), and the second
-# launch is the one that is filmed.
+# `window.api`, then the lifecycles, unread flags, timestamps and conversations
+# that make the list worth searching are written straight into the scratch
+# SQLite database (nothing else sets them without an agent and a container), and
+# the second launch is the one that is filmed.
 #
-# The sequence: the strip at rest → Ctrl+Space (the box opens holding
-# `project:"<project>"`, the project's requests under it, newest first) → a
-# qualifier typed (its values are offered, and one is picked with the arrow keys)
-# → the arrow keys and Enter again (the request opens in this window).
+# The sequence: the strip at rest → Ctrl+Space (the box opens empty, the current
+# project's requests under it, newest first) → a word typed that one request's
+# title holds and another's conversation does (the second row quotes the
+# message) → "Current project" turned off (the other project's match joins the
+# list) → the arrow keys and Enter (the request opens in this window).
 #
 # Output ending in .gif is that whole sequence (needs ffmpeg); otherwise a PNG of
 # the open box. Always also writes, from the same captured frames:
 #   <out>-rest.png    the strip with the box unfocused (2x crop)
-#   <out>-values.png  the box mid-qualifier, its values under it (2x crop)
 #   <out>-open.png    the box holding a query, its results under it (2x crop)
+#   <out>-all.png     the same query with "Current project" off (2x crop)
 #   <out>-window.png  the whole window with that list open
 #
 # Usage: scripts/screenshot-titlebar-search.sh [output.gif|output.png]
@@ -110,8 +112,9 @@ kill -9 -- "-$ELECTRON_PID" 2>/dev/null || true
 sleep 1
 
 # What an install looks like after a few weeks: a spread of lifecycles, one
-# request still running, one unread, and activity timestamps far enough apart
-# that "most recently active first" is a visible order rather than a claim.
+# request still running, one unread, activity timestamps far enough apart that
+# "most recently active first" is a visible order rather than a claim, and a
+# conversation for each, which is the other half of what the box searches.
 HOME="$TMPHOME" node --experimental-sqlite --input-type=module <<'EOF'
 import { DatabaseSync } from 'node:sqlite';
 import path from 'node:path';
@@ -129,8 +132,18 @@ const state = {
   Move: { lifecycle: 'AWAITING_REVIEW', ago: 60 * 3 },
   Retire: { lifecycle: 'MERGED', ago: 60 * 24 * 3 },
 };
+// One request in each project whose conversation, not its title, mentions the
+// word the capture types.
+const said = {
+  Keep: 'The sticky header jumps when the review is scrolled past the first file. The diff search box should stay put too.',
+  Move: 'Moved the roles. The admin search box now lists the new entitlement first.',
+};
 const update = db.prepare(
   `UPDATE task SET lifecycle=?, run_state=?, unread=?, updated_at=?, created_at=? WHERE id=?`,
+);
+const message = db.prepare(
+  `INSERT INTO message (id, task_id, author, kind, body, payload, turn_id, created_at)
+   VALUES (?, ?, ?, ?, ?, NULL, NULL, ?)`,
 );
 for (const row of rows) {
   const key = Object.keys(state).find((k) => row.title.startsWith(k));
@@ -138,6 +151,8 @@ for (const row of rows) {
   const s = state[key];
   const when = Date.now() - s.ago * 60_000;
   update.run(s.lifecycle, s.run_state ?? 'idle', s.unread ?? 0, when, when - 3_600_000, row.id);
+  message.run(`${row.id.slice(0, 4)}rq`, row.id, 'human', 'request', `${row.title}.`, when - 3_600_000);
+  if (said[key]) message.run(`${row.id.slice(0, 4)}sb`, row.id, 'agent', 'submission', said[key], when);
 }
 console.log('seeded', rows.length, 'requests');
 EOF
@@ -173,23 +188,22 @@ await run(async (page) => {
   console.log('found:', await results());
   await page.wait(1400);
 
-  // Typed a character at a time, which is what the painting has to keep up with.
-  for (const ch of 'status:') {
+  // Typed a character at a time, as the list filters on every keystroke.
+  for (const ch of 'search box') {
     await page.insertText(ch);
     await page.wait(90);
   }
-  // The caret is in a qualifier's value now, so the list offers that
-  // qualifier's values: pick one with the arrow keys and it is written in.
-  await page.waitFor(`!!document.querySelector('.tbs-row .tbs-count')`, { what: 'the value list' });
-  const tValues = Date.now();
-  console.log('values offered:', await results());
-  await page.wait(1500);
-  await page.press('ArrowDown', 'ArrowDown', 40);
-  await page.wait(700);
-  await page.press('Enter', 'Enter', 13);
-  await page.wait(1500);
+  await page.waitFor(`!!document.querySelector('.tbs-row .tbs-snippet')`, { what: 'a message match' });
   const tOpen = Date.now();
-  console.log('narrowed to:', await query(), '->', await results());
+  console.log('found:', await results());
+  await page.wait(1800);
+
+  // Every project: the other project's request whose conversation mentions it
+  // joins the list.
+  await page.clickSel('.tbs-scope');
+  await page.waitFor(`document.querySelectorAll('.tbs-row').length === 3`, { what: 'every project searched' });
+  console.log('across projects:', await results());
+  await page.wait(1800);
 
   await page.press('ArrowDown', 'ArrowDown', 40);
   await page.wait(900);
@@ -214,29 +228,27 @@ await run(async (page) => {
   // `at`, not a bare instant: both are held states, and the screencast only
   // pushes a frame when something recomposites (see cdp.mjs).
   cast.save(`${process.env.OUTBASE}-window.png`, cast.at(tOpen));
-  cast.save(`${process.env.OUTBASE}-values-full.png`, cast.at(tValues + 800));
   console.log('captured', cast.frames.length, 'screencast frames');
 
   // The stills are crops of the strip and of the box with a list under it, at
   // 2x: the box is 24px tall in a 1280px-wide window, which is unreadable in a
-  // whole-window shot of it.
+  // whole-window shot of it. The request opened above is the other project's,
+  // so the window goes back to the first one, whose list the toggle limits the
+  // search to.
+  await page.clickSel('.rail-projects [aria-label="Greenhouse"]');
+  await page.wait(600);
   await ctrlSpace(page);
   await page.waitFor(`!!document.querySelector('.tbs-results')`, { what: 'the results list again' });
-  await page.insertText('is:');
-  await page.waitFor(`!!document.querySelector('.tbs-row .tbs-count')`, { what: 'the value list again' });
+  // The toggle keeps its state for the window, so this opens with it still off.
+  await page.insertText('search box');
+  await page.waitFor(`document.querySelectorAll('.tbs-row').length === 3`, { what: 'every project again' });
   await page.wait(400);
-  await page.shot(`${process.env.OUTBASE}-values.png`, {
+  await page.shot(`${process.env.OUTBASE}-all.png`, {
     clip: await page.clipOfAll(['.titlebar-search', '.tbs-results'], { pad: 14, scale: 2 }),
   });
-  await page.insertText('unread status:merged');
-  await page.evalJs(`(() => {
-    // Past the end of the last term, so the list is the requests again rather
-    // than the values of the qualifier the caret would otherwise be inside.
-    const el = document.querySelector('.tbs-input');
-    el.setSelectionRange(el.value.length, el.value.length);
-    el.dispatchEvent(new Event('select', { bubbles: true }));
-  })()`);
-  await page.wait(500);
+  await page.clickSel('.tbs-scope');
+  await page.waitFor(`document.querySelectorAll('.tbs-row').length === 2`, { what: 'the current project again' });
+  await page.wait(400);
   await page.shot(`${process.env.OUTBASE}-open.png`, {
     clip: await page.clipOfAll(['.titlebar-search', '.tbs-results'], { pad: 14, scale: 2 }),
   });

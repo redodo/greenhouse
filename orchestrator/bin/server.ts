@@ -104,6 +104,7 @@ const handlers = {
   // listTasks.
   listTasks: () => orch.listAppTaskRows(),
   getTask: ({ id }: { id: string }) => orch.appTaskRow(orch.requireTask(id)),
+  searchRequests: (args: Parameters<Orchestrator['searchRequests']>[0]) => orch.searchRequests(args),
   getConfig: () => orch.getConfig(),
   saveSettings: (args: Parameters<Orchestrator['saveSettings']>[0]) => orch.saveSettings(args),
   saveTaskScroll: ({ taskId, tab, scrollTop }: { taskId: string; tab: Parameters<Orchestrator['saveTaskScroll']>[1]; scrollTop: number }) =>

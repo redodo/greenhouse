@@ -85,6 +85,11 @@ type PickedImage = { name: string; type: string; bytes: Uint8Array<ArrayBuffer> 
 const api = {
   listTasks: () => ipcRenderer.invoke('orchestrator:cmd', 'listTasks', {}),
   getTask: (id: string) => ipcRenderer.invoke('orchestrator:cmd', 'getTask', { id }),
+  // The title bar's search box: matching request ids, best first, each with the
+  // message text that matched when its title did not and where the query's
+  // words are in both. `projectId` null searches every project.
+  searchRequests: (query: string, projectId: string | null) =>
+    ipcRenderer.invoke('orchestrator:cmd', 'searchRequests', { query, projectId }),
   getConfig: () => ipcRenderer.invoke('orchestrator:cmd', 'getConfig', {}),
   saveSettings: (patch: Record<string, string>) =>
     ipcRenderer.invoke('orchestrator:cmd', 'saveSettings', patch),

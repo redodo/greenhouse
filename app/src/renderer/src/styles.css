@@ -1178,14 +1178,19 @@ html[data-fullscreen] {
   --row-hover: #e4e4e4;
   --row-selected: #d2d2d2;
 }
-::selection {
-  background: #773300; /* vim Visual */
-  color: unset;
+/* The selection colour, as a property so that a highlight meant to read as
+   selected text (the title bar search's matches, .tbs-mark) uses the same one. */
+:root {
+  --selection-bg: #773300; /* vim Visual */
 }
 /* Light mode: the dark vim-Visual selection reads as a heavy near-black blot on
    the light surfaces. Swap to a soft amber wash with dark text instead. */
-[data-mode='light'] ::selection {
-  background: #f6d9a6;
+[data-mode='light'] {
+  --selection-bg: #f6d9a6;
+}
+::selection {
+  background: var(--selection-bg);
+  color: unset;
 }
 
 /* Light mode: remap the diff/code syntax highlighting. The imported hljs theme
@@ -1595,54 +1600,18 @@ body {
   flex: 0 0 auto;
   color: var(--muted);
 }
-/* The field is two layers: the query painted term by term, and a transparent
-   input over it holding the caret and the selection. They must agree on every
-   metric that decides where a character lands (font, size, line height, padding,
-   white space), or the paint slides out of line with what is being typed. */
-.tbs-field {
-  position: relative;
+.tbs-input {
   flex: 1 1 auto;
   min-width: 0;
   height: 100%;
-}
-.tbs-paint,
-.tbs-input {
-  position: absolute;
-  inset: 0;
-  width: 100%;
   margin: 0;
   padding: 0;
   border: 0;
+  border-radius: 0;
   background: none;
+  color: var(--text);
   font: inherit;
   font-size: 12px;
-  line-height: 22px;
-  white-space: pre;
-  overflow: hidden;
-}
-.tbs-paint {
-  color: var(--text);
-  pointer-events: none;
-}
-/* Transparent rather than hidden: the caret and the selection highlight are the
-   input's, and they have to fall on the characters the paint layer shows. The
-   selected run is repainted by the ::selection rule below. */
-.tbs-input {
-  color: transparent;
-  caret-color: var(--text);
-  border-radius: 0;
-}
-/* The app-wide ::selection background is opaque and the input is stacked over
-   the paint layer, so a selection here hides the very characters it covers: the
-   `color: unset` in that rule resolves to this input's own transparent colour.
-   Give the selected run a real colour instead of changing the background, which
-   stays the one selection colour every other field uses. The qualifier accent is
-   dropped for the length of the selection, since the character the input paints
-   is what the selection background has to be legible against: --text is at worst
-   4.68:1 on the dark selection and 5.26:1 on the light one, across all 28
-   palettes. */
-.tbs-input::selection {
-  color: var(--text);
 }
 .tbs-input::placeholder {
   color: var(--muted);
@@ -1652,30 +1621,6 @@ body {
   border: 0;
   box-shadow: none; /* the app-wide input focus edge; this box paints its own */
 }
-/* One term of the query. The qualifier reads in the accent color and its value
-   in the text color, so `project:` and what it was given are told apart at a
-   glance; a plain word is left as ordinary text, since searching the title is
-   what the box does when nothing else was asked for. Colour and nothing else:
-   the accent is 4.50:1 on --panel2 at its worst across the 28 palettes
-   (scripts/check-contrast.sh --tokens), which is AA for small text with nothing
-   to spare, so a wash behind these to mark them as terms would take them under
-   it. */
-.tbs-key {
-  color: var(--accent);
-}
-.tbs-val {
-  color: var(--text);
-}
-/* A qualifier nobody filters on, or a value outside a closed set (`is:runing`).
-   Both still search the title, so this says "not the filter you meant" rather
-   than "no results". The underline is what says it where the colour cannot: at
-   9 to 13px the error red and the accent are not far apart, and one of the two
-   is not a colour anyone reads as an error on its own. */
-.tbs-bad {
-  color: var(--status-error);
-  text-decoration: underline wavy currentColor 1px;
-  text-underline-offset: 2px;
-}
 .tbs-chord {
   flex: 0 0 auto;
   padding: 0 4px;
@@ -1684,6 +1629,40 @@ body {
   color: var(--muted);
   font-size: 10px;
   line-height: 15px;
+}
+/* "Current project": whether the search is limited to the selected project.
+   On is a filled button with a check mark (CheckIcon) before the label, off an
+   outlined one, so the state does not rest on colour alone. The label on the
+   fill is --bg rather than white: white on the accent is 1.43:1 in the
+   high-contrast dark palette, --bg on it at worst 5.13:1 across the 28
+   palettes (scripts/check-contrast.sh --tokens). */
+.tbs-scope {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 18px;
+  padding: 0 7px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  font-size: 11px;
+  line-height: 16px;
+  cursor: pointer;
+}
+/* `:not(:disabled)` is there for specificity: it outranks the global button
+   hover rule, which would otherwise give the off state the on state's edge. */
+.tbs-scope:hover:not(:disabled) {
+  border-color: var(--muted);
+  color: var(--text);
+}
+.tbs-scope[aria-pressed='true'],
+.tbs-scope[aria-pressed='true']:hover:not(:disabled) {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--bg);
 }
 /* The results, rendered into document.body: the strip clips its own overflow, so
    a list drawn inside it would be cut off at the strip's bottom edge. Just under
@@ -1703,14 +1682,18 @@ body {
   transform-origin: top center;
   animation: popover-in 120ms var(--m3-emphasized-decelerate);
 }
+/* Top-aligned, so that on a row with a quoted message the dot, the project and
+   the time stay on the title's line. Every part of the first line has the same
+   16px line height for that, and the dot is centred within it. */
 .tbs-row {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 8px;
   padding: 5px 8px;
   border-radius: 6px;
   color: var(--text);
   font-size: 12px;
+  line-height: 16px;
   cursor: pointer;
 }
 .tbs-row.active {
@@ -1719,30 +1702,39 @@ body {
 .tbs-row .dot {
   width: 8px;
   height: 8px;
+  margin-top: 4px;
   border-radius: 50%;
   flex: 0 0 8px;
 }
-.tbs-title {
+.tbs-text {
+  display: flex;
+  flex-direction: column;
   flex: 1 1 auto;
+  min-width: 0;
+}
+.tbs-title,
+.tbs-snippet {
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
 }
-.tbs-project,
-.tbs-when,
-.tbs-count {
-  flex: 0 0 auto;
+/* The message text that matched, under a title that did not, so the row says
+   why it is in the list. */
+.tbs-snippet {
   color: var(--muted);
   font-size: 11px;
 }
-/* A value row's `qualifier:`, so a list of values says what it is a list of on
-   every line rather than only in the box above it. Fixed to the same colour and
-   font as the paint layer's, which is what the value is about to be written
-   into. */
-.tbs-row .tbs-key {
+/* A word of the query in a result, in the selection colour, as the human asked:
+   it reads as the text the query picked out. */
+.tbs-mark {
+  background: var(--selection-bg);
+  color: inherit;
+  border-radius: 2px;
+}
+.tbs-project,
+.tbs-when {
   flex: 0 0 auto;
-  font-family: var(--font-mono);
-  font-variant-ligatures: var(--mono-ligatures);
+  color: var(--muted);
   font-size: 11px;
 }
 .tbs-empty {
@@ -1750,21 +1742,12 @@ body {
   color: var(--muted);
   font-size: 12px;
 }
-/* What else can be typed, which is the whole of this box's discoverability now
-   that there is no filter interface to read the options off. */
-.tbs-hint {
-  display: flex;
-  justify-content: space-between;
-  gap: 12px;
+.tbs-more {
   margin-top: 4px;
   padding: 5px 8px 1px;
   border-top: 1px solid var(--border);
   color: var(--muted);
   font-size: 11px;
-}
-.tbs-hint-keys {
-  font-family: var(--font-mono);
-  font-variant-ligatures: var(--mono-ligatures);
 }
 
 /* layout: nav rail + sidebar + detail */
