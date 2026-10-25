@@ -11,6 +11,8 @@ import { renderSheetMarkdown } from './markdown';
 import type { LspSource, SheetEntry } from './sheets';
 import { useActionError } from './action-error';
 import { OpenInEditorButton } from './open-in-editor';
+import CsvTable, { isCsvPath } from './csv-table';
+import ViewToggle from './view-toggle';
 
 const FIND_HL = 'code-find';
 
@@ -60,6 +62,14 @@ export default function CodebaseFileView({
   // needs (or could use) the text read — for a PNG it comes back flagged binary
   // with no content, and for an `.svg` it would come back as its XML source.
   const isImage = !!filePath && isImagePath(filePath);
+  // A CSV is shown as a table until the human switches to its text, or a search
+  // hit opens it at a line, which only the text view can scroll to.
+  const isCsv = !!filePath && isCsvPath(filePath);
+  const [csvTable, setCsvTable] = useState(!targetLine);
+  useEffect(() => {
+    if (targetLine) setCsvTable(false);
+  }, [targetLine, targetNonce]);
+  const showTable = isCsv && csvTable;
 
   useEffect(() => {
     setData(null);
@@ -184,7 +194,8 @@ export default function CodebaseFileView({
   const queryRef = useRef('');
   queryRef.current = query;
   const findInputRef = useRef<HTMLInputElement>(null);
-  const showable = !!data && !data.binary && !data.truncated && lines.length > 0;
+  // Find-in-file searches the code view's lines; the CSV table has its own filters.
+  const showable = !!data && !data.binary && !data.truncated && lines.length > 0 && !showTable;
 
   const scrollToCurrent = useCallback((i: number) => {
     const scroller = rootRef.current?.closest('.detail') as HTMLElement | null;
@@ -313,6 +324,16 @@ export default function CodebaseFileView({
         <span className="codebase-file-path" title={filePath}>
           {filePath}
         </span>
+        {isCsv && (
+          <ViewToggle
+            renderedLabel="Table"
+            rendered={csvTable}
+            onChange={(table) => {
+              if (table) closeFind();
+              setCsvTable(table);
+            }}
+          />
+        )}
         {/* This file in the human's own editor: the working tree's real file, or
             the checkout of whichever revision the tab is pointed at
             (open-in-editor.tsx). */}
@@ -357,15 +378,19 @@ export default function CodebaseFileView({
       </div>
       {failure.node}
       <div className="codebase-file-body" onMouseUp={onMouseUp}>
-        <CodeView
-          lines={lines}
-          lang={lang}
-          targetLine={targetLine ?? null}
-          tableClassName="codebase-lines"
-          lsp={lsp}
-          noTrailingNewline={noTrailingNewline}
-          folding
-        />
+        {showTable ? (
+          <CsvTable key={`${revision ?? ''}:${filePath}`} text={data.content} path={filePath} />
+        ) : (
+          <CodeView
+            lines={lines}
+            lang={lang}
+            targetLine={targetLine ?? null}
+            tableClassName="codebase-lines"
+            lsp={lsp}
+            noTrailingNewline={noTrailingNewline}
+            folding
+          />
+        )}
       </div>
       {selActions}
       {sheet && (

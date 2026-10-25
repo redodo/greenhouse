@@ -56,6 +56,7 @@ export const SCROLLERS = [
   '.font-list',
   '.md pre',
   '.md-table',
+  '.csv-scroll',
   '.file-rail',
   '.md-cast-box',
   '.doc-toc',

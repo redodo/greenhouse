@@ -44,6 +44,21 @@ describe('doc reference → side sheet', () => {
     expect(head.className).toContain('path');
   });
 
+  it('switches the doc between its preview and its Markdown text', async () => {
+    installApi(async () => '# Heading\n\nsome **bold** prose');
+    render(<Markdown source={REPLY} />);
+    await userEvent.click(screen.getByText('Design notes'));
+    await waitFor(() => expect(document.querySelector('.sheet-body-file h1')).toBeTruthy());
+
+    await userEvent.click(screen.getByRole('button', { name: 'Text' }));
+    const body = document.querySelector('.sheet-body-file') as HTMLElement;
+    expect(body.querySelector('h1')).toBeNull();
+    expect(body.querySelector('.codebase-lines')?.textContent).toContain('some **bold** prose');
+
+    await userEvent.click(screen.getByRole('button', { name: 'Preview' }));
+    expect(body.querySelector('h1')?.textContent).toBe('Heading');
+  });
+
   it("falls back to the link label when there's no repo path (human attachment)", async () => {
     installApi(async () => 'doc body');
     render(<Markdown source={'[notes.md](attachment://file/abc-123.md)'} />);

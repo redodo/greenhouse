@@ -73,6 +73,50 @@ export function checkout(items, taxRate) {
   return { amount, currency: 'EUR' };
 }
 `);
+// The catalogue as a CSV, so the Codebase tab has a file it shows as a table
+// with column filters (csv-table.tsx). One name holds a quoted comma.
+write('data/products.csv', `sku,name,category,price,stock,supplier
+A-1001,Canvas tote,Bags,18.00,140,Northwind
+A-1002,Leather wallet,Accessories,45.00,62,Contoso
+A-1003,"Mug, enamel",Kitchen,12.50,300,Fabrikam
+A-1004,Wool beanie,Apparel,22.00,85,Northwind
+A-1005,Water bottle,Kitchen,16.00,0,Fabrikam
+A-1006,Linen shirt,Apparel,58.00,41,Contoso
+A-1007,Notebook A5,Stationery,9.00,520,Tailspin
+A-1008,Fountain pen,Stationery,64.00,18,Tailspin
+A-1009,Backpack 20L,Bags,89.00,27,Northwind
+A-1010,Sunglasses,Accessories,72.00,0,Contoso
+A-1011,Tea towel set,Kitchen,14.00,96,Fabrikam
+A-1012,Rain jacket,Apparel,120.00,12,Northwind
+`);
+// A year of orders, 10,000 rows, so the table is tried at a size where it
+// draws only the first 1000 matching rows. Generated from a fixed seed, so
+// every Live Revision has the same file.
+{
+  // mulberry32: 32-bit integer arithmetic, so the sequence is exact.
+  let state = 1;
+  const pick = (list) => {
+    state = (state + 0x6d2b79f5) | 0;
+    let t = Math.imul(state ^ (state >>> 15), 1 | state);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return list[((t ^ (t >>> 14)) >>> 0) % list.length];
+  };
+  const customers = ['Ada Lovelace', 'Grace Hopper', 'Alan Turing', 'Katherine Johnson', 'Edsger Dijkstra',
+    'Barbara Liskov', 'Donald Knuth', 'Margaret Hamilton', 'Frances Allen', 'Radia Perlman'];
+  const cities = ['London', 'New York', 'Boston', 'Austin', 'Hampton', 'Stanford', '"Arlington, VA"'];
+  const skus = ['A-1001', 'A-1002', 'A-1003', 'A-1004', 'A-1005', 'A-1006', 'A-1007', 'A-1008', 'A-1009',
+    'A-1010', 'A-1011', 'A-1012'];
+  const statuses = ['paid', 'paid', 'paid', 'shipped', 'shipped', 'refunded', 'cancelled'];
+  const days = Array.from({ length: 365 }, (_, i) => new Date(Date.UTC(2025, 0, 1 + i)).toISOString().slice(0, 10));
+  const rows = ['order_id,date,customer,city,sku,qty,total,status'];
+  for (let i = 1; i <= 10000; i++) {
+    const qty = pick([1, 1, 1, 2, 2, 3, 4, 5]);
+    const cents = pick([900, 1250, 1400, 1600, 1800, 2200, 4500, 5800, 6400, 7200, 8900, 12000]);
+    rows.push([`O-${String(i).padStart(5, '0')}`, days[Math.floor(((i - 1) * 365) / 10000)], pick(customers),
+      pick(cities), pick(skus), qty, ((qty * cents) / 100).toFixed(2), pick(statuses)].join(','));
+  }
+  write('data/orders.csv', rows.join('\n') + '\n');
+}
 write('test/cart.test.js', `import { subtotal } from '../src/cart.js';
 
 test('subtotal adds the line items up', () => {

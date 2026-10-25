@@ -35,8 +35,9 @@ const MAX_ROWS = 20;
 type Found = { task: Task; hit?: RequestSearchHit };
 
 /** `text` with the [start, end) ranges in `marks` wrapped in <mark>, which is
-    styled in the selection colour. */
-function withMarks(text: string, marks: [number, number][] | undefined): React.ReactNode {
+    styled in the selection colour. The CSV table (csv-table.tsx) marks what its
+    column filters matched with it too. */
+export function withMarks(text: string, marks: [number, number][] | undefined): React.ReactNode {
   if (!marks?.length) return text;
   const out: React.ReactNode[] = [];
   let at = 0;

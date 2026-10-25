@@ -20,6 +20,8 @@ import {
 import { treeFor } from './source-tree';
 import { useActionError } from './action-error';
 import { OpenInEditorButton } from './open-in-editor';
+import CsvTable, { isCsvPath } from './csv-table';
+import ViewToggle from './view-toggle';
 import type { CodebaseFile } from './env';
 
 // The file sheet: one whole file, read live and shown on the stack. Opened from
@@ -164,6 +166,15 @@ export function FilePanel({
     return projectId ? { kind: 'codebase', projectId, revision } : null;
   })();
 
+  // A file the sheet can show rendered as well as as text: Markdown (an
+  // attachment is always Markdown) as formatted text, a CSV as a table. Markdown
+  // opens rendered; a CSV opens as a table unless the sheet was opened at a
+  // line, which only the text view can scroll to.
+  const isMarkdown = attachmentUrl != null || isMarkdownPath(path ?? '');
+  const csvPath = path != null && isCsvPath(path) ? path : null;
+  const renderedLabel = isMarkdown ? 'Preview' : csvPath != null ? 'Table' : null;
+  const [rendered, setRendered] = useState(isMarkdown || !line);
+
   const [state, setState] = useState<{ text?: string; data?: CodebaseFile; error?: string }>({});
   useEffect(() => {
     if (imagePath != null) return;
@@ -246,6 +257,9 @@ export function FilePanel({
   // table of contents is built over (markdown-toc.tsx reads the headings back
   // out of the rendered body, so this is only the "did it change" key).
   let mdSource: string | null = null;
+  // The file's text, once it is read and is something to show; `body` is a
+  // message instead until then.
+  let text: string | null = null;
   let body: React.ReactNode;
   if (imagePath != null) {
     body = imageSource ? (
@@ -256,15 +270,9 @@ export function FilePanel({
   } else if (state.error != null) {
     body = <p className="doc-sheet-empty">Could not read this document ({state.error}).</p>;
   } else if (attachmentUrl) {
-    if (state.text?.trim()) mdSource = state.text;
-    body =
-      state.text == null ? (
-        <p className="doc-sheet-empty">Loading…</p>
-      ) : state.text.trim() ? (
-        renderMarkdown(state.text, undefined, sheets)
-      ) : (
-        <p className="doc-sheet-empty">This document is empty.</p>
-      );
+    if (state.text == null) body = <p className="doc-sheet-empty">Loading…</p>;
+    else if (!state.text.trim()) body = <p className="doc-sheet-empty">This document is empty.</p>;
+    else text = state.text;
   } else if (!state.data) {
     body = <p className="doc-sheet-empty">Loading…</p>;
   } else if (state.data.binary) {
@@ -273,22 +281,29 @@ export function FilePanel({
     body = <p className="doc-sheet-empty">File too large to display.</p>;
   } else if (!state.data.content.trim()) {
     body = <p className="doc-sheet-empty">This file is empty.</p>;
-  } else if (isMarkdownPath(path ?? '')) {
-    mdSource = state.data.content;
-    body = renderMarkdown(state.data.content, fileContext, sheets);
   } else {
-    const content = state.data.content;
-    const lines = (content.endsWith('\n') ? content.slice(0, -1) : content).split('\n');
-    body = (
-      <CodeView
-        lines={lines}
-        lang={langFor(path ?? '')}
-        targetLine={line ?? null}
-        tableClassName="codebase-lines"
-        lsp={source && code && path ? codeGestures(source, path, code.peek) : undefined}
-        folding
-      />
-    );
+    text = state.data.content;
+  }
+  if (text != null) {
+    if (isMarkdown && rendered) {
+      mdSource = text;
+      body = renderMarkdown(text, attachmentUrl ? undefined : fileContext, sheets);
+    } else if (csvPath != null && rendered) {
+      body = <CsvTable text={text} path={csvPath} />;
+    } else {
+      const lines = (text.endsWith('\n') ? text.slice(0, -1) : text).split('\n');
+      body = (
+        <CodeView
+          lines={lines}
+          // An attachment has no path; it is always Markdown.
+          lang={langFor(path ?? 'attachment.md')}
+          targetLine={line ?? null}
+          tableClassName="codebase-lines"
+          lsp={source && code && path ? codeGestures(source, path, code.peek) : undefined}
+          folding
+        />
+      );
+    }
   }
 
   // Scroll a heading-anchored open (`notes.md#results`) to that heading once the
@@ -314,9 +329,14 @@ export function FilePanel({
       kind="file"
       ariaLabel={title}
       title={
-        <span className={`sheet-title${isPath ? ' path' : ''}`} title={title}>
-          {title}
-        </span>
+        <>
+          <span className={`sheet-title${isPath ? ' path' : ''}`} title={title}>
+            {title}
+          </span>
+          {renderedLabel != null && text != null && (
+            <ViewToggle renderedLabel={renderedLabel} rendered={rendered} onChange={setRendered} />
+          )}
+        </>
       }
       extra={
         <>
