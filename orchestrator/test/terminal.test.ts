@@ -68,6 +68,7 @@ mock.module(podmanUrl, {
 });
 
 const { Orchestrator } = await import('../src/orchestrator.ts');
+const { inAgentNamespace } = await import('../src/agent-namespace.ts');
 
 async function makeOrch() {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'greenhouse-terminal-test-'));
@@ -110,7 +111,9 @@ test('launching thaws the container and hands back the exec argv', async () => {
   const { container, argv } = await orch.beginTerminal(task.id);
 
   assert.equal(container, task.container);
-  assert.deepEqual(argv, ['exec', '-it', task.container, 'bash', '-lc', 'cd /workspace/repo && exec bash']);
+  assert.deepEqual(argv, [
+    'exec', '-it', task.container, ...inAgentNamespace(['bash', '-lc', 'cd /workspace/repo && exec bash']),
+  ]);
   assert.ok(ctl.calls.includes('unpause'), 'thawed');
   assert.equal(ctl.paused, false);
   orch.stop?.();

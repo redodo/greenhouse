@@ -199,9 +199,61 @@ fi
 
 echo "[entrypoint] ready on branch: $(git symbolic-ref --short HEAD)"
 
-# Docker-in-Docker: start a private dockerd for this task. Runs as
-# container-root; its containers are confined to this sandbox and cannot reach
-# the host.
+# The agent namespace (design/container-sandbox.md §2.1). The container is
+# --privileged for Docker-in-Docker, so its root may remount any mount it was
+# given: `mount -o remount,bind,rw /origin.git` succeeds, and the host repo's
+# hooks and config then run as the human the next time git runs there. A user
+# namespace nested below the container's, with a mount namespace it owns,
+# removes that: the kernel locks every mount copied into it (read-only stays
+# read-only, and nothing can be unmounted to expose what is under it), and
+# the nested root holds no capability over the namespaces it came from.
+# dockerd runs inside it as well, since a dockerd outside would remount the
+# mounts on the agent's behalf (`docker run --privileged -v /origin.git:/o`).
+# dockerd needs a network namespace it owns to create its bridge and rules, so
+# the agent gets one too, connected by slirp4netns; the agent shares it so a
+# port a container publishes is on the agent's localhost.
+#
+# The orchestrator runs each agent session, check and terminal through
+# nsenter into the process recorded in $AGENT_NS_PID_FILE (agent-namespace.ts).
+# It sets GREENHOUSE_AGENT_NS=1 on the containers it creates; a container
+# created before this has no namespace and its commands run as before.
+AGENT_NS_PID_FILE=/run/greenhouse/agent-ns.pid
+rm -f "$AGENT_NS_PID_FILE"   # `podman start` re-runs this over the old fs
+in_agent_ns=()
+if [ "${GREENHOUSE_AGENT_NS:-0}" = "1" ]; then
+  agent_ns_fail() { echo "[entrypoint] fatal: could not create the agent namespace: $1" >&2; exit 1; }
+  mkdir -p /run/greenhouse
+  # Holds the namespaces open for the container's lifetime.
+  unshare --user --mount --net --propagation unchanged sleep infinity </dev/null >/dev/null 2>&1 &
+  holder=$!
+  own_userns="$(readlink /proc/self/ns/user)"
+  for _ in $(seq 200); do
+    holder_userns="$(readlink "/proc/$holder/ns/user" 2>/dev/null)" || agent_ns_fail "unshare exited (does this host allow nested user namespaces?)"
+    [ "$holder_userns" != "$own_userns" ] && break
+    sleep 0.01
+  done
+  [ "$holder_userns" != "$own_userns" ] || agent_ns_fail "unshare did not enter a new user namespace"
+  # Map every id the container has to itself, so files keep their owners. One
+  # line per extent of our own map: the kernel requires each mapped range to
+  # fall within a single extent of the parent's map.
+  awk '{ print $1, $1, $3 }' /proc/self/uid_map > "/proc/$holder/uid_map" || agent_ns_fail "writing uid_map"
+  awk '{ print $1, $1, $3 }' /proc/self/gid_map > "/proc/$holder/gid_map" || agent_ns_fail "writing gid_map"
+  slirp4netns --configure --mtu=65520 --disable-host-loopback --userns-path="/proc/$holder/ns/user" \
+    "$holder" tap0 >/var/log/slirp4netns.log 2>&1 &
+  for _ in $(seq 500); do
+    grep -q '^tap0' "/proc/$holder/net/route" 2>/dev/null && break
+    sleep 0.01
+  done
+  grep -q '^tap0' "/proc/$holder/net/route" || agent_ns_fail "slirp4netns did not configure tap0 (see /var/log/slirp4netns.log)"
+  echo "$holder" > "$AGENT_NS_PID_FILE.tmp"
+  mv "$AGENT_NS_PID_FILE.tmp" "$AGENT_NS_PID_FILE"
+  in_agent_ns=(nsenter --target "$holder" --user --mount --net --preserve-credentials --)
+  echo "[entrypoint] agent namespace ready (pid $holder)"
+fi
+
+# Docker-in-Docker: start a private dockerd for this task, inside the agent
+# namespace when there is one (above). Its containers are confined to this
+# sandbox and cannot reach the host.
 #
 # The storage driver is overlay2, which stores each image layer once. It needs
 # a data root that the kernel's overlayfs accepts as an upperdir, and
@@ -217,5 +269,5 @@ echo "[entrypoint] ready on branch: $(git symbolic-ref --short HEAD)"
 if [ "${DOCKER:-0}" = "1" ]; then
   git config --global --add safe.directory '*' 2>/dev/null || true
   echo "[entrypoint] starting dockerd (overlay2)…"
-  dockerd --storage-driver overlay2 >/var/log/dockerd.log 2>&1 &
+  "${in_agent_ns[@]}" dockerd --storage-driver overlay2 >/var/log/dockerd.log 2>&1 &
 fi

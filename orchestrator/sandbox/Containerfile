@@ -210,6 +210,13 @@ RUN if [ "$INSTALL_DOCKER" = "true" ]; then \
       rm -rf /var/lib/apt/lists/* ; \
     fi
 
+# slirp4netns gives the agent's network namespace its outbound connection. The
+# entrypoint runs the agent and its dockerd in a nested user namespace, so the
+# read-only mounts stay read-only to them (design/container-sandbox.md §2.1),
+# and dockerd needs a network namespace that nested user namespace owns.
+RUN apt-get update && apt-get install -y --no-install-recommends slirp4netns \
+    && rm -rf /var/lib/apt/lists/*
+
 # A GNOME desktop for the agent display, installed only when the orchestrator
 # builds the `-desktop` variant of an agent image (Configuration → Agent
 # settings → "Give the agent a desktop", settings.agentDesktop; podman.ts's

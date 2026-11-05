@@ -29,6 +29,7 @@ import {
   run, isRunning, stop, rm, rmWorkspace, pause, unpause, isPaused, spawnPodman,
   ensureImage, ensureProjectImage, validateProjectContainerfile, getInstalledClaudeVersion,
 } from './podman.ts';
+import { inAgentNamespace } from './agent-namespace.ts';
 import { SignalWatcher } from './signals.ts';
 import { captureAgentDisplay, captureDisplayVideo, hasDesktop, predatesVideoCapture } from './agent-display.ts';
 import { ensureContextStaging, removeContextStaging } from './context-mounts.ts';
@@ -341,7 +342,7 @@ function execCheck(container: string, command: string, timeoutMs: number, onLine
   return new Promise<any>((resolve) => {
     let timedOut = false;
     let timer: NodeJS.Timeout | null = null;
-    run(['exec', container, 'bash', '-lc', `cd /workspace/repo && (${command}) 2>&1`], {
+    run(['exec', container, ...inAgentNamespace(['bash', '-lc', `cd /workspace/repo && (${command}) 2>&1`])], {
       // Only the tail is ever persisted or shown, and the command is arbitrary
       // (`bun run build`, a test suite, a docker build) with a ten-minute leash:
       // capture no more than we keep, or a chatty check takes the orchestrator's
@@ -4142,7 +4143,7 @@ export class Orchestrator extends EventEmitter {
       container,
       // `exec -it`: the emulator gives it the tty. `exec bash` so the shell the
       // human types into is the process the emulator waits on.
-      argv: ['exec', '-it', container, 'bash', '-lc', 'cd /workspace/repo && exec bash'],
+      argv: ['exec', '-it', container, ...inAgentNamespace(['bash', '-lc', 'cd /workspace/repo && exec bash'])],
     };
   }
 
@@ -5965,7 +5966,7 @@ export class Orchestrator extends EventEmitter {
         '-e', 'HOME=/workspace/.home',
         '-e', `CODEX_HOME=${CODEX_HOME}`,
         '-w', '/workspace/repo', container,
-        'codex', 'app-server',
+        ...inAgentNamespace(['codex', 'app-server']),
       ];
       return new CodexSession(spawnPodman(argv), {
         credential,
@@ -6003,14 +6004,16 @@ export class Orchestrator extends EventEmitter {
       'exec', '-i', '-e', 'HOME=/workspace/.home',
       '-e', `CLAUDE_CODE_OAUTH_TOKEN=${credential.accessToken}`,
       '-w', '/workspace/repo', container,
-      'claude', '-p',
-      ...(resume ? ['--resume', t.session_id] : ['--session-id', t.session_id]),
-      ...claudeModelArgs(t.model, t.advisor),
-      ...(t.effort ? ['--effort', t.effort] : []),
-      '--input-format', 'stream-json',
-      '--output-format', 'stream-json', '--verbose',
-      '--dangerously-skip-permissions',
-      '--mcp-config', '/opt/greenhouse-agent/mcp.json',
+      ...inAgentNamespace([
+        'claude', '-p',
+        ...(resume ? ['--resume', t.session_id] : ['--session-id', t.session_id]),
+        ...claudeModelArgs(t.model, t.advisor),
+        ...(t.effort ? ['--effort', t.effort] : []),
+        '--input-format', 'stream-json',
+        '--output-format', 'stream-json', '--verbose',
+        '--dangerously-skip-permissions',
+        '--mcp-config', '/opt/greenhouse-agent/mcp.json',
+      ]),
     ];
     return new ClaudeSession(spawnPodman(argv), { ...credential, refresh });
   }
@@ -6832,8 +6835,12 @@ export class Orchestrator extends EventEmitter {
       // Every task runs Docker-in-Docker: container-root (no keep-id, so
       // host-user ↔ container-root), --privileged (confined to our rootless
       // userns, NOT host root), with dockerd started by the entrypoint.
-      // IS_SANDBOX lets Claude run --dangerously-skip-permissions as root.
-      const isolation = ['--privileged', '-e', 'DOCKER=1', '-e', 'IS_SANDBOX=1'];
+      // GREENHOUSE_AGENT_NS has the entrypoint run the agent's side of the
+      // container, dockerd included, in a nested user namespace, without which
+      // --privileged lets the agent remount the read-only mounts writable
+      // (agent-namespace.ts). IS_SANDBOX lets Claude run
+      // --dangerously-skip-permissions as root.
+      const isolation = ['--privileged', '-e', 'DOCKER=1', '-e', 'GREENHOUSE_AGENT_NS=1', '-e', 'IS_SANDBOX=1'];
       // Podman's default /dev/shm is 64MB, which is where a headless Chromium
       // dies rather than degrades: an agent running this repo's own
       // `app/scripts/screenshot.sh` (or anything else driving the Playwright the

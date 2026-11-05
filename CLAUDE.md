@@ -139,6 +139,7 @@ cd orchestrator/sandbox
 bash scripts/build.sh
 bash scripts/demo.sh
 bash scripts/test-mcp.sh
+bash scripts/test-agent-namespace.sh   # TMPDIR=/workspace/.tmp inside a task container
 bash scripts/run-real-turn.sh
 ```
 

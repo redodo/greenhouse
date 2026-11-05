@@ -24,7 +24,7 @@ network. This document pins each guarantee to a mechanism.
 | # | Guarantee | Mechanism |
 |---|-----------|-----------|
 | G1 | Agent has full access to its worktree/clone | RW volume at `/workspace` |
-| G2 | Host repo is only ever *read* | `<repo>/.git` bind-mounted `:ro`; kernel rejects writes |
+| G2 | Host repo is only ever *read* | `<repo>/.git` bind-mounted `:ro`, and the agent runs in a nested user namespace that cannot remount it (§2.1); kernel rejects writes |
 | G3 | Agent cannot push code into the host repo | Only git remote is the RO local mount; no network path to it |
 | G4 | Agent commits under one injected identity (normally the host user), never a forged third-party one | Injected `GIT_AUTHOR_*`/`GIT_COMMITTER_*` identity env + `pre-commit` hook (§6), which compares the effective author *and* committer against the address the entrypoint recorded at `/etc/greenhouse/commit-identity`, outside the clone, so no `-c user.email=…` or `GIT_AUTHOR_EMAIL=…` on the committing git can move the expectation. Relaxed from the original "cannot commit as the human": since [`github-integration-spike.md`](./github-integration-spike.md) §1 the agent commits *as* the user on purpose, so nothing needs re-authoring on adopt/merge/publish — safe because nothing lands without a human-gated write-back. Enforced against a *misbehaving* agent, not a hostile root one: the agent is container-root, so it could always edit the hook or pass `--no-verify`. The write-back gate, not this hook, is what makes that harmless. |
 | G5 | Agent never commits to `master`/`main` | `pre-commit`/`pre-push` hook (§6) |
@@ -35,6 +35,76 @@ network. This document pins each guarantee to a mechanism.
 Note: the container **is not airgapped** — Claude Code needs outbound HTTPS to
 the Anthropic API. G3/G6 handle "can't reach *my* repo or *any* remote to push"
 without pretending there's no network.
+
+### 2.1 The read-only mounts stay read-only: the agent namespace
+
+A `:ro` bind mount alone does not hold in a task container. The container is
+`--privileged` for Docker-in-Docker, so its root has `CAP_SYS_ADMIN` over the
+container's own mount namespace, and `mount -o remount,bind,rw /origin.git`
+succeeds. A write there lands in the host repository's `.git`: a hook or a
+`core.fsmonitor` setting written by the agent runs as the human the next time
+git runs in the host repo, including the `git status` and `git merge --ff-only`
+that Merge to base runs. The same applies to `/opt/greenhouse-agent`, the MCP
+server every task uses, and to `/context`.
+
+The entrypoint therefore starts a process in a user, mount and network
+namespace nested below the container's (`entrypoint-common.sh`), maps every uid
+and gid the container has to itself, and records the process's pid in
+`/run/greenhouse/agent-ns.pid`. A mount namespace created by a less privileged
+user namespace receives its mounts locked: a read-only mount cannot be made
+writable, nothing can be unmounted to expose what is under it, and a new bind
+of a locked mount inherits the lock. The nested root has a full capability set
+over the namespaces it owns and none over the container's, so it also cannot
+`setns` back into them or open `/proc/1/root`. This is the same mechanism the
+deep-dive proposal uses for a read-only workspace
+([`deep-dive-spike.md`](./deep-dive-spike.md) §3.5).
+
+dockerd runs inside the namespace too. A dockerd outside it would run each of
+the agent's containers with the container's full privilege, so
+`docker run --privileged -v /origin.git:/o busybox mount -o remount,bind,rw /o`
+would restore the write. Inside it, the same command is refused. dockerd needs
+a network namespace whose owner it has `CAP_NET_ADMIN` over, to create its
+bridge and NAT rules, which is why the namespace includes a network namespace
+of its own; `slirp4netns`, running in the container's namespaces, gives it its
+outbound connection. The agent shares that network namespace, so a port one of
+its docker containers publishes is on the agent's `localhost`.
+
+The orchestrator runs every command it starts on the agent's behalf through
+`nsenter` into the recorded pid (`src/agent-namespace.ts`): the Claude Code and
+Codex processes, project checks, and the human's terminal. A command run
+outside it would let the agent leave something behind (a script a check runs,
+say) that executes with the container's privilege. The pid file is on a
+filesystem the agent can write, so the wrapper does not trust it: whether to
+enter is decided by `GREENHOUSE_AGENT_NS=1`, which `podman run` sets in the
+container's configuration, a missing file fails the command with exit 125
+instead of running it outside, and a pid in the container's own user
+namespace is refused. Every other user namespace the agent can name is one it
+created, below its own.
+
+The orchestrator's own probes (`test -f`, `docker info` over the socket file,
+the display capture, language servers) still run in the container's
+namespaces, which see the same files. X11 and PulseAudio clients in the agent
+namespace reach the display through their socket files; abstract sockets are
+per network namespace and are not shared.
+
+`orchestrator/sandbox/scripts/test-agent-namespace.sh` builds the image, runs a
+container with these flags, and measures each attempt: the remount, unmount
+and write of all three mounts, a fresh bind, `nsenter --target 1`, and a
+privileged docker container's remount are refused inside the namespace, while
+the same remount outside it succeeds; commits, `git fetch host`, docker build,
+a published port and outbound HTTPS keep working.
+
+What changes for the agent:
+
+- Its network goes through slirp4netns: IPv4 only, and measured about 5% below
+  the container's own download throughput.
+- `docker run --pid=host` fails, because the nested dockerd cannot mount a
+  `/proc` for a PID namespace it does not own.
+- A container created before this change has no namespace and runs as before
+  until it is recreated; the wrapper runs its commands directly.
+- A host that refuses nested user namespaces fails the container during setup
+  with `could not create the agent namespace` in its log, rather than running
+  the agent without the protection.
 
 ---
 
