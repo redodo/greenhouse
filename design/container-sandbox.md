@@ -106,6 +106,29 @@ What changes for the agent:
   with `could not create the agent namespace` in its log, rather than running
   the agent without the protection.
 
+### 2.2 Host-side git treats the clone as untrusted
+
+The protection above keeps the agent from writing the host `.git`, so a hook it
+plants there cannot run as the human. The same care is needed in the other
+direction, because the agent writes its *own* clone's `.git` as part of normal
+work and the orchestrator runs host-side git against that clone, as the human,
+outside every container: for the review's mergeability check (`mergeability` in
+`src/git.ts`) and for Adopt and Merge to base. An ordinary `checkout`, `rebase`,
+`worktree add` or `status` runs a program out of the repository it operates on:
+a git hook (from `core.hooksPath`, or the `.git/hooks` git falls back to when
+that is unset) and an fsmonitor query command on index refresh. `mergeability`
+runs on the `AWAITING_REVIEW` transition, so a `post-checkout` hook the agent
+left in its clone would otherwise execute as the human the moment the agent
+submitted for review, no click required.
+
+Those invocations pass `-c core.hooksPath=/dev/null -c core.fsmonitor=`
+(`CLONE_GUARD` in `git.ts`); a `-c` override takes precedence over the clone's
+own config, so both the hook and the fsmonitor vectors are pinned shut. This is
+the same treatment the diff readers already give the textconv and external-diff
+vectors (`--no-ext-diff --no-textconv`, `PARSED_DIFF_FLAGS`). Host-repo
+operations deliberately do not use the guard: the human's own hooks on their own
+repository are theirs to run.
+
 ---
 
 ## 3. Image (`greenhouse-agent:base`)

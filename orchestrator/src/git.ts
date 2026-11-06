@@ -291,6 +291,24 @@ export function listBranches(repoDir: string) {
 const PARSED_DIFF_CONFIG = ['-c', 'core.quotePath=false', '-c', 'diff.suppressBlankEmpty=false'];
 const PARSED_DIFF_FLAGS = ['--no-color', '--no-ext-diff', '--no-textconv', '--src-prefix=a/', '--dst-prefix=b/'];
 
+// Operate on the agent-controlled task clone without letting its own `.git` run
+// code as the host user. The whole of the clone's `.git` — config and hooks —
+// is written by the agent, and the operations these guard (mergeability's
+// worktree checkout + rebase, Merge to base's status/checkout/rebase) run
+// host-side, as the human, outside every container. An ordinary
+// checkout/rebase/worktree/status in a repo fires two things that run a program
+// out of that repo: a git hook (from `core.hooksPath`, or the `.git/hooks` git
+// falls back to when it is unset) and an fsmonitor "query" command on index
+// refresh. mergeability runs on the AWAITING_REVIEW transition, so without this
+// an agent that planted a `post-checkout` hook in its clone reached arbitrary
+// host-user code the moment it submitted — the same outcome §2.1's namespace
+// locks the host `.git` against, reached through the clone instead. A `-c`
+// override beats the repo's own config, so these pin both vectors shut, exactly
+// as PARSED_DIFF_FLAGS pins the textconv/external-diff vectors for the diff
+// readers. Host-repo operations deliberately do NOT use this: the human's own
+// hooks on their own repository are theirs to run.
+const CLONE_GUARD = ['-c', 'core.hooksPath=/dev/null', '-c', 'core.fsmonitor='];
+
 // Parse `git diff --no-color -U3 base...head` into files -> hunks -> lines,
 // carrying old/new line numbers so the UI can render a two-column diff and
 // anchor comments to (side, line).
@@ -636,15 +654,15 @@ export function mergeability(repoDir: string, base: string, head: string): Merge
   if (git(repoDir, ['merge-base', '--is-ancestor', base, head]).code === 0) return 'CLEAN';
   const wt = fs.mkdtempSync(path.join(os.tmpdir(), 'greenhouse-mergecheck-'));
   try {
-    if (git(repoDir, ['worktree', 'add', '--detach', wt, head]).code !== 0) return 'UNKNOWN';
-    const r = git(wt, ['-c', 'rebase.updateRefs=false', 'rebase', base]);
+    if (git(repoDir, [...CLONE_GUARD, 'worktree', 'add', '--detach', wt, head]).code !== 0) return 'UNKNOWN';
+    const r = git(wt, [...CLONE_GUARD, '-c', 'rebase.updateRefs=false', 'rebase', base]);
     if (r.code === 0) return 'CLEAN';
     const gitDir = git(wt, ['rev-parse', '--absolute-git-dir']).out;
     const conflicted =
       !!gitDir &&
       (fs.existsSync(path.join(gitDir, 'rebase-merge')) ||
         fs.existsSync(path.join(gitDir, 'rebase-apply')));
-    if (conflicted) git(wt, ['rebase', '--abort']);
+    if (conflicted) git(wt, [...CLONE_GUARD, 'rebase', '--abort']);
     return conflicted ? 'CONFLICTS' : 'UNKNOWN';
   } finally {
     git(repoDir, ['worktree', 'remove', '--force', wt]);
@@ -861,7 +879,7 @@ export function mergeToBase({ hostRepoDir, cloneRepoDir, taskBranch, base }: { h
   // can fix. Say what is actually wrong instead. Untracked files (the .agent/
   // runtime state always present in a task clone) don't block a rebase, so
   // only tracked-file changes count.
-  if (git(cloneRepoDir, ['status', '--porcelain', '-uno']).out) {
+  if (git(cloneRepoDir, [...CLONE_GUARD, 'status', '--porcelain', '-uno']).out) {
     throw new Error('the task workspace has uncommitted changes; ask the agent to commit or discard them first');
   }
 
@@ -869,11 +887,11 @@ export function mergeToBase({ hostRepoDir, cloneRepoDir, taskBranch, base }: { h
   // tree, so the history that lands on base is linear. Fetch by SHA so the
   // clone imports the exact commit resolved above.
   gitOrThrow(cloneRepoDir, ['fetch', hostRepoDir, baseSha]);
-  gitOrThrow(cloneRepoDir, ['checkout', taskBranch]);
+  gitOrThrow(cloneRepoDir, [...CLONE_GUARD, 'checkout', taskBranch]);
   const preRebaseTip = gitOrThrow(cloneRepoDir, ['rev-parse', taskBranch]);
-  const r = git(cloneRepoDir, ['rebase', baseSha]);
+  const r = git(cloneRepoDir, [...CLONE_GUARD, 'rebase', baseSha]);
   if (r.code !== 0) {
-    git(cloneRepoDir, ['rebase', '--abort']);
+    git(cloneRepoDir, [...CLONE_GUARD, 'rebase', '--abort']);
     throw new MergeConflictError(`rebase onto ${base} has conflicts — resolve them manually`);
   }
   const rebasedTip = gitOrThrow(cloneRepoDir, ['rev-parse', taskBranch]);
