@@ -783,6 +783,9 @@ export type AppSettings = {
   // Cores one agent container may use, as podman's `--cpus` figure (fractions
   // allowed). Empty resolves to every core the host has.
   agentCpus: string;
+  // GiB one agent container may use, as podman's `--memory` (fractions
+  // allowed). Empty resolves to all of the host's memory.
+  agentMemoryGib: string;
   // GPUs handed to a request's container and to a Live Revision container, as
   // podman `--device` values separated by commas or whitespace
   // ('nvidia.com/gpu=all', '/dev/dri'). Empty asks for no GPU.
@@ -851,6 +854,7 @@ export type Config = {
   agents: { claude: { models: ModelChoice[] }; codex: { models: ModelChoice[] } };
   defaultMaxConcurrent: number;
   hostCpuCount: number;
+  hostMemoryGib: number;
   defaultPreviewIdleTimeoutSec: number;
   defaultContainerIdleTimeoutSec: number;
   defaultLspIdleTimeoutSec: number;

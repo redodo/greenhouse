@@ -28,6 +28,12 @@ const DEFAULTS = {
   // container is created and re-applied on each turn with `podman update`, so an
   // edit reaches the next turn of a task that already has a container.
   agentCpus: '',
+  // How much memory one agent container may use, in GiB (fractions allowed),
+  // as podman's `--memory`: a cgroup memory.max covering everything the agent
+  // starts. Podman sets the swap allowance to the same figure. Empty resolves
+  // to all of the host's memory. Applied and re-applied the same way as
+  // agentCpus.
+  agentMemoryGib: '',
   // GPUs handed to an agent container and to a Live Revision container, as the
   // values podman's own `--device` takes, separated by commas or whitespace:
   // `nvidia.com/gpu=all` for a CDI device (which injects the driver libraries

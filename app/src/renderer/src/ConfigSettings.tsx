@@ -117,6 +117,7 @@ function ConfigForm({
   const [effort, setEffort] = useState('');
   const [maxConcurrent, setMaxConcurrent] = useState('');
   const [agentCpus, setAgentCpus] = useState('');
+  const [agentMemoryGib, setAgentMemoryGib] = useState('');
   const [gpuDevices, setGpuDevices] = useState('');
   const [agentDisplay, setAgentDisplay] = useState(false);
   const [agentDesktop, setAgentDesktop] = useState(false);
@@ -169,6 +170,7 @@ function ConfigForm({
       setEffort(c.settings.effort);
       setMaxConcurrent(c.settings.maxConcurrent);
       setAgentCpus(c.settings.agentCpus);
+      setAgentMemoryGib(c.settings.agentMemoryGib);
       setGpuDevices(c.settings.gpuDevices);
       setAgentDisplay(c.settings.agentDisplay === true);
       setAgentDesktop(c.settings.agentDesktop === true);
@@ -244,6 +246,7 @@ function ConfigForm({
       effort,
       maxConcurrent,
       agentCpus,
+      agentMemoryGib,
       gpuDevices,
       agentDisplay,
       agentDesktop,
@@ -593,6 +596,23 @@ function ConfigForm({
                 value={agentCpus}
                 onChange={(e) => setAgentCpus(e.target.value)}
                 placeholder={`all cores${config ? ` (${config.hostCpuCount})` : ''}`}
+              />
+
+              <label className="field-label">Memory per agent (GiB)</label>
+              <p className="hint">
+                How much memory one request&apos;s container may use, everything the agent
+                starts included. On a host with swap it may swap out the same amount again.
+                When both run out, the kernel kills a process inside the container. Applies
+                when a request&apos;s container is created, and to the next turn of one that is
+                already running.
+              </p>
+              <input
+                type="number"
+                min={0.5}
+                step="any"
+                value={agentMemoryGib}
+                onChange={(e) => setAgentMemoryGib(e.target.value)}
+                placeholder={`all memory${config ? ` (${config.hostMemoryGib} GiB)` : ''}`}
               />
 
               <label className="field-label">GPU passthrough</label>

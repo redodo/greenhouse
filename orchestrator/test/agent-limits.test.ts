@@ -1,9 +1,10 @@
-// The CPU allowance an agent container runs under (Configuration -> Agent
-// settings, settings.ts's agentCpus): podman's `--cpus`, a cgroup cpu.max quota
-// covering everything the agent starts. These pin the two halves of it: a fresh
-// container is created with the human's figure, and a container that already
-// exists is updated to it, so an edit reaches the next turn rather than waiting
-// for that container to be recreated.
+// The CPU and memory allowances an agent container runs under (Configuration
+// -> Agent settings, settings.ts's agentCpus and agentMemoryGib): podman's
+// `--cpus` and `--memory`, a cgroup cpu.max quota and memory.max limit covering
+// everything the agent starts. These pin the two halves of it: a fresh
+// container is created with the human's figures, and a container that already
+// exists is updated to them, so an edit reaches the next turn rather than
+// waiting for that container to be recreated.
 //
 // Run with:  node --experimental-test-module-mocks --test
 //
@@ -93,10 +94,10 @@ function seedTask(orch: InstanceType<typeof Orchestrator>, { container = null }:
   return orch.requireTask(id);
 }
 
-// The figure that flag was given, as a number.
-function cpusFlag(argv: string[]) {
-  const i = argv.indexOf('--cpus');
-  assert.notEqual(i, -1, `--cpus missing from: ${argv.join(' ')}`);
+// The figure a flag was given, as a number.
+function flag(argv: string[], name: string) {
+  const i = argv.indexOf(name);
+  assert.notEqual(i, -1, `${name} missing from: ${argv.join(' ')}`);
   return Number(argv[i + 1]);
 }
 
@@ -116,18 +117,27 @@ test('an unset allowance is every core the host has', async () => {
   assert.equal((await makeOrch({ agentCpus: '0' })).agentCpus(), os.cpus().length);
 });
 
-test('a fresh container is created with the allowance', async () => {
-  const orch = await makeOrch({ agentCpus: '2.5' });
+test('the memory allowance is GiB in the settings and bytes for podman', async () => {
+  assert.equal((await makeOrch({ agentMemoryGib: '1.5' })).agentMemoryBytes(), 1.5 * 2 ** 30);
+  // Unset or nonsense is all of the host's memory, for the same reason as the
+  // CPU allowance: `podman update --memory` rejects both `-1` and `max`.
+  assert.equal((await makeOrch()).agentMemoryBytes(), os.totalmem());
+  assert.equal((await makeOrch({ agentMemoryGib: 'lots' })).agentMemoryBytes(), os.totalmem());
+});
+
+test('a fresh container is created with the allowances', async () => {
+  const orch = await makeOrch({ agentCpus: '2.5', agentMemoryGib: '4' });
   const task = seedTask(orch);
   ctl.reset();
 
   await orch.ensureContainer(task);
 
-  assert.equal(cpusFlag(ctl.call('run')!), 2.5);
+  assert.equal(flag(ctl.call('run')!, '--cpus'), 2.5);
+  assert.equal(flag(ctl.call('run')!, '--memory'), 4 * 2 ** 30);
 });
 
-test('an existing container is updated to the current allowance', async () => {
-  const orch = await makeOrch({ agentCpus: '3' });
+test('an existing container is updated to the current allowances', async () => {
+  const orch = await makeOrch({ agentCpus: '3', agentMemoryGib: '8' });
   const task = seedTask(orch, { container: 'greenhouse-cpus0001' });
   ctl.reset({ running: true });
 
@@ -135,6 +145,7 @@ test('an existing container is updated to the current allowance', async () => {
 
   assert.equal(ctl.call('run'), undefined, 'reuses the container rather than rebuilding it');
   const update = ctl.call('update')!;
-  assert.equal(cpusFlag(update), 3);
+  assert.equal(flag(update, '--cpus'), 3);
+  assert.equal(flag(update, '--memory'), 8 * 2 ** 30);
   assert.equal(update.at(-1), 'greenhouse-cpus0001');
 });

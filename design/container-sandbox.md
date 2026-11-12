@@ -419,16 +419,19 @@ Separately, worth being explicit that neither this build nor the pre-existing
 base-image build (`ensureImage`) apply a network egress allowlist or resource
 caps — G6 (§8) is this design doc's intent for the running *task* container,
 not something implemented in the current code for either container or build
-(no `--network`/`--memory` flags exist yet anywhere in `orchestrator/src/`).
-Of §4's resource caps only the CPU one is real: `ensureContainer` passes
-`--cpus`, from Configuration → Agent settings (`settings.ts`'s `agentCpus`,
-`Orchestrator#agentCpus`), and re-applies it to an existing container with
-`podman update` at the start of each turn. An unset allowance resolves to the
-host's core count rather than to no flag at all, because `podman update
---cpus` can tighten and loosen a quota but (through podman 4.3) cannot clear
-one. The same settings section also decides which **GPUs** the container is
-given (`settings.ts`'s `gpuDevices`, `Orchestrator#gpuDevices`): a list of
-podman `--device` values, empty by default, spliced into the same `podman run`
+(no `--network` flag exists yet anywhere in `orchestrator/src/`).
+Of §4's resource caps the CPU and memory ones are real: `ensureContainer`
+passes `--cpus` and `--memory`, from Configuration → Agent settings
+(`settings.ts`'s `agentCpus` and `agentMemoryGib`, `Orchestrator#agentCpus`
+and `Orchestrator#agentMemoryBytes`), and re-applies both to an existing
+container with `podman update` at the start of each turn. An unset allowance
+resolves to the host's core count or total memory rather than to no flag at
+all, because `podman update` can tighten and loosen either limit but (through
+podman 4.3) cannot clear one. Podman sets the container's swap allowance to
+the same figure as its memory limit, on `run` and on each `update`. The same
+settings section also decides which **GPUs** the container is given
+(`settings.ts`'s `gpuDevices`, `Orchestrator#gpuDevices`): a list of podman
+`--device` values, empty by default, spliced into the same `podman run`
 and into a Live Revision's (`live-revision.ts`) as well. A privileged container
 already sees the host's device nodes, so what stating them adds for an agent is
 the CDI case — `nvidia.com/gpu=all` mounts the NVIDIA driver libraries beside

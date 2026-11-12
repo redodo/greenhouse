@@ -2573,6 +2573,8 @@ export class Orchestrator extends EventEmitter {
       // How many cores the host has, so the CPU-allowance field can say what
       // leaving it empty means on this machine.
       hostCpuCount: os.cpus().length,
+      // The same for the memory-allowance field, in GiB to one decimal.
+      hostMemoryGib: Math.round((os.totalmem() / 2 ** 30) * 10) / 10,
       defaultPreviewIdleTimeoutSec: this.config.previewIdleTimeoutSec,
       defaultContainerIdleTimeoutSec: this.config.containerIdleTimeoutSec,
       defaultLspIdleTimeoutSec: this.config.lspIdleTimeoutSec,
@@ -2614,6 +2616,23 @@ export class Orchestrator extends EventEmitter {
       return this.config.agentCpus;
     }
     return os.cpus().length;
+  }
+
+  // Effective memory allowance for one agent container, in bytes, as podman's
+  // `--memory` takes it: the Configuration-modal override (GiB) when it's a
+  // positive number, else all of the host's memory. Unset resolves to a figure
+  // rather than to no flag for the same reason as agentCpus(): `podman update
+  // --memory` can raise and lower a limit but (through podman 4.3, measured)
+  // rejects both `-1` and `max`, so it cannot clear one.
+  agentMemoryBytes() {
+    const gib = Number(readSettings(this.config.settingsFile).agentMemoryGib);
+    if (Number.isFinite(gib) && gib > 0) return Math.floor(gib * 2 ** 30);
+    return os.totalmem();
+  }
+
+  // The flags both `podman run` and `podman update` take for the two allowances.
+  agentLimitArgs() {
+    return ['--cpus', String(this.agentCpus()), '--memory', String(this.agentMemoryBytes())];
   }
 
   // The GPUs an agent container and a Live Revision container are given, as the
@@ -6651,12 +6670,13 @@ export class Orchestrator extends EventEmitter {
       if (!(await isRunning(name))) {
         return this.ensureContainer(task, { recreate: true });
       }
-      // Re-apply the CPU allowance, so editing it in Configuration reaches the
-      // next turn of a task whose container already exists instead of waiting
-      // for that container to be recreated. Best-effort: a host whose cgroup
-      // setup declines a cpu quota keeps running the turn on whatever it has,
-      // which is the same thing `run` does with the flag there.
-      await run(['update', '--cpus', String(this.agentCpus()), name]).catch(() => {});
+      // Re-apply the CPU and memory allowances, so editing them in
+      // Configuration reaches the next turn of a task whose container already
+      // exists instead of waiting for that container to be recreated.
+      // Best-effort: a host whose cgroup setup declines a quota keeps running
+      // the turn on whatever it has, which is the same thing `run` does with
+      // the flags there.
+      await run(['update', ...this.agentLimitArgs(), name]).catch(() => {});
     } else {
       const vendor = vendorOf(task);
       // Check authentication before building. Access tokens are supplied when
@@ -6850,12 +6870,12 @@ export class Orchestrator extends EventEmitter {
       // container default as the cause. Nothing is preallocated by this: tmpfs
       // only occupies what is written to it.
       const shm = ['--shm-size', '1g'];
-      // The human's CPU allowance for an agent (Configuration → Agent settings),
-      // as a cgroup cpu.max quota. Everything the agent starts inside the
-      // container, its own nested podman included, sits in this cgroup's subtree,
-      // so the allowance covers the whole task rather than just the claude
-      // process.
-      const cpuLimit = ['--cpus', String(this.agentCpus())];
+      // The human's CPU and memory allowances for an agent (Configuration →
+      // Agent settings), as a cgroup cpu.max quota and memory.max limit.
+      // Everything the agent starts inside the container, its own nested podman
+      // included, sits in this cgroup's subtree, so the allowances cover the
+      // whole task rather than just the claude process.
+      const limits = this.agentLimitArgs();
       // The GPUs the human passed through (Configuration → Agent settings). A
       // privileged container already sees the host's device nodes, so what this
       // adds for an agent is the CDI case: `nvidia.com/gpu=all` mounts the driver
@@ -6895,7 +6915,7 @@ export class Orchestrator extends EventEmitter {
       const { code, err } = await run([
         'run', '-d', '--name', name, '--init',
         ...labelArgs({ kind: 'agent', taskId: task.id, projectId: task.project_id }),
-        ...isolation, ...shm, ...cpuLimit, ...gpuDevices,
+        ...isolation, ...shm, ...limits, ...gpuDevices,
         '--env-file', envFile,
         '-e', `TASK_ID=${task.id}`, '-e', `BASE_BRANCH=${task.base_branch}`,
         '-e', `TIP=${task.tip || ''}`,
