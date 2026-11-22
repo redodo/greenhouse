@@ -47,6 +47,18 @@ const SUPPLIED_LICENSES = {
   overlayscrollbars: 'overlayscrollbars-LICENSE',
   'react-remove-scroll-bar': 'react-remove-scroll-bar-LICENSE',
 };
+// Third-party work copied into Greenhouse's own source rather than installed,
+// which no dependency walk can find. A source comment beside each copy names
+// its origin and license; this list has to be kept in step with them.
+const COPIED_INTO_SOURCE = [
+  {
+    name: 'Heroicons',
+    use: "the activity icons in the renderer's icons.tsx, from the solid set",
+    source: 'https://github.com/tailwindlabs/heroicons',
+    license: 'heroicons-LICENSE',
+  },
+];
+
 const suppliedLicense = (name) =>
   SUPPLIED_LICENSES[name] ?? (name.startsWith('@') ? SUPPLIED_LICENSES[`${name.split('/')[0]}/*`] : undefined);
 
@@ -162,6 +174,17 @@ for (const [dir, pkg] of sorted) {
   );
 }
 
+for (const copy of COPIED_INTO_SOURCE) {
+  sections.push(
+    [
+      `${copy.name} (copied into Greenhouse's source: ${copy.use})`,
+      `Source: ${copy.source}`,
+      '',
+      readFileSync(join(TEXTS, copy.license), 'utf8').trim(),
+    ].join('\n'),
+  );
+}
+
 if (!existsSync(STAGED_FONTS)) {
   throw new Error(`${STAGED_FONTS} does not exist — run bun run build first`);
 }
@@ -200,4 +223,7 @@ if (missing.length) {
 }
 
 writeFileSync(out, [header, ...sections].join(`\n\n${RULE}\n\n`) + '\n');
-console.log(`${out}: ${sorted.length} packages, ${sections.length - sorted.length} font families`);
+console.log(
+  `${out}: ${sorted.length} packages, ${COPIED_INTO_SOURCE.length} copied into source, ` +
+    `${sections.length - sorted.length - COPIED_INTO_SOURCE.length} font families`,
+);
