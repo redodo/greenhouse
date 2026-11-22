@@ -194,7 +194,7 @@ rule that does change once a file exists.
 
 - `fontFamily` is a **number**: `5` Excalifont (the hand-drawn default), `6`
   Nunito, `8` Comic Shanns, `1` Virgil (legacy hand-drawn), `2` Helvetica,
-  `3` Cascadia (mono), `7` Lilita One, `9` Liberation Sans.
+  `3` Cascadia (mono), `7` Lilita One.
 - `fontSize`: 16 small, 20 medium (default), 28 large, 36 x-large.
 - `textAlign`: `left` \| `center` \| `right`. `verticalAlign`: `top` \|
   `middle` \| `bottom`.

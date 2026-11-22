@@ -117,6 +117,18 @@ rm -rf "$DEPS/node_modules/greenhouse-orchestrator" "$DEPS/node_modules/.bin"
 mv "$DEPS/node_modules" "$STAGE/node_modules"
 rm -rf "$DEPS"
 
+# The copyright and license texts every bundled dependency and font requires to
+# travel with the binary. Written into the stage's root, so electron-builder's
+# extraResources puts them under resources/. Electron's own two notice files
+# are copied there too: electron-builder keeps them beside the Linux binary but
+# drops them from a mac bundle, where Electron's zip has them outside the .app.
+# They come from the host's Electron, which is the same version as every
+# target's.
+echo "== third-party notices"
+node scripts/third-party-notices.mjs .orchestrator-stage/THIRD-PARTY-NOTICES.txt "$STAGE"
+cp node_modules/electron/dist/LICENSE .orchestrator-stage/LICENSE.electron.txt
+cp node_modules/electron/dist/LICENSES.chromium.html .orchestrator-stage/
+
 VERSION="$(node -p "require('./package.json').version")"
 EB=(node_modules/.bin/electron-builder --publish never)
 

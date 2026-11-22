@@ -16,8 +16,12 @@ import type { Plugin } from 'vite';
 // build output (the dir is gitignored). `Xiaolai` — the CJK family, 13 MB on its
 // own, ~25x everything else here put together — is skipped; it loads on demand
 // and only for CJK text, which is then the one case that degrades to a system
-// font.
-const SKIP_FAMILIES = new Set(['Xiaolai']);
+// font. `Liberation` is skipped for its license: it is Liberation Sans 1.05,
+// from the series Red Hat released under GPLv2 with a font exception, and
+// Excalidraw only needs it for server-side export. A drawing that names it
+// falls back to a system sans. Every family staged here needs an entry in
+// scripts/third-party-notices.mjs, which release.sh enforces.
+const SKIP_FAMILIES = new Set(['Xiaolai', 'Liberation']);
 
 function excalidrawAssets(): Plugin {
   const from = resolve('node_modules/@excalidraw/excalidraw/dist/prod/fonts');
