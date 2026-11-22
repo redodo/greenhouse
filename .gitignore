@@ -1,5 +1,7 @@
 # dependencies
 node_modules/
+# the root bun.lock pins both packages; an npm install would write one of these
+package-lock.json
 
 # build output
 app/out/
