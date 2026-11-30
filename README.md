@@ -9,6 +9,8 @@ Agents never touch your working tree and never commit as you, and nothing enters
 your repo until you press **Adopt** (the work as a new branch) or **Merge** (the
 work on top of the base branch).
 
+![Greenhouse on a GNOME desktop with a request open while its agent works: five projects on the left rail, the project's requests grouped as draft, needs you, in progress and done, and the request's conversation ending in the agent's live activity, its display and its latest steps](./docs/screenshot.png)
+
 ## It's a prototype
 
 Greenhouse is built in the open, on itself, and it is early. Features get added,
