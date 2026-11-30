@@ -1,0 +1,33 @@
+<!doctype html>
+<!--
+  Harness for the README screenshot: the REAL TitleBar and App on a stubbed IPC
+  layer, open on a request whose agent is mid-turn - see
+  harness-readme.tsx. ./harness-readme.bundle.js is built on the fly
+  by scripts/screenshot-readme.sh (esbuild, gitignored); not checked in.
+-->
+<html data-theme="charcoal" data-mode="dark">
+  <head>
+    <meta charset="utf-8" />
+    <!-- TitleBar shows document.title through this element (see main.tsx). -->
+    <title>Greenhouse</title>
+    <link rel="stylesheet" href="../src/renderer/src/styles.css" />
+    <style>
+      html,
+      body,
+      #root {
+        height: 100%;
+      }
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--text);
+        font-family:
+          'IBM Plex Sans', system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script src="./harness-readme.bundle.js"></script>
+  </body>
+</html>
