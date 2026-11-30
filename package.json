@@ -1,6 +1,7 @@
 {
   "name": "greenhouse",
   "private": true,
+  "license": "MIT",
   "description": "Workspace root: one `bun install` installs app/ and orchestrator/, and `bun run dev` starts the app.",
   "workspaces": [
     "app",

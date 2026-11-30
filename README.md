@@ -171,9 +171,10 @@ Each is the whole product: the app plus the orchestrator staged under its
 Bun, or checkout, just the [prerequisites](#getting-it-running) that aren't
 toolchain: rootless Docker, git, the Claude CLI, and optionally `rg`/`gh`.
 
-The same `resources/` directory holds `THIRD-PARTY-NOTICES.txt`, the license
-text of every bundled npm package and font, which
-`app/scripts/third-party-notices.mjs` generates during the release. The script
+The same `resources/` directory holds Greenhouse's own `LICENSE.txt` and
+`THIRD-PARTY-NOTICES.txt`. The second is the license text of every bundled npm
+package and font, which `app/scripts/third-party-notices.mjs` generates during
+the release. The script
 stops the release when a dependency or Excalidraw font has no license text it
 can find. To fix that, copy the text from the project's source repository into
 `app/scripts/third-party-notices/` and name it in the script.
@@ -192,3 +193,7 @@ Nothing in this loop launches the macOS artifact, since the build host is
 Linux. [`design/mac-build-validation.md`](./design/mac-build-validation.md) is
 the measurement of what can be checked about a mac bundle without a Mac, and
 why running one under Darling is not among the options.
+
+## License
+
+Greenhouse is released under the [MIT License](./LICENSE).
