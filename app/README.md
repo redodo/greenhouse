@@ -176,19 +176,19 @@ The gesture is reviewable headlessly, real bundle and all, with
   Historical note, in case it resurfaces: under Node ≥26 the *old* extractor
   (`extract-zip`/yauzl) silently unpacked only part of the zip and exited 0,
   which needed a `scripts/fix-electron-install.sh` workaround to unzip by hand.
-  Both 42.11.1 and 43.x depend on `@electron-internal/extract-zip` instead,
-  which extracts correctly there, so both the bug and the script are gone (and
-  the pin below does not bring either back).
-- **Electron is pinned to an exact 42.11.1, not a range.** Electron 43 draws a
+  Electron 42 and later depend on `@electron-internal/extract-zip` instead,
+  which extracts correctly there, so both the bug and the script are gone.
+- **Electron's floor is 44.5.0, not just 44.** Electron 43.0 to 44.4 draw a
   four pixel frame around any window whose title bar is hidden, which is every
-  window this app opens ([`window-chrome.md`](../design/window-chrome.md)), and
-  that is upstream's own regression:
+  window this app opens, on a Linux desktop without a compositor
+  ([`window-chrome.md`](../design/window-chrome.md)). That was upstream's
+  regression,
   [electron/electron#52024](https://github.com/electron/electron/issues/52024),
-  open, with 42.4.1 named as the last working version. 42.11.1 bundles the same
-  Node 24 and the same fixed installer as 43.x and supports every CSS feature
-  the renderer uses, so the pin costs nothing today. It does have a shelf life:
-  the support window below is three majors, so this has to be lifted, and the
-  `^` restored, once that issue lands in a 43 or 44 patch.
+  fixed in 44.5.0 and 43.7.6, and it is why this app was pinned to 42.11.1 for
+  a while. The `^44.12.0` range keeps every install above the fix. The same
+  frame is what gives a window rounded corners and a shadow on a compositing
+  desktop such as GNOME, so going back below 43 would make the corners square
+  again.
 - **Electron's Chromium is part of the product, not just the shell.** A Live
   Revision and an agent's live demo are *someone else's* web app framed in an
   iframe (`preview-modal.tsx`), so Electron's bundled Chromium is the browser

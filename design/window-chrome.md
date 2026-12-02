@@ -29,37 +29,47 @@ only; macOS has no equivalent, because there the buttons are the system's.
 
 ## Measured
 
-Electron 42.11.1 on Linux/X11, which is the version this app pins (see "The
-border around the window" below), driven under the repo's own capture harness
-(`app/scripts/lib/harness.sh` plus openbox, since a window manager has to be
-running for the frame to be a real question). Window content area 1100x780 on a
-1500x950 screen, overlay height requested as 34.
+Electron 44.12.0 on Linux/X11, under openbox on Xvfb, since a window manager
+has to be running for the frame to be a real question. Window content area
+1100x780 on a 1500x950 screen, overlay height requested as 34. The Electron
+42.11.1 column is the same measurement on the version this app was pinned to
+until December 2026 (see "The border around the window" below).
 
-| State | `windowControlsOverlay.visible` | title bar area (CSS px) | Button cluster |
-| --- | --- | --- | --- |
-| Default zoom | `true` | 1004 x 34 at (0, 0) | 96 px wide |
-| Page zoom 1.5 | `true` | 670 x 23 at (0, 0) | 63 px wide |
-| Fullscreen | `true` | 1500 x 34 at (0, 0) | none painted |
+| State | `windowControlsOverlay.visible` | title bar area (CSS px) | Button cluster | Electron 42.11.1 |
+| --- | --- | --- | --- | --- |
+| Default zoom | `true` | 987 x 34 at (0, 0) | 113 px wide | 1004 x 34, 96 px |
+| Page zoom 1.5 | `true` | 658 x 23 at (0, 0) | 75 px wide | 670 x 23, 63 px |
+| Fullscreen | `false` | 0 x 0 | none painted | `true`, 1500 x 34, none painted |
+
+The cluster's width is no longer a constant. Electron 44 draws the buttons in
+the GTK theme's style and in the GTK button layout, so it is 113 pixels for
+openbox's minimize, maximize and close and 39 pixels for GNOME's default of a
+close button alone. Every layout rule in this document reads the width from
+`env(titlebar-area-width)`, so nothing has to change for it, but the pixel
+figures quoted in the later sections were measured on Electron 42 with the 96
+pixel cluster and are examples of the arithmetic rather than current values.
 
 Three things follow from that table, and two of them are the reason the Windows
 and Linux side is cheap.
 
 The buttons do not scale with page zoom, but the environment variables are
 reported in the zoomed CSS pixel space (34 physical pixels read back as 23 CSS
-pixels at zoom 1.5, and the 96 pixel cluster as 63). A layout that reserves
+pixels at zoom 1.5, and the 113 pixel cluster as 75). A layout that reserves
 space with `height: env(titlebar-area-height)` therefore stays aligned with the
 buttons at every zoom level on its own, which matters here because this app zooms
 with Ctrl+= and remembers it.
 
-Fullscreen is the one the environment variables do not answer, and the answer
-differs by version. Electron 42 goes on reporting a title bar area across the
-whole screen while Chromium stops painting the buttons there (checked by sending
-a real F11 to the built app), so a strip sized from `env(titlebar-area-height)`
-alone would stay reserved for buttons that are not drawn. Electron 43 reports
-zero and `visible: false` instead. Neither is worth branching on: the main
-process hears `enter-full-screen` either way, and the `data-fullscreen`
-attribute it drives through the renderer is what takes the strip to zero on every
-platform, macOS included.
+Fullscreen is where the versions differ. Electron 44 reports zero and
+`visible: false`, so the environment variables answer it. Electron 42 went on
+reporting a title bar area across the whole screen while Chromium stopped
+painting the buttons there, so a strip sized from `env(titlebar-area-height)`
+alone stayed reserved for buttons that were not drawn. The strip does not depend
+on either: the main process hears `enter-full-screen` and `leave-full-screen` on
+both versions (measured under GNOME, under openbox, and with no window manager),
+and the `data-fullscreen` attribute it sets through the renderer
+(`enableTitleBar` in `app/src/main/index.ts`) is what takes the strip to zero on
+every platform. That attribute is still needed on 44, because macOS has no
+overlay and so no environment variable to report fullscreen.
 
 `win.setTitleBarOverlay({ color, symbolColor })` takes effect at runtime on Linux
 as well as Windows, so the buttons can follow the human's theme instead of being
@@ -334,28 +344,50 @@ popout should not parse the keyboard map to draw a title.
 
 ## The border around the window
 
-Hiding the title bar also changes who draws the window's frame, which is visible
-as a band along the left, right and bottom edges that was not there before.
+Hiding the title bar also changes who draws the window's frame. On Linux,
+Chromium draws one of its own around a window with no server-side decorations,
+and what it looks like depends on the Electron version and on whether the
+desktop has a compositor.
 
-That band is Chromium's, not ours and not the window manager's: a window with no
-server-side decorations gets a four pixel resize frame drawn by Chromium in the
-desktop's GTK colors. Measured under Xvfb: the window is 1108x784 around a
-1100x780 content area, the band is `#bcb9b6` over `#dddad6` under Adwaita light
-and `#282828` under `GTK_THEME=Adwaita:dark`, and it is absent entirely when the
-window is maximized, which is what a resize frame would do.
+Measured with this app's window options (`titleBarStyle: 'hidden'` plus
+`titleBarOverlay`) and with a bare `frame: false` window, which behave the same:
 
-It is new in the Electron version this app is on, and it is a known upstream
-regression: [electron/electron#52024](https://github.com/electron/electron/issues/52024),
-"Linux: frameless windows have a border on non-compositing X11 WMs, e.g. i3",
-open since June 2026 and reported against 43.0.0-beta.4 with 42.4.1 as the last
-working version. A twelve line app asking for an 800x600 window, run under the
-same Xvfb and window manager, comes out as an 800x600 X window on Electron 42
-(Chromium 148) and an 808x604 one on Electron 43 (Chromium 150), for
-`frame: false` and `titleBarStyle: 'hidden'` alike.
+| Electron | GNOME 43, compositing | openbox, no compositor |
+| --- | --- | --- |
+| 42.11.1 | square corners, no shadow, Chromium's own flat buttons | 800x600 X window for 800x600 content |
+| 43.0 to 44.4 (44.4.5 measured) | rounded corners, shadow, GTK-style buttons | 808x604: a four pixel band |
+| 44.5 and later (44.12.0 measured) | rounded corners, shadow, GTK-style buttons | 800x600, square corners |
 
-That is also the answer to "how do Discord and VS Code not have this". Both ship
-Electron 42 (42.9.0 and 42.10.0), one major behind the regression, and neither is
-doing anything we are missing:
+Under a compositing window manager such as GNOME's, Chromium's frame has a
+transparent area around the window, and the rounded corners and the drop shadow
+are drawn in it. `roundedCorners` plays no part in this: Electron reads it only
+on macOS and Windows, where the system rounds a frameless window's corners
+itself, and setting it changes nothing on Linux on any of these versions.
+
+Without a compositor that area cannot be transparent, and from Electron 43 it was
+painted instead, as a band along the left, right and bottom edges in the desktop's
+GTK colors (`#bcb9b6` over `#dddad6` under Adwaita light, `#282828` under
+`GTK_THEME=Adwaita:dark`, absent when the window is maximized). That was
+upstream's regression,
+[electron/electron#52024](https://github.com/electron/electron/issues/52024),
+closed by [electron/electron#54376](https://github.com/electron/electron/pull/54376)
+and released in 44.5.0 and 43.7.6: on those versions a desktop without a
+compositor gets no frame area at all, so the window is exactly its content size
+with square corners. `win.getBounds()` reports the content size on every version,
+so only the X window's geometry (`xdotool getwindowgeometry`) shows the band.
+
+From September to December 2026 `app/package.json` pinned `electron` to an exact
+42.11.1 to avoid the band, which also removed the rounded corners and shadow on a
+compositing desktop, since on 42 Chromium draws no frame of its own. The pin is
+lifted now that the fix is released: `electron` is `^44.12.0`, which keeps every
+install above 44.5.0. Chromium 152 in 44.12.0 supports every CSS feature this
+renderer uses, and its Node 24.23.0 runs the packaged build's
+`ELECTRON_RUN_AS_NODE` orchestrator (checked by building the AppImage with
+`app/scripts/release.sh linux` and running `app/scripts/screenshot-appimage.sh`).
+
+For comparison, Discord and VS Code were on Electron 42 when the band was
+investigated (42.9.0 and 42.10.0), and neither was doing anything this app was
+missing:
 
 * Discord's options, read out of its `core.asar`, are `frame: false`,
   `transparent: false`, with `titleBarStyle` and `trafficLightPosition` set only
@@ -367,49 +399,27 @@ doing anything we are missing:
   background and the symbol color is white or black depending on whether that
   background is dark.
 
-Nothing recolors it except the GTK theme itself. `backgroundColor`,
-`roundedCorners: false`, `frame: false`, `nativeTheme.themeSource = 'dark'` and
-`--gtk-version=3|4` all leave it exactly as it is, each measured. Against a dark
-GTK theme with the app in dark mode it is close to invisible; the combination
-that stands out is a light desktop theme behind a dark app or the reverse.
-
-**What this branch does about it: `app/package.json` pins `electron` to an exact
-42.11.1.** That is the version below the regression, and it costs nothing this
-app notices. Measured after the pin: the typecheck passes against 42's typings,
-the test suite and the build pass, and the app comes up as an X window of exactly
-its content size with the strip and the native window buttons working. Chromium
-148 supports every CSS feature this renderer uses, `corner-shape` for the
-squircle project icons included; 42.11.1 bundles Node 24.19.0 with `node:sqlite`,
-which is what the packaged build's `ELECTRON_RUN_AS_NODE` orchestrator needs; and
-it depends on the same `@electron-internal/extract-zip` as 43, so the Node 26
-truncated-download bug the README records does not come back either.
-
-What the pin does cost is time. `app/README.md` asks that this stay inside
-Electron's support window of three majors, so 42 stops qualifying once 45 ships,
-and nothing but electron/electron#52024 closing is a reason to lift it. It is a
-workaround with an expiry date, recorded in that README bullet rather than only
-here.
-
-The alternative, if the pin ever has to go before the fix lands, is
-`transparent: true` in our own window options, after which the X window measures
-exactly the content area. The cost is that Electron then reports the window
-controls overlay as not visible, so the minimize, maximize and close buttons
-stop being drawn and the app would have to draw its own, which is what Discord
-does on Windows and Linux. That is a trade about who owns the buttons rather
-than a setting, so it is not made here.
-
-There is no top edge to the band because the strip is drawn to the window's top
-edge, which is the asymmetry a first look at it notices.
+`transparent: true` in our own window options also gives a window of exactly its
+content size on every version, but Electron then reports the window controls
+overlay as not visible and draws no minimize, maximize and close buttons, so the
+app would have to draw its own, as Discord does.
 
 The app draws one edge of its own, for a different reason. Every window paints
 its content on the same surfaces, so a popout over the main window has no
-visible edge against it once the Chromium band is gone: the two `--bg` areas
-meet. `styles.css` gives the content pane (`.detail`, and the Configuration and
-Live Revision windows) a 1px right and bottom border in the strip's colour
-(`--nav-rail`), and a window that is nothing but content (`.popout-window`,
-Configuration, Live Revision) a left one as well. The main window's left edge is
-the rail, already that colour, and a project window's is the sidebar, a surface
-of its own, so neither gets a left border.
+visible edge against it when nothing outside the content draws one: the two
+`--bg` areas meet. `styles.css` gives the content pane (`.detail`, and the
+Configuration and Live Revision windows) a 1px right and bottom border in the
+strip's colour (`--nav-rail`), and a window that is nothing but content
+(`.popout-window`, Configuration, Live Revision) a left one as well. The main
+window's left edge is the rail, already that colour, and a project window's is
+the sidebar, a surface of its own, so neither gets a left border.
+
+The edge was added under Electron 42 and is still needed on 44. Under GNOME the
+shadow separates a popout from the window under it with or without the edge,
+but on a desktop without a compositor Electron 44.5 and later draw neither a
+shadow nor a band, and without the edge a light-mode popout's left side cannot
+be told apart from the main window's content under it (compared with the edge
+removed by injected CSS, under openbox with no compositor).
 
 ## Looking at it
 
@@ -420,4 +430,9 @@ The window's own chrome cannot be screenshotted the usual way. Capture it with
 `ffmpeg -f x11grab`. `app/scripts/screenshot.sh` alone cannot show it: that
 captures the web contents over the DevTools protocol, and the window controls
 are not part of them.
+
+openbox has no compositor, so it shows the frame as a desktop without one gets
+it: no rounded corners and no shadow. To see those, run the window on a GNOME
+session instead; `app/scripts/screenshot-readme.sh` starts one on the harness
+display and lists the packages it needs.
 
