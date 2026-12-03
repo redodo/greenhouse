@@ -7,7 +7,7 @@ import { useHoverBridge } from './hover-bridge';
 import { useHoverTip } from './hover-tip';
 import { agoText } from './time-ago';
 
-// Status-bar widget at the right end of the bar: how many containers podman has
+// Title-bar button in the right-hand corner: how many containers podman has
 // up right now for this install, and, on hover, what each of them is. A row
 // states three things left to right: what kind of container it is, which project
 // it belongs to, and what it is working on (all three are podman labels the
@@ -60,7 +60,7 @@ function rowState(c: RunningContainer, nowMs: number): string {
 // One container. The two glyphs at the head of the row each name themselves on
 // hover, since neither the robot head nor the project's disc says in words what
 // it stands for. Both tips are placed to the left: the popover hangs off the
-// right end of the status bar, so a tip to the right of a glyph would be pushed
+// right-hand corner of the window, so a tip to the right of a glyph would be pushed
 // against the window's edge or over the popover's own rows.
 function ContainerRow({
   container: c,
@@ -118,10 +118,8 @@ export default function ContainerStatus({
   const [containers, setContainers] = useState<RunningContainer[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [hover, setHover] = useState(false);
-  // Anchored by its bottom edge, like the other status-bar popovers: the bar is
-  // at the foot of the window, so the popover opens upwards and pinning the
-  // bottom keeps it against the item whatever height its list comes out at.
-  const [pos, setPos] = useState<{ bottom: number; left: number } | null>(null);
+  // Opens downwards out of the title bar, like the usage popover beside it.
+  const [pos, setPos] = useState<{ top: number; left: number } | null>(null);
   const ref = useRef<HTMLDivElement>(null);
   const popRef = useRef<HTMLDivElement>(null);
   const bridge = useHoverBridge(ref, popRef, () => setHover(false));
@@ -168,13 +166,14 @@ export default function ContainerStatus({
     const r = ref.current?.getBoundingClientRect();
     if (!r) return;
     // Centred on the item, then held inside the window by 8px at either edge.
-    // The clamp is what actually applies here, since the item sits at the right
-    // end of the bar and half the popover would otherwise be off screen.
+    // The clamp is what actually applies here, since the button sits in the
+    // window's right-hand corner and half the popover would otherwise be off
+    // screen.
     // POPOVER_W mirrors .container-popover's width.
     const POPOVER_W = 340;
     const centred = r.left + r.width / 2 - POPOVER_W / 2;
     setPos({
-      bottom: window.innerHeight - r.top + 8,
+      top: r.bottom + 8,
       left: Math.max(8, Math.min(centred, window.innerWidth - POPOVER_W - 8)),
     });
     setHover(true);
@@ -189,16 +188,14 @@ export default function ContainerStatus({
 
   return (
     <div
-      className={`rail-item rail-containers${hover ? ' active' : ''}`}
+      className={`titlebar-btn titlebar-containers${hover ? ' active' : ''}`}
       ref={ref}
+      aria-label="Containers"
       onMouseEnter={showPopover}
       onMouseLeave={hidePopover}
     >
-      <span className="rail-icon">
-        <ContainersIcon />
-        {containers && <span className="container-count">{count}</span>}
-      </span>
-      <span className="rail-label">Containers</span>
+      <ContainersIcon />
+      {containers && <span className="container-count">{count}</span>}
 
       {hover &&
         pos &&
@@ -206,7 +203,7 @@ export default function ContainerStatus({
           <div
             className="usage-popover container-popover"
             ref={popRef}
-            style={{ bottom: pos.bottom, left: pos.left }}
+            style={{ top: pos.top, left: pos.left }}
             onMouseEnter={() => {
               bridge.cancel();
               setHover(true);

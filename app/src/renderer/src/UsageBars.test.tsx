@@ -38,7 +38,7 @@ function installApi(usage: AccountUsage[]) {
 }
 
 function widget() {
-  return screen.getByTitle(/^Usage limits/);
+  return screen.getByLabelText('Usage limits');
 }
 
 async function hoverWidget() {
@@ -95,18 +95,18 @@ describe('UsageBars hold-u shortcut', () => {
     installApi([account({ session: { utilization: 42, resetsAt: null } })]);
   });
 
-  it('shows the details while u is held and hides them on release, highlighting the rail item', async () => {
+  it('shows the details while u is held and hides them on release, highlighting the button', async () => {
     const user = userEvent.setup();
     render(<UsageBars />);
-    await screen.findByText('Usage');
-    expect(screen.queryByText('Your usage limits')).not.toBeInTheDocument();
+    await screen.findByLabelText('Usage limits');
+    expect(screen.queryByText('Usage limits')).not.toBeInTheDocument();
 
     await user.keyboard('{u>}');
-    expect(await screen.findByText('Your usage limits')).toBeInTheDocument();
+    expect(await screen.findByText('Usage limits')).toBeInTheDocument();
     expect(widget().className).toContain('active');
 
     await user.keyboard('{/u}');
-    expect(screen.queryByText('Your usage limits')).not.toBeInTheDocument();
+    expect(screen.queryByText('Usage limits')).not.toBeInTheDocument();
     expect(widget().className).not.toContain('active');
   });
 
@@ -121,13 +121,13 @@ describe('UsageBars hold-u shortcut', () => {
     await user.click(screen.getByLabelText('field'));
     await user.keyboard('{u>}');
 
-    expect(screen.queryByText('Your usage limits')).not.toBeInTheDocument();
+    expect(screen.queryByText('Usage limits')).not.toBeInTheDocument();
   });
 
   it('ignores u while an overlay holds the keyboard: the popover would open under the scrim', async () => {
     const user = userEvent.setup();
     render(<UsageBars />);
-    await screen.findByText('Usage');
+    await screen.findByLabelText('Usage limits');
     render(
       <Backdrop className="modal-backdrop" onEscape={() => {}}>
         <div className="modal">a modal</div>
@@ -135,22 +135,22 @@ describe('UsageBars hold-u shortcut', () => {
     );
 
     await user.keyboard('{u>}');
-    expect(screen.queryByText('Your usage limits')).not.toBeInTheDocument();
+    expect(screen.queryByText('Usage limits')).not.toBeInTheDocument();
     await user.keyboard('{/u}');
   });
 
   it('releases the popover when the window loses focus mid-hold', async () => {
     const user = userEvent.setup();
     render(<UsageBars />);
-    await screen.findByText('Usage');
+    await screen.findByLabelText('Usage limits');
 
     await user.keyboard('{u>}');
-    expect(await screen.findByText('Your usage limits')).toBeInTheDocument();
+    expect(await screen.findByText('Usage limits')).toBeInTheDocument();
 
     await act(async () => {
       window.dispatchEvent(new Event('blur'));
     });
-    expect(screen.queryByText('Your usage limits')).not.toBeInTheDocument();
+    expect(screen.queryByText('Usage limits')).not.toBeInTheDocument();
   });
 });
 
@@ -238,7 +238,7 @@ describe('UsageBars with multiple accounts', () => {
     render(<UsageBars />);
     await hoverWidget();
 
-    expect(await screen.findByText('Your usage limits')).toBeInTheDocument();
+    expect(await screen.findByText('Usage limits')).toBeInTheDocument();
     expect(screen.queryByText('Work')).not.toBeInTheDocument();
     expect(widget().querySelectorAll('.usage-mini-col')).toHaveLength(1);
   });

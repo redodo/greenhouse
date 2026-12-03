@@ -251,7 +251,7 @@ test('containers are created with --init, and labelled with what they are', asyn
 
   const created = ctl.argv.find((a) => a[0] === 'run')!;
   assert.ok(created.includes('--init'), 'PID 1 must reap, or every orphan is a zombie forever');
-  // The labels the status bar's container overview reads (src/containers.ts):
+  // The labels the title bar's container overview reads (src/containers.ts):
   // without them this container is indistinguishable from one the human started.
   assert.ok(created.includes('greenhouse.kind=agent'));
   assert.ok(created.includes('greenhouse.task=init0001'));

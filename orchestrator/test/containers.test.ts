@@ -1,4 +1,4 @@
-// The status bar's container overview (src/containers.ts): what it asks podman
+// The title bar's container overview (src/containers.ts): what it asks podman
 // for, and how a container says what it is. podman is mocked, so no containers
 // and no podman are needed.
 //

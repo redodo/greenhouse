@@ -22,7 +22,7 @@ export function defaultAccountSuffix(accounts: Account[]): string {
 // "login expired — sign in again" and codex-auth.ts throws "Codex login
 // expired; sign in again". Usage polling is what runs into them, so an
 // account's usage entry is where the renderer finds out. Matched so that the
-// status bar can offer a way in and Configuration → Accounts can mark the row
+// usage popover can offer a way in and Configuration → Accounts can mark the row
 // that needs one, without every other failure (an unreachable network, an HTTP
 // 500) getting the same treatment.
 export function isLoginExpired(error: string | null | undefined): boolean {

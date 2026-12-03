@@ -34,7 +34,7 @@ function installApi(containers: RunningContainer[] | Error) {
   return api;
 }
 
-const widget = () => document.querySelector('.rail-containers') as HTMLElement;
+const widget = () => document.querySelector('.titlebar-containers') as HTMLElement;
 const count = () => document.querySelector('.container-count')?.textContent;
 
 describe('ContainerStatus', () => {
@@ -74,7 +74,7 @@ describe('ContainerStatus', () => {
 
   // Each glyph names itself, since neither drawing says in words what it is.
   // Both tooltips are placed to the left of their glyph, because the popover
-  // holding them hangs off the right end of the status bar.
+  // holding them hangs off the right-hand corner of the window.
   it('names the kind glyph and the project disc on hover', async () => {
     installApi([container()]);
     render(<ContainerStatus projects={PROJECTS} />);
@@ -154,9 +154,9 @@ describe('ContainerStatus', () => {
     expect(count()).toBeUndefined();
   });
 
-  // As with the bar's other popover items: the highlight has to survive the
+  // As with the usage button beside it: the highlight has to survive the
   // pointer leaving the item for the popover (see hover-bridge.ts).
-  it('highlights the bar item while its popover is open', async () => {
+  it('highlights the button while its popover is open', async () => {
     installApi([container()]);
     render(<ContainerStatus projects={PROJECTS} />);
     expect(widget().className).not.toContain('active');

@@ -16,7 +16,7 @@ export function fmtWhen(ts: number): string {
   return d.toLocaleDateString([], { year: '2-digit', month: 'numeric', day: 'numeric' });
 }
 
-// Shared "how long ago was this fetched" phrasing for the status-bar popovers
+// Shared "how long ago was this fetched" phrasing for the title-bar popovers
 // (UsageBars, ContainerStatus) and Configuration's version card
 // (ClaudeCodeUpdate): each reports the age of a cached orchestrator-side poll,
 // so they say it the same way.

@@ -284,7 +284,7 @@ test('launching builds the revision and publishes one loopback port', async () =
   orch.stop().catch(() => {});
 });
 
-// The status bar's container overview (src/containers.ts) reads what a container
+// The title bar's container overview (src/containers.ts) reads what a container
 // is out of the labels it was created with, because a Live Revision's name is a
 // hash of its source key and says nothing. This pins that a launch really
 // applies them, and that the overview then attributes the container to its

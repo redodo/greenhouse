@@ -311,36 +311,59 @@ Only the icon is drawn, so the hover tip is what names the action, and it says
 the URL as well: that is the one thing the removed bar showed which the strip
 does not, and a human reading it is about to open it anyway.
 
-## Shortkeys in the opposite corner
+## Usage, Containers and Shortkeys in the opposite corner
 
-The keyboard map's button (`Shortkeys.tsx`) is the strip's right-hand end, in a
-band of the same 32 pixels as the action band and pushed there by an auto margin,
-so it is the last flex item and the corners stay one each: the window's own
-navigation on the left, the keyboard map on the right. It used to sit in the
-status bar across the foot of the rail and the sidebar.
+The strip's right-hand end holds a band of three icon buttons: Usage,
+Containers and the keyboard map's button (`TitleBarStatus.tsx`,
+`Shortkeys.tsx`), in that order. The band is pushed there by an auto margin, so
+it is the last flex item and the corners stay one each: the window's own
+navigation on the left, the app's own tools on the right. All three used to sit
+in a status bar across the foot of the rail and the sidebar, and Shortkeys moved
+up here first, on its own. Config, the bar's fourth item, went to the foot of
+the nav rail instead, below Add project.
 
-Where the platform draws its window controls decides how far in from the edge it
-lands, which is the mirror image of what the nav band meets on the left. The band
-keeps the controls' own gap clear as a right margin, so on Windows and Linux the
-button sits immediately inside the cluster and on macOS, which draws nothing
-there, it goes to the window's edge. Measured on Linux at the default zoom in an
-1100 pixel window: the cluster holds 1004 to 1100, the band 972 to 1004 and the
-button 978 to 998.
+The band is `--titlebar-tools-w` wide, 98 pixels: the 30 pixel usage bars and
+two 20 pixel buttons, 8 pixels apart inside the same 6 pixel gutters as the
+other bands. The width is fixed in CSS rather than measured, because the buttons
+are lazy chunks and Usage and Containers also wait for App to publish what they
+need (`titlebar-status.ts`, for the same reason `title-search.ts` exists: the
+strip is a sibling of App, not a child of it). With a fixed width, the search
+box beside the band keeps its place while they load. The band packs its buttons
+against its right end, so Shortkeys is already in its final place before the
+other two appear.
+
+Usage and Containers open their detail popover on hover, so a hover tip would be
+drawn on top of it; the popover's own head names it instead, and the usage
+popover's head states its key, "Hold U". Both popovers open downwards, 8 pixels
+under their button, and are held inside the window's right edge.
+
+Where the platform draws its window controls decides how far in from the edge
+the band lands, which is the mirror image of what the nav band meets on the
+left. The band keeps the controls' own gap clear as a right margin, so on
+Windows and Linux the band sits immediately inside the cluster and on macOS,
+which draws nothing there, it goes to the window's edge. Measured on Linux at
+the default zoom in an 1100 pixel window: the band holds 889 to 987, with Usage
+at 895, Containers at 933 and Shortkeys at 961.
 
 This is also the one arrangement that reserves a band on *both* sides of the
-middle, since a window with back and forward is exactly a window with this
-button. On that Linux window the limit for whatever stands in the middle, which
-in the main window is the search box above and elsewhere the title, goes from
-908 to 844 pixels: each side now reserves the 96 pixel cluster plus our 32, and
-the rule that takes the larger of the two gaps answers with that for the left as
-well, where the rail's 56 pixels is the smaller.
+middle, since a window with back and forward is exactly a window with this band.
+The rule that takes the larger of the two gaps for whatever stands in the middle
+(the search box in the main window, the title elsewhere) answers with the
+right-hand one: the window controls plus 98 pixels. On that Linux window the
+search box keeps its full 440 pixels, from 330 to 770.
 
-Both ways in are unchanged by the move. Clicking the button pins the card until
-Escape, ✕ or the scrim; holding `Ctrl+/` peeks at it anywhere in the window. The
-peek's own handler is a window listener inside the component, so it follows the
-button into the strip, which is why the strip loads it as a lazy chunk of its
-own: every window has a strip, only a main window shows this button, and a
-popout should not parse the keyboard map to draw a title.
+A project window has the band too. It never had a status bar, because the bar
+spanned the rail and a project window has none, but nothing about the strip
+depends on the rail. Config is in the rail, so a project window opens it with
+`C` only.
+
+The keyboard ways in are unchanged by the move. Holding `U` shows the usage
+popover, and Shortkeys' button pins its card until Escape, ✕ or the scrim while
+holding `Ctrl+/` peeks at it. Each of those handlers is a window listener inside
+its component, so it follows its button into the strip, which is why the strip
+loads them as lazy chunks: every window has a strip, only a main window shows
+these buttons, and a popout should not parse the keyboard map or the usage
+widget to draw a title.
 
 ## The border around the window
 

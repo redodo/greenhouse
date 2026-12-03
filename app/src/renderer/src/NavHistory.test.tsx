@@ -179,7 +179,7 @@ describe('back and forward', () => {
 
     // 'Second' is deleted while 'Third' is open, the way an untouched draft is
     // dropped the moment it is navigated away from. Every listener gets it, as
-    // the main process's broadcast does: the status bar's own widgets register
+    // the main process's broadcast does: the title bar's own widgets register
     // before App does, so which of them is first here is not App's to assume.
     act(() => {
       for (const [listener] of onEvent.mock.calls) {

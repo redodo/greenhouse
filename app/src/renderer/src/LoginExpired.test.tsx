@@ -5,7 +5,7 @@
 // Configuration has nothing to do with it.
 //
 // Where the human is sent from the other two places that say the same thing is
-// pinned beside those components: UsageBars.test.tsx for the status bar's usage
+// pinned beside those components: UsageBars.test.tsx for the title bar's usage
 // popover, ClaudeLogin.test.tsx for the account row itself.
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';

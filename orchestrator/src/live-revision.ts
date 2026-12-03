@@ -547,7 +547,7 @@ export class LiveRevisionManager {
       await rm(container).catch(() => {});
       const { code, err, out } = await run([
         'run', '-d', '--name', container,
-        // What this container is, for the status bar's overview: its name is a
+        // What this container is, for the title bar's overview: its name is a
         // hash of the source key and says nothing (containers.ts).
         ...labelArgs({
           kind: src.archive ? 'demo' : 'live-revision',

@@ -49,7 +49,7 @@ export function GearIcon(): React.ReactElement {
   );
 }
 
-// The kind of a container, in the status bar's overview (ContainerStatus.tsx):
+// The kind of a container, in the title bar's overview (ContainerStatus.tsx):
 // "LSP" set as a word, which is what a language server is called everywhere else
 // in this UI (.greenhouse/lsp.json, the peek's own errors). Heavier than the
 // stroke icons beside it because three letters at 15px need the weight to read

@@ -34,7 +34,7 @@ import { run } from './scripts/lib/cdp.mjs';
 await run(async (page) => {
   await page.setViewport({ width: 420, height: 340 });
 
-  for (let i = 0; i < 40 && !(await page.evalJs(`!!document.querySelector('.rail-usage')`)); i++) {
+  for (let i = 0; i < 40 && !(await page.evalJs(`!!document.querySelector('.titlebar-usage')`)); i++) {
     await page.wait(250);
   }
 
@@ -44,7 +44,7 @@ await run(async (page) => {
     ...(type === 'keyDown' ? { text: 'u', unmodifiedText: 'u' } : {}),
   });
   const state = () => page.evalJs(`(() => {
-    const w = document.querySelector('.rail-usage');
+    const w = document.querySelector('.titlebar-usage');
     return { popover: !!document.querySelector('.usage-popover'), active: w.classList.contains('active') };
   })()`);
 
@@ -53,7 +53,7 @@ await run(async (page) => {
   await key('keyDown');
   await page.wait(250);
   const held = await state();
-  const clip = await page.clipOfAll(['.rail-usage', '.usage-popover'], { scale: 2 });
+  const clip = await page.clipOfAll(['.titlebar-usage', '.usage-popover'], { scale: 2 });
   await key('keyUp');
   await page.wait(250);
   const released = await state();
@@ -82,7 +82,7 @@ await run(async (page) => {
   const cols = await page.evalJs(`document.querySelectorAll('.usage-account').length`);
   if (cols !== 2) throw new Error(`expected 2 account columns, got ${cols}`);
   await page.shot(process.env.MULTI_PATH, {
-    clip: await page.clipOfAll(['.rail-usage', '.usage-popover'], { scale: 2 }),
+    clip: await page.clipOfAll(['.titlebar-usage', '.usage-popover'], { scale: 2 }),
   });
   await key('keyUp');
   await page.wait(150);

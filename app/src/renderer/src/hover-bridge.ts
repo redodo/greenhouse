@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef } from 'react';
 
-// A hover popover that sits in a *gap* beside its trigger (the status bar's
-// usage and container widgets: 8px above the item) can't be reached with
+// A hover popover that sits in a *gap* beside its trigger (the title bar's
+// usage and container buttons: 8px below the button) can't be reached with
 // the pointer if leaving the trigger closes it — by the time the pointer has
 // crossed the gap the popover is gone, and any button inside it is
 // unclickable. The fix is the one Amazon's mega-menu made familiar: while the
@@ -50,7 +50,7 @@ function inTriangle(a: Pt, b: Pt, c: Pt, p: Pt): boolean {
 }
 
 // The triangle from `from` to whichever edge of `el` faces it. A popover above
-// or below its trigger (the status bar's widgets) faces a horizontal edge; one
+// or below its trigger (the title bar's widgets) faces a horizontal edge; one
 // beside it faces a vertical one, and a point level with the rect vertically is
 // beside it by definition.
 function towards(el: Element | null, from: Pt, p: Pt): boolean {

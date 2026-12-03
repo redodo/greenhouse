@@ -57,10 +57,10 @@ const listeners = new Set<(e: { name: string; data: unknown }) => void>();
 };
 
 createRoot(document.getElementById('root')!).render(
-  // The widget as the app mounts it: in the status bar at the foot of the
-  // window, which is what puts its popover above it (see .status-bar).
-  <div className="layout">
-    <div className="status-bar" style={{ width: 356 }}>
+  // The widget as the app mounts it: in the title bar's right-hand band, which
+  // is what puts its popover below it (see .titlebar-tools).
+  <div className="titlebar has-nav">
+    <div className="titlebar-tools">
       <UsageBars />
     </div>
   </div>,

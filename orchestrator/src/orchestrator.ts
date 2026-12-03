@@ -6598,7 +6598,7 @@ export class Orchestrator extends EventEmitter {
   }
 
   // Every container this install has running or paused right now, each
-  // attributed to the request or project it belongs to, for the status bar's
+  // attributed to the request or project it belongs to, for the title bar's
   // overview. Which container is what comes from the labels every one of them is
   // created with (src/containers.ts); the only thing read here that a label
   // cannot answer is a request's current title, which the task row holds.

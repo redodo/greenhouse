@@ -8,8 +8,8 @@ import { isLoginExpired } from './accounts';
 import { agoText } from './time-ago';
 
 // Usage widget: two or three thin progress bars (5h session / weekly /
-// the weekly limit scoped to one model, when the plan has one) in the status bar,
-// with a detail popover on hover or while `u` is held — mirrors claude.ai's
+// the weekly limit scoped to one model, when the plan has one) in the title
+// bar's right-hand corner, with a detail popover on hover or while `u` is held — mirrors claude.ai's
 // own "Usage limits" settings page. Data comes from the same undocumented
 // account-usage endpoint that page and the Claude Code CLI itself read from
 // (orchestrator/src/claude-usage.ts); a bucket is `null` whenever that data isn't
@@ -18,7 +18,7 @@ import { agoText } from './time-ago';
 //
 // The orchestrator answers with one entry per usage account, so a human with
 // more than one full-login subscription gets *all* of them, side by side: a
-// column of bars per account in the status-bar icon, a labelled column per account in
+// column of bars per account in the title-bar icon, a labelled column per account in
 // the popover. One account renders exactly as it always did — no label, no
 // column rules — since there's nothing to tell apart.
 
@@ -144,9 +144,8 @@ export default function UsageBars({ onOpenLogin }: { onOpenLogin?: () => void })
   // Held-key disclosure, tracked separately from `hover` so releasing `u` can't
   // close a popover the pointer is still over, and vice versa.
   const [held, setHeld] = useState(false);
-  // Anchored by its own bottom edge, since it opens upwards out of the status
-  // bar at the foot of the window. See the placement below.
-  const [pos, setPos] = useState<{ bottom: number; left: number } | null>(null);
+  // Opens downwards out of the title bar. See the placement below.
+  const [pos, setPos] = useState<{ top: number; left: number } | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   const popRef = useRef<HTMLDivElement>(null);
@@ -192,11 +191,9 @@ export default function UsageBars({ onOpenLogin }: { onOpenLogin?: () => void })
     // edge of a narrow window, so it is slid back inside.
     const n = countRef.current;
     const estWidth = n > 1 ? 30 + n * 252 + (n - 1) * 33 : 280;
-    // Upwards out of the status bar, pinned to the item's top edge: anchoring
-    // the popover's bottom rather than its top means its height (a row taller
-    // with a scoped bar, taller again with an error in it) needs no estimate.
+    // Downwards out of the title bar, 8px under the button.
     setPos({
-      bottom: window.innerHeight - r.top + 8,
+      top: r.bottom + 8,
       left: Math.max(8, Math.min(r.left, window.innerWidth - estWidth - 8)),
     });
     return true;
@@ -208,7 +205,7 @@ export default function UsageBars({ onOpenLogin }: { onOpenLogin?: () => void })
   const hidePopover = (e: React.MouseEvent) => bridge.arm(e);
 
   // Hold `u` to peek at the details, release to dismiss — the keyboard analog of
-  // hovering the rail item. A window blur is treated as a release, since the
+  // hovering the button. A window blur is treated as a release, since the
   // keyup would otherwise be delivered to whatever took focus and leave the
   // popover stuck open.
   useEffect(() => {
@@ -253,13 +250,13 @@ export default function UsageBars({ onOpenLogin }: { onOpenLogin?: () => void })
 
   return (
     <div
-      className={`rail-item rail-usage${open ? ' active' : ''}`}
+      className={`titlebar-btn titlebar-usage${open ? ' active' : ''}`}
       ref={ref}
-      title="Usage limits (hold U for details)"
+      aria-label="Usage limits"
       onMouseEnter={showPopover}
       onMouseLeave={hidePopover}
     >
-      <span className="rail-icon usage-mini">
+      <span className="usage-mini">
         {accounts.map((a, i) => (
           <span className="usage-mini-col" key={a.accountId ?? i}>
             {(showScoped ? [a.session, a.week, a.weekScoped] : [a.session, a.week]).map((bucket, j) => (
@@ -276,7 +273,6 @@ export default function UsageBars({ onOpenLogin }: { onOpenLogin?: () => void })
           </span>
         ))}
       </span>
-      <span className="rail-label">Usage</span>
 
       {open &&
         pos &&
@@ -284,14 +280,19 @@ export default function UsageBars({ onOpenLogin }: { onOpenLogin?: () => void })
           <div
             className={`usage-popover${accounts.length > 1 ? ' usage-popover-multi' : ''}`}
             ref={popRef}
-            style={{ bottom: pos.bottom, left: pos.left }}
+            style={{ top: pos.top, left: pos.left }}
             onMouseEnter={() => {
               bridge.cancel();
               setHover(true);
             }}
             onMouseLeave={hidePopover}
           >
-            <div className="usage-popover-head">Your usage limits</div>
+            {/* The popover is what hovering the button shows, so its head is
+                where the button's name and key are stated. */}
+            <div className="usage-popover-head">
+              <span>Usage limits</span>
+              <span className="claude-update-checked">Hold U</span>
+            </div>
 
             <div className="usage-accounts">
               {accounts.map((a, i) => (

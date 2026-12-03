@@ -98,7 +98,7 @@
   --scroll-shadow: rgba(0, 0, 0, 0.16); /* top/bottom fade on scrollable sidebar lists — kept faint (echoes the request-header shrink shadow); a dark shadow reads on both dark and light panels, so it needs no per-mode override */
   /* The unfilled part of the usage widget's bars (UsageBars.tsx). A translucent
      ink rather than a palette colour, because those bars are drawn on four
-     different surfaces (the status bar's card, the item's hover and active
+     different surfaces (the title bar strip, the button's hover and active
      fills, the popover's panel) and one scrim keeps the same step off all of
      them. It was --border, which is tuned as a divider on --panel and said
      nothing about the surface these sit on: in gruvbox light the two were the
@@ -107,10 +107,9 @@
      black one in [data-mode='light']) rather than carrying a literal apiece,
      since the direction a track has to step is a property of the mode, not of
      the palette.
-     0.16 rather than the 0.2 it was while the widget sat directly on the rail:
-     a white scrim lightens, and on the card's lighter --panel2 the old value
-     lifted the track close enough to the fill in front of it that five dark
-     palettes fell under the 2.5:1 those two are graded at
+     0.16 rather than 0.2: a white scrim lightens, and on a lighter surface
+     0.2 lifted the track close enough to the fill in front of it that five
+     dark palettes fell under the 2.5:1 those two are graded at
      (scripts/check-contrast.sh). */
   --usage-track: rgba(255, 255, 255, 0.16);
   --muted-tint: #9683b8; /* low-contrast purple — de-emphasized rows (e.g. done tasks), not a gray */
@@ -255,8 +254,7 @@
 
   /* The nav rail's width (.nav-rail below). Named because the title bar's
      back/forward buttons sit in a band of exactly this width at the top left,
-     which is what puts them over the rail's column of projects; App.tsx
-     restates it as RAIL_W for the status bar, whose width is React state. */
+     which is what puts them over the rail's column of projects. */
   --rail-w: 56px;
   /* A project item's own geometry inside that rail: the square its highlight
      paints when it is hovered, selected or right-clicked (.project-item below),
@@ -284,21 +282,6 @@
   --rail-item-margin: calc((var(--rail-w) - 12px - var(--rail-item-size)) / 2);
   --rail-item-pad: calc((var(--rail-item-size) - 32px) / 2);
 
-  /* The status bar's geometry, not a colour: the height of the card at the foot
-     of the rail and sidebar and the gap it keeps from the window's edges. Both
-     are read by the rail and the sidebar, which reserve exactly that much room
-     under themselves, so the three can never disagree. The width is the one
-     part that isn't here: it follows the resizable sidebar, so App.tsx sets it
-     inline. */
-  --status-bar-h: 64px;
-  --status-bar-inset: 6px;
-  /* The inset the bar keeps between its own border and the items inside it, on
-     all four sides, and equally the gap between one item and the next. One
-     value rather than four, so no edge of an item is closer to the card than
-     another. --status-bar-h is what that costs: the tallest item is a 20px icon
-     over an 11px label inside 8px of its own padding (54.5px), which with this
-     inset and the border on both sides rounds to 64. */
-  --status-bar-pad: 4px;
   /* The app's own title bar strip (design/window-chrome.md, .titlebar below).
      On Windows and Linux Electron reports the strip it drew the window controls
      into, and reports zero for it in fullscreen; macOS reports nothing at all,
@@ -1409,11 +1392,16 @@ body {
    stay reachable while a sheet is open. */
 .titlebar {
   height: var(--titlebar-h);
-  /* The width of a one-button band below (the route's action on the left, the
-     Shortkeys button on the right): one 20px button inside the same 6px gutters
-     the nav band keeps. Declared here because the title, which is a sibling of
-     those bands, is what has to reserve their width. */
+  /* The width of a one-button band below (the route's action on the left): one
+     20px button inside the same 6px gutters the nav band keeps. Declared here
+     because the title, which is a sibling of the bands, is what has to reserve
+     their width. */
   --titlebar-band-w: 32px;
+  /* The width of the main window's right-hand band (.titlebar-tools below):
+     Usage (30px), Containers and Shortkeys, 8px apart, inside the same 6px
+     gutters. Fixed rather than measured, so the title and the search box keep
+     their place while the band's buttons are still loading. */
+  --titlebar-tools-w: 98px;
   /* Where the window controls the platform draws over this strip leave the strip
      free, measured from each edge. Windows and Linux report the box they drew
      into (the cluster is normally on the right, but a Linux theme can put it on
@@ -1484,10 +1472,10 @@ body {
    that move it) and for the macOS traffic lights alike. */
 .titlebar.has-nav .titlebar-title {
   --titlebar-left: calc(var(--titlebar-ctl-left) + var(--rail-w));
-  /* A main window also has the Shortkeys button in the opposite corner (the
-     band below), so this is the one arrangement that reserves a band on both
-     sides. */
-  --titlebar-right: calc(var(--titlebar-ctl-right) + var(--titlebar-band-w));
+  /* A main window also has the band of buttons in the opposite corner
+     (.titlebar-tools below), so this is the one arrangement that reserves a
+     band on both sides. */
+  --titlebar-right: calc(var(--titlebar-ctl-right) + var(--titlebar-tools-w));
 }
 /* The one button the route in this window has asked the strip for
    (titlebar-action.ts): the Live Revision window's "Open in browser", which has
@@ -1508,26 +1496,31 @@ body {
 .titlebar.has-action .titlebar-title {
   --titlebar-left: calc(var(--titlebar-ctl-left) + var(--titlebar-band-w));
 }
-/* Shortkeys, in the strip's opposite corner — the far right, or just inside the
-   window controls on the platforms that draw them there (Shortkeys.tsx). Pushed
-   there by the auto margin rather than by an absolute position, so it is the
-   last flex item and the nav band keeps the left corner. The main window is the
-   one that has it, and .has-nav marks exactly those windows, which is why the
-   title's keep-out for it lives in that rule above. */
-.titlebar-shortkeys {
+/* Usage, Containers and Shortkeys, in the strip's opposite corner: the
+   far right, or just inside the window controls on the platforms that draw them
+   there (TitleBarStatus.tsx, Shortkeys.tsx). Pushed there by the auto margin
+   rather than by an absolute position, so it is the last flex item and the nav
+   band keeps the left corner. The main window is the one that has it, and
+   .has-nav marks exactly those windows, which is why the title's keep-out for it
+   lives in that rule above. Packed against the right end, so Shortkeys holds
+   its place while the buttons before it are still loading. */
+.titlebar-tools {
   flex: 0 0 auto;
   display: flex;
   align-items: center;
-  justify-content: center;
-  width: var(--titlebar-band-w);
+  justify-content: flex-end;
+  gap: 8px;
+  width: var(--titlebar-tools-w);
   padding-inline: 6px;
   margin-left: auto;
   margin-right: var(--titlebar-ctl-right);
   app-region: no-drag;
 }
-/* Every icon button in the strip: the nav pair, the route's action and
-   Shortkeys alike. `active` is the Shortkeys card being up, which is the one
-   state a strip button holds while the pointer is elsewhere. */
+/* Every icon button in the strip: the nav pair, the route's action and the
+   right-hand band alike. `active` is a button whose card or popover is up (the
+   Shortkeys card, or a popover held open by its key or by the pointer crossing
+   into it), which is the one state a strip button holds while the pointer is
+   elsewhere. */
 .titlebar-btn {
   flex: 0 0 auto;
   display: flex;
@@ -1549,6 +1542,12 @@ body {
   background: var(--rail-hover);
   border-color: transparent; /* the global button:hover paints an accent one */
   color: var(--text);
+}
+/* The containers icon is drawn at 18px for the popover rows that share it; in
+   the strip it matches the 15px Shortkeys glyph. */
+.titlebar-tools .rail-svg {
+  width: 15px;
+  height: 15px;
 }
 .titlebar-btn:focus-visible:not(:disabled) {
   border-color: var(--accent);
@@ -1583,12 +1582,12 @@ body {
 }
 .titlebar.has-nav .titlebar-search {
   --titlebar-left: calc(env(titlebar-area-x, 78px) + var(--rail-w));
-  /* And the Shortkeys band on the right, exactly as the title reserves it: a
-     window with the search box is a main window, so it always has that button
-     too, and without this the box would sit under it below about 700px. */
+  /* And the band of buttons on the right, exactly as the title reserves it: a
+     window with the search box is a main window, so it always has that band
+     too, and without this the box would sit under it in a narrow window. */
   --titlebar-right: calc(
     100% - env(titlebar-area-x, 78px) - env(titlebar-area-width, calc(100% - 78px)) +
-      var(--titlebar-band-w)
+      var(--titlebar-tools-w)
   );
 }
 .titlebar-search:focus-within {
@@ -1755,8 +1754,6 @@ body {
   display: flex;
   height: var(--app-h);
   overflow: hidden;
-  /* The status bar below is positioned against this box. */
-  position: relative;
   /* Shows through the one rounded corner .workspace keeps (below). The rail
      beside that corner and the title bar strip above it are both --nav-rail, so
      filling it with the same colour makes the corner read as a cut into one
@@ -1778,10 +1775,7 @@ body {
   display: flex;
   flex-direction: column;
   align-items: stretch;
-  /* The bottom padding is the status bar's own height plus the inset it keeps
-     above and below itself: the bar is positioned, so this is what stops the
-     project list from running underneath it. */
-  padding: 10px 6px calc(var(--status-bar-h) + 2 * var(--status-bar-inset)) 6px;
+  padding: 10px 6px;
   gap: 4px;
   /* Nothing in the strip is text anyone reads, let alone copies: a project item
      draws two initials or an icon, the logo is a glyph, and Add project is a
@@ -1862,29 +1856,6 @@ body {
 }
 .rail-svg {
   display: block;
-}
-.rail-label {
-  font-size: 9px;
-  letter-spacing: 0.02em;
-  max-width: 56px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-/* Config and Usage are the two status-bar items with a global single-key
-   shortkey (C and U, in shortkey-list.ts's Global section), and both spell that
-   key as the first letter of their label. Underlining it the way a menu
-   mnemonic is underlined states the binding on the bar itself, instead of only
-   in the Shortkeys modal. ::first-letter rather than a wrapper element around
-   the letter, so the label stays one text node: a flex item is blockified, so
-   the pseudo-element applies to these spans. At the label's 9px the browser's
-   default underline sits too close to the baseline to read as deliberate, hence
-   the explicit offset and thickness. */
-.rail-config .rail-label::first-letter,
-.rail-usage .rail-label::first-letter {
-  text-decoration: underline;
-  text-decoration-thickness: 1px;
-  text-underline-offset: 2px;
 }
 /* Selection indicator: the accent stripe on the selected project's left edge,
    paired with the item's --rail-active fill — the same 3px rounded bar the
@@ -2673,133 +2644,65 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
     animation: none;
   }
 }
-/* The status bar (App.tsx): one card at the foot of the window crossing the nav
-   rail and the sidebar both, holding the items that used to be the rail's
-   bottom cluster: the Claude Code version widget, usage and Config.
-   Discord's bottom-left panel is the shape it follows.
-   It is positioned against .layout rather than laid out inside it, because the
-   two columns it crosses are not siblings: the sidebar is a child of .workspace.
-   So it floats over both, inset on every side so it reads as a card sitting on
-   them, while the rail and the sidebar reserve its height as their own bottom
-   padding so nothing they hold ends up behind it.
-   --panel2 is a step above both surfaces it crosses (--nav-rail on the left,
-   --panel on the right), which is what makes it read as one card rather than as
-   two halves tinted by what is under them. */
-.status-bar {
-  position: absolute;
-  left: var(--status-bar-inset);
-  bottom: var(--status-bar-inset);
-  height: var(--status-bar-h);
-  /* Over the sidebar's resizer (z-index 5), under the modal scrims and the
-     hover popovers (50). */
-  z-index: 6;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: var(--status-bar-pad);
-  border-radius: 10px;
-  background: var(--panel2);
-  border: 1px solid var(--border);
-  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.25);
-}
-/* The bar's own items, in their own flex row so the container overview
-   beside them keeps the right end of the bar to itself. They sit against the
-   left edge, one --status-bar-pad apart, rather than being spread over the
-   width the overview leaves: the bar is as wide as the sidebar, so spreading
-   them meant the distance between two items changed whenever the sidebar was
-   resized. The row still takes that whole width (flex: 1), which is what holds
-   the overview against the right edge. */
-.status-bar-items {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  align-items: center;
-  justify-content: flex-start;
-  gap: var(--status-bar-pad);
-}
-
-/* The count over the container overview's icon. It follows .rail-badge's shape
-   (a raised neutral pill, ringed in the surface behind it) but rings itself in
-   the status bar's own --panel2 rather than the nav rail's fill, and steps up
-   with the item on hover so the ring never reads as a halo. */
+/* The count over the container overview's icon in the title bar
+   (ContainerStatus.tsx). It follows .rail-badge's shape (a raised neutral pill,
+   ringed in the surface behind it, which is the strip's --nav-rail) and steps up
+   with the button on hover so the ring never reads as a halo. */
 .container-count {
   position: absolute;
-  top: -3px;
-  right: -6px;
+  top: -1px;
+  right: -5px;
   min-width: 12px;
   height: 12px;
   padding: 0 3px;
   border-radius: 999px;
   background: var(--surface-hover);
   color: var(--text);
-  box-shadow: 0 0 0 2px var(--panel2);
+  box-shadow: 0 0 0 2px var(--nav-rail);
   font-size: 8px;
   font-weight: 700;
   line-height: 12px;
   text-align: center;
   font-variant-numeric: tabular-nums;
 }
-.status-bar .rail-item:hover:not(:disabled) .container-count,
-.status-bar .rail-item.active .container-count {
-  box-shadow: 0 0 0 2px var(--surface-hover);
-  background: var(--panel2);
+.titlebar-containers:hover .container-count,
+.titlebar-containers.active .container-count {
+  box-shadow: 0 0 0 2px var(--rail-hover);
 }
-/* The icon slot is the badge's positioning context. */
-.rail-containers .rail-icon {
+/* The button is the badge's positioning context. */
+.titlebar-containers {
   position: relative;
 }
 
-/* The same rail items, now side by side rather than stacked, and with the same
-   padding on all four sides so an item's hover fill sits evenly around the icon
-   and label rather than against them. --status-bar-h is sized to hold that, so
-   the padding chosen here is what makes the bar as tall as it is.
-   8px rather than more because the bar is only as wide as the sidebar: at the
-   narrowest the resizer allows (220px, see App.tsx's startResize), a wider item
-   leaves the four of them wider than the room the container overview leaves
-   them, and the last of them is painted over the overview's own hover fill. */
-.status-bar .rail-item {
-  padding: 8px;
+/* Usage limits widget: two or three thin bars in the title bar (5h session,
+   weekly, and the weekly limit scoped to one model on a plan that has one), see
+   UsageBars.tsx. It is a .titlebar-btn so it shares the strip's hover
+   treatment, but it is a plain div with no click action of its own: the detail
+   opens on hover, or while `u` is held, which reuses .titlebar-btn.active as the
+   "details are showing" highlight, since there is no pointer over the button to
+   supply the hover fill in that case. Wider than the strip's other buttons,
+   because bars narrower than this stop reading as a level. */
+.titlebar-usage {
+  width: 30px;
+  padding: 0 3px;
 }
-/* .rail-item's resting hover fill is --panel2, which is the bar's own
-   background, so it would be invisible here. Its items step up one surface
-   instead. `.active` earns the same fill: in this bar it means an item whose
-   hover popover is open, which is the same statement as the hover it continues
-   once the pointer crosses into the popover and stops being over the item.
-   The rail's own --rail-active is mixed from the rail's background and comes
-   out darker than this bar, so an item reaching for it dimmed at the moment
-   its popover opened. */
-.status-bar .rail-item:hover:not(:disabled),
-.status-bar .rail-item.active {
-  background: var(--surface-hover);
-}
-/* Usage limits widget (sidebar): two or three thin bars in the nav rail (5h
-   session / weekly / the weekly limit scoped to one model, on a plan that has
-   one) — see UsageBars.tsx. Sits as a .rail-item so it shares
-   the hover treatment, but it's a plain div (no click action of its own; the
-   detail opens on hover, or while `u` is held — which reuses .rail-item.active
-   as the "details are showing" highlight, since there's no pointer over the
-   item to supply the hover fill in that case). */
 .usage-mini {
   display: flex;
-  /* One column of bars per usage account, side by side inside the same 30px
-     icon slot — a single account fills it exactly as the sole column did when
-     this was one stacked pair. */
+  /* One column of bars per usage account, side by side inside the button. */
   flex-direction: row;
   justify-content: center;
-  /* Overrides .rail-icon's align-items:center (shared element) — that's a
-     shrink-to-fit cross-axis rule meant for a single centered icon glyph; the
-     columns of bars instead need their cross axis (now vertical) stretched. */
   align-items: stretch;
   gap: 3px;
-  width: 30px;
+  width: 100%;
+  height: 14px;
 }
 .usage-mini-col {
   display: flex;
   flex-direction: column;
   justify-content: center;
   gap: 3px;
-  /* Equal shares of the icon's width, and `min-width: 0` so three or four
-     accounts shrink instead of pushing the rail item wider. */
+  /* Equal shares of the button's width, and `min-width: 0` so three or four
+     accounts shrink instead of pushing the button wider. */
   flex: 1 1 0;
   min-width: 0;
 }
@@ -2816,7 +2719,7 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   border-radius: 2px;
 }
 /* Detail popover: portaled to <body> (position: fixed against the viewport,
-   like lsp-peek's hover box) so it isn't clipped by the 56px-wide nav rail. */
+   like lsp-peek's hover box) so the title bar's height does not clip it. */
 .usage-popover {
   position: fixed;
   z-index: 50;
@@ -2966,7 +2869,7 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
    one row per container. Declared after .usage-popover, whose 280px width it
    overrides at the same specificity: a row holds a kind glyph, a project disc, a
    request title and an uptime side by side. ContainerStatus.tsx's POPOVER_W
-   mirrors this width to centre the card on its status-bar item. */
+   mirrors this width to centre the card on its title-bar button. */
 .container-popover {
   width: 340px;
   max-height: 60vh;
@@ -3041,18 +2944,35 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   font-style: italic;
 }
 
-/* Configuration rail item, warning state: no valid Claude token, so the section
-   behind this gear (Claude login) is the one thing blocking every task. A tinted
-   icon with a notification dot beside it, in the warning hue; the tooltip says
-   which, so the color isn't carrying it alone. .rail-item is already
-   `position: relative`, so the dot just needs its own offset. */
+/* The rail's Config button, at its foot: the auto margin puts it at the bottom
+   of the rail however few projects there are above it, apart from Add project,
+   which stays under the list. Its warning state: no valid Claude token, so the
+   section behind this gear (Claude login) is the one thing blocking every task.
+   A tinted icon with a notification dot beside it, in the warning hue; the
+   hover tip says which, so the color isn't the only signal. .rail-item is
+   already `position: relative`, so the dot needs only its own offset.
+   The button is the same --rail-item-size squircle a project item's
+   highlight is (.project-item), in the same column, so its hover fill
+   matches theirs in size, position and shape. It does not shrink: the rail is
+   a flex column, and once the project list is long enough to scroll it would
+   otherwise take its height from this button and squash the squircle. */
+.rail-config {
+  margin: auto var(--rail-item-margin) 0;
+  width: var(--rail-item-size);
+  height: var(--rail-item-size);
+  flex-shrink: 0;
+  padding: 0;
+  justify-content: center;
+  corner-shape: squircle;
+  border-radius: 50%;
+}
 .rail-config.needs-login .rail-icon {
   color: var(--status-warning);
 }
 .rail-config.needs-login::after {
   content: '';
   position: absolute;
-  top: 6px;
+  top: 10px;
   right: 10px;
   width: 6px;
   height: 6px;
@@ -3149,31 +3069,6 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   flex-direction: column;
   min-width: 0;
   user-select: none;
-}
-/* Keeping this pane clear of the status bar's card is the main window's
-   business, so it is stated for a sidebar inside a .workspace rather than for
-   every .sidebar (a capture harness mounts one on its own, with no bar over it).
-   The pane stops just under the top edge of the card (see .status-bar) rather
-   than running the full height of the window behind it: the padding is the
-   card's height plus the gap the card keeps below itself, less a 4px overlap.
-   That overlap is what a row leaving the viewport disappears into, and 4px is
-   inside the drop shadow the card already casts upward, so the card's own
-   shadow is the edge the rows go under. It stays smaller than every one of
-   these scrollers' own bottom padding (.task-list / .tree / .codebase-results),
-   so nothing that can be scrolled to ends up behind the card.
-   Since the card's shadow marks that edge, the lists paint no bottom scroll
-   fade of their own here: --list-fade-bottom turns it off, and the project
-   window (no bar) turns it back on below. */
-.workspace .sidebar {
-  padding-bottom: calc(var(--status-bar-h) + var(--status-bar-inset) - 4px);
-  --list-fade-bottom: 0px;
-}
-/* A project window has no rail, and so no status bar either: nothing to keep
-   clear of, and the bottom scroll fade is the only thing left to mark where the
-   rows run out. */
-.workspace.no-rail .sidebar {
-  padding-bottom: 0;
-  --list-fade-bottom: 9px;
 }
 .resizer {
   flex: 0 0 5px;
@@ -3823,14 +3718,9 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
 .tree[data-shadow-top='on'] {
   --scroll-shadow-top: 9px;
 }
-/* The bottom fade is the sidebar's to withhold: where the status bar's card
-   covers this edge (the main window) it would draw a second shadow a few pixels
-   above the one the card already casts, so .sidebar sets --list-fade-bottom to
-   0 there and back to 9px in a project window, which has no bar. The fallback
-   is for a list mounted outside a sidebar. */
 .task-list[data-shadow-bottom='on'],
 .tree[data-shadow-bottom='on'] {
-  --scroll-shadow-bottom: var(--list-fade-bottom, 9px);
+  --scroll-shadow-bottom: 9px;
 }
 @media (prefers-reduced-motion: reduce) {
   .task-list,
@@ -8118,7 +8008,7 @@ section.convo-composer {
 }
 /* The account whose stored refresh token usage polling found dead: the row
    reads as a warning and so does the one button that repairs it, which is what
-   makes the row the answer to the status bar's "login expired". Hover included,
+   makes the row the answer to the title bar's "login expired". Hover included,
    because the plain hover rule above has the same specificity and would
    otherwise win by coming first. */
 .account-row button.account-signin.expired,

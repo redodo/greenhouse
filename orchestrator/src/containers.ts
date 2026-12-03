@@ -1,4 +1,4 @@
-// What this install has running in podman right now, for the status bar's
+// What this install has running in podman right now, for the title bar's
 // container overview (app/src/renderer/src/ContainerStatus.tsx). Nothing else
 // knows the whole set: a request's agent container is created in
 // orchestrator.ts's ensureContainer, a code peek's language-server container in

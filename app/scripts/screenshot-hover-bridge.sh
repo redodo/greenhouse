@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Headless capture of the status-bar popover's hover bridge (hover-bridge.ts):
+# Headless capture of the title-bar popover's hover bridge (hover-bridge.ts):
 # a real pointer walked from the usage item, diagonally across the 8px gap, into
 # the popover and onto its refresh button, the gesture the popover used to die
 # under.
@@ -36,7 +36,7 @@ import { run } from './scripts/lib/cdp.mjs';
 
 await run(async (page) => {
   await page.setViewport({ width: 560, height: 420 });
-  await page.waitFor(`!!document.querySelector('.rail-usage')`, { what: 'the usage widget' });
+  await page.waitFor(`!!document.querySelector('.titlebar-usage')`, { what: 'the usage widget' });
 
   const move = (x, y) => page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y });
   const open = () => page.evalJs(`!!document.querySelector('.usage-popover')`);
@@ -53,11 +53,11 @@ await run(async (page) => {
 
   // Hover the bar item, then take one clip that fits every frame of the
   // travel: the item, the gap and the popover it opens.
-  const item = await page.centerOf('.rail-usage');
+  const item = await page.centerOf('.titlebar-usage');
   await move(item.x, item.y);
   await page.wait(300);
   if (!(await open())) throw new Error('hovering the bar item did not open the popover');
-  const clip = await page.clipOfAll(['.rail-usage', '.usage-popover'], { pad: 16, scale: 2 });
+  const clip = await page.clipOfAll(['.titlebar-usage', '.usage-popover'], { pad: 16, scale: 2 });
   const btn = await page.centerOf('.usage-refresh-btn');
 
   const dir = process.env.FRAMEDIR;

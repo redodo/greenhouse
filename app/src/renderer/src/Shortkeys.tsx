@@ -140,7 +140,8 @@ export default function Shortkeys(): React.ReactElement {
   // Under the button and centred on it, like the strip's other hover tips. A
   // card wider than the room left beside the window's right edge is pulled back
   // inside it by hover-tip.tsx itself.
-  const tip = useHoverTip('Shortkeys — keyboard shortcuts (hold Ctrl+/ to peek)', {
+  // Named the way the strip's other tips are: the title, then the key.
+  const tip = useHoverTip(`Shortkeys (hold ${chordLabel('Mod+/')})`, {
     placement: 'below',
     align: 'center',
   });

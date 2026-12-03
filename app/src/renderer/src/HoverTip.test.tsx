@@ -143,7 +143,7 @@ function stubLayout(trigger: Box, card: { width: number; height: number }): void
 
 const cardBox = (): DOMRect => document.querySelector<HTMLElement>('.hover-tip')!.getBoundingClientRect();
 
-// The title bar's Back button and the status bar's Config button, both of which
+// The title bar's Back button and the rail's Config button, both of which
 // used to have their tip cut off by a window edge.
 function Centered(): React.JSX.Element {
   const tip = useHoverTip('Back (Alt+←)', { placement: 'below', align: 'center' });
@@ -183,8 +183,7 @@ describe('hover tip placement', () => {
     expect(cardBox().left).toBeGreaterThanOrEqual(4);
   });
 
-  // The Config button's tip: two lines tall, on a control at the foot of the
-  // window. Shifting it up would park it over the button it names, so it goes
+  // A tip two lines tall, on a control at the foot of the window. Shifting it up would park it over the button it names, so it goes
   // above instead.
   it('puts a card with no room under its control above the control', () => {
     stubLayout({ left: 300, top: 760, width: 24, height: 24 }, { width: 200, height: 44 });

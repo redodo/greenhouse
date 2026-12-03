@@ -4,9 +4,15 @@ import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import TitleBar from './TitleBar';
 import { useSetTitleBarAction } from './titlebar-action';
+import { usePublishStatusControls } from './titlebar-status';
 
 function installApi() {
   const api = {
+    // What the Usage and Containers buttons ask for once App has published its
+    // controls.
+    usageStatus: vi.fn().mockResolvedValue([]),
+    listContainers: vi.fn().mockResolvedValue([]),
+    onEvent: vi.fn().mockReturnValue(() => {}),
     setTitleBarColors: vi.fn(),
     onFullScreen: vi.fn((cb: (on: boolean) => void) => {
       fullScreenListeners.push(cb);
@@ -113,5 +119,30 @@ describe('TitleBar', () => {
     );
     await waitFor(() => expect(screen.queryByRole('button', { name: 'Open in browser' })).toBeNull());
     expect(document.querySelector('.titlebar.has-action')).toBeNull();
+  });
+
+  // Usage and Containers are App's, drawn in the strip's right-hand corner from
+  // what App publishes (titlebar-status.ts), and only for as long as App is
+  // there to answer them.
+  it('draws Usage and Containers from what App publishes', async () => {
+    installApi();
+    const openConfig = vi.fn();
+    function App(): null {
+      usePublishStatusControls(React.useMemo(() => ({ projects: {}, openConfig }), []));
+      return null;
+    }
+    const { rerender } = render(
+      <>
+        <TitleBar nav />
+        <App />
+      </>,
+    );
+
+    const usage = await screen.findByLabelText('Usage limits');
+    expect(usage.closest('.titlebar-tools')).toBeTruthy();
+    expect(screen.getByLabelText('Containers').closest('.titlebar-tools')).toBeTruthy();
+
+    rerender(<TitleBar nav />);
+    await waitFor(() => expect(screen.queryByLabelText('Usage limits')).toBeNull());
   });
 });

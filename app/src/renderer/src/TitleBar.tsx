@@ -7,10 +7,12 @@ import { useNavControls } from './nav-history';
 import { useSearchControls } from './title-search';
 import { useTitleBarAction, type TitleBarAction } from './titlebar-action';
 
-// The Shortkeys button and the card it opens, in the strip's right-hand corner.
-// Lazy like main.tsx's routes are, and for the same reason: the strip is in
-// every window, and only the main app shows this button, so a popout should not
-// parse the keyboard map to draw a title.
+// The buttons in the strip's right-hand corner: Usage and Containers, then
+// Shortkeys and the card it opens. Lazy like main.tsx's routes are, and for
+// the same reason: the strip is in every window, and only the main app shows
+// these buttons, so a popout should not parse the keyboard map or the usage
+// widget to draw a title.
+const TitleBarStatus = React.lazy(() => import('./TitleBarStatus'));
 const Shortkeys = React.lazy(() => import('./Shortkeys'));
 
 // The app's own title bar (design/window-chrome.md): every window is created
@@ -104,13 +106,13 @@ function TitleBarActionButton({ action }: { action: TitleBarAction }): React.Rea
   );
 }
 
-// `nav` asks for those two buttons, and with them the Shortkeys button in the
+// `nav` asks for those two buttons, and with them the band of buttons in the
 // opposite corner: both belong to the main app, which is the one route with
 // somewhere to go back to and the one whose keyboard map this describes.
 // main.tsx answers it there rather than leaving the strip to notice App
 // appearing, so both bands hold their place from the first paint instead of
-// pushing the title sideways once App's chunk has loaded. The Shortkeys band is
-// sized in CSS, so that holds while its own chunk is still on its way.
+// pushing the title sideways once App's chunk has loaded. The right-hand band is
+// sized in CSS, so that holds while its chunks are still on their way.
 export default function TitleBar({ nav = false }: { nav?: boolean }): React.ReactElement {
   const [title, setTitle] = useState(document.title);
   // Unlike `nav`, this is not the window's to decide: the action exists only
@@ -164,7 +166,10 @@ export default function TitleBar({ nav = false }: { nav?: boolean }): React.Reac
       {action && <TitleBarActionButton action={action} />}
       {searchable ? <TitleBarSearch /> : <span className="titlebar-title">{title}</span>}
       {nav && (
-        <div className="titlebar-shortkeys">
+        <div className="titlebar-tools">
+          <Suspense fallback={null}>
+            <TitleBarStatus />
+          </Suspense>
           <Suspense fallback={null}>
             <Shortkeys />
           </Suspense>

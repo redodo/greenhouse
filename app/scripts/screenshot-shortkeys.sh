@@ -43,7 +43,7 @@ import { run } from './scripts/lib/cdp.mjs';
 
 // The button, in the title bar strip's right-hand band (TitleBar.tsx). Defined
 // once: the wait, the two clicks and the strip's clip all name it.
-const BTN = '.titlebar-shortkeys button';
+const BTN = '.titlebar-tools button[aria-label="Shortkeys"]';
 const SEL = JSON.stringify(BTN);
 
 // The strip's button, once the window has painted and its chunk has arrived.
