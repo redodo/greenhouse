@@ -1754,10 +1754,13 @@ body {
   display: flex;
   height: var(--app-h);
   overflow: hidden;
-  /* Shows through the one rounded corner .workspace keeps (below). The rail
-     beside that corner and the title bar strip above it are both --nav-rail, so
-     filling it with the same colour makes the corner read as a cut into one
-     continuous piece of chrome rather than as a hole. */
+  /* Insets .workspace from the window's right and bottom edges. The rail is
+     already the whole space on its left, and the title bar strip above it. */
+  padding: 0 4px 4px 0;
+  /* Shows through this padding and the rounded corners of .workspace (below).
+     The rail and the title bar strip are both --nav-rail, so filling the rest
+     with the same colour makes .workspace read as one panel set into one
+     continuous piece of chrome rather than as a box with holes at its corners. */
   background: var(--nav-rail);
 }
 /* narrow vertical nav rail: logo + section items (extensible). 56px: the
@@ -3042,21 +3045,21 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   opacity: 0.7;
 }
 /* The sidebar and the detail pane, side by side, filling whatever the nav rail
-   leaves of the window. The two panes run flush to the window's top, right and
-   bottom edges and are separated only by the sidebar's own 1px divider; on the
+   leaves of the window. The two panes run flush to the title bar strip above
+   them, stop 4px short of the window's right and bottom edges (.layout's
+   padding), and are separated only by the sidebar's own 1px divider; on the
    left, the rail's own width is the entire distance between the window edge and
-   the sidebar, so no rule here spaces this box off anything. overflow:hidden
-   clips both panes to this box, so neither can paint outside it. The --bg fill
-   backs the thin gap the resizer leaves so it matches the detail.
-   The top-left corner is the one corner that meets the app's own chrome rather
-   than the window's edge (the rail to its left, the title bar strip above it),
-   so it is the only one rounded; .layout paints --nav-rail behind the 10px it
-   cuts away. */
+   the sidebar. overflow:hidden clips both panes to this box, so neither can
+   paint outside it. The --bg fill backs the thin gap the resizer leaves so it
+   matches the detail.
+   All four corners are rounded, which gives the sidebar its top-left and
+   bottom-left corners and the detail pane its two right-hand corners; .layout
+   paints --nav-rail behind the 10px each one cuts away. */
 .workspace {
   flex: 1;
   min-width: 0;
   display: flex;
-  border-radius: 10px 0 0 0;
+  border-radius: 10px;
   overflow: hidden;
   background: var(--bg);
 }
@@ -4570,21 +4573,16 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
 }
 /* Where one window ends and the one under it begins. Every window's content is
    painted on the same surfaces, so a popout over the main window has no visible
-   edge against it. The strip's colour (--nav-rail) along the content's right and
-   bottom edges outlines each window, and a window that is nothing but content
-   (a popout, Configuration, a Live Revision) gets its left edge too; the main
-   window's left edge is the rail, already that colour, and a project window's
-   is the sidebar, a surface of its own. */
-.detail,
-.config-window,
-.live-revision-window {
-  border-right: 1px solid var(--nav-rail);
-  border-bottom: 1px solid var(--nav-rail);
-}
+   edge against it. A window that is nothing but content (a popout,
+   Configuration, a Live Revision) is outlined in the strip's colour (--nav-rail)
+   on its left, right and bottom edges. The main and project windows need no
+   line: .layout's padding already leaves a band of that colour along their
+   right and bottom edges, and their left edge is the rail or the sidebar. */
 .popout-window,
 .config-window,
 .live-revision-window {
-  border-left: 1px solid var(--nav-rail);
+  border: 1px solid var(--nav-rail);
+  border-top: 0;
 }
 /* Configuration popout window: the OS window IS the frame, so render the form
    contents directly (filling the window, scrollable) rather than a floating
