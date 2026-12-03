@@ -21,8 +21,11 @@ function installApi(tasks: Task[], projects: Project[], config: Config) {
     setTitleBarColors: vi.fn(),
     onFullScreen: vi.fn(() => () => {}),
     onEvent: vi.fn().mockReturnValue(() => {}),
-    // Opening a result mounts the request's review, which these cases never
-    // look at: left loading, rather than handed the catch-all's undefined.
+    // Opening a result mounts the request's conversation, activity feed and
+    // review, which read fields off these answers: the catch-all's undefined
+    // would throw there. The review is left loading, since no case looks at it.
+    getConversation: vi.fn().mockResolvedValue({ messages: [], suggestions: [] }),
+    getActivity: vi.fn().mockResolvedValue({ items: [] }),
     getReview: vi.fn(() => new Promise(() => {})),
     // The orchestrator's matching has its own tests (orchestrator/test/
     // request-search.test.ts); this stands in for it with a title substring and

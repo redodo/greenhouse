@@ -43,6 +43,10 @@ function installApi(tasks: Task[]) {
     getConfig: vi.fn().mockResolvedValue(makeConfig({ settings: makeSettings({ lastProjectId: 'p1' }) })),
     tokenStatus: vi.fn().mockResolvedValue({ present: true, validPrefix: true }),
     listCodebaseFiles: vi.fn().mockResolvedValue([]),
+    // Opening a request mounts its conversation and activity feed, which read
+    // fields off these answers: the catch-all's undefined would throw there.
+    getConversation: vi.fn().mockResolvedValue({ messages: [], suggestions: [] }),
+    getActivity: vi.fn().mockResolvedValue({ items: [] }),
     onEvent: vi.fn().mockImplementation((cb: (evt: { name: string; data: any }) => void) => {
       emit = cb;
       return () => {

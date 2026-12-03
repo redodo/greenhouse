@@ -88,6 +88,20 @@ if (typeof HTMLCanvasElement !== 'undefined') {
   };
 }
 
+// jsdom has no ResizeObserver, and the renderer constructs one on ordinary
+// paths (sticky-head.ts under every RequestDetail), so a case that opens a
+// request without stubbing it throws inside a layout effect. Answer with an
+// observer that never reports, which is what a document without layout would
+// see. A test that drives resizes, or that deletes the global to exercise a
+// fallback, still replaces this per-case.
+if (typeof globalThis.ResizeObserver === 'undefined') {
+  globalThis.ResizeObserver = class ResizeObserver {
+    observe(): void {}
+    unobserve(): void {}
+    disconnect(): void {}
+  };
+}
+
 // Unmount React trees between tests so each case starts from a clean DOM.
 afterEach(() => {
   cleanup();

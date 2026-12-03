@@ -18,6 +18,12 @@ function installApi(tasks: Task[], projects: Project[], config: Config) {
     getConfig: vi.fn().mockResolvedValue(config),
     tokenStatus: vi.fn().mockResolvedValue({ present: true, validPrefix: true }),
     listCodebaseFiles: vi.fn().mockResolvedValue([]),
+    // Opening a request mounts its conversation, activity feed and review,
+    // which read fields off these answers: the catch-all's undefined would
+    // throw there. The review is left loading, since no case looks at it.
+    getConversation: vi.fn().mockResolvedValue({ messages: [], suggestions: [] }),
+    getActivity: vi.fn().mockResolvedValue({ items: [] }),
+    getReview: vi.fn(() => new Promise(() => {})),
     listProjectPrs: vi.fn().mockResolvedValue({ prs: [], stale: false }),
     setTitleBarColors: vi.fn(),
     // Returns its own unsubscribe, like the preload's does: an effect handed a
