@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Headless capture of the title bar's search box (TitleBarSearch.tsx): the real
+# Headless capture of the title bar's search (TitleBarSearch.tsx): the real
 # app under Xvfb, driven over the DevTools protocol the same way
-# scripts/screenshot-row-context-menu.sh drives it, because what the box shows is
+# scripts/screenshot-row-context-menu.sh drives it, because what the search shows is
 # the requests the orchestrator serves and searches, and no static harness holds
 # those.
 #
@@ -12,16 +12,17 @@
 # SQLite database (nothing else sets them without an agent and a container), and
 # the second launch is the one that is filmed.
 #
-# The sequence: the strip at rest → Ctrl+Space (the box opens empty, the current
+# The sequence: the strip at rest, with the Search button at its left end →
+# a click on the button (the field opens empty in its place, the current
 # project's requests under it, newest first) → a word typed that one request's
 # title holds and another's conversation does (the second row quotes the
 # message) → "Current project" turned off (the other project's match joins the
 # list) → the arrow keys and Enter (the request opens in this window).
 #
 # Output ending in .gif is that whole sequence (needs ffmpeg); otherwise a PNG of
-# the open box. Always also writes, from the same captured frames:
-#   <out>-rest.png    the strip with the box unfocused (2x crop)
-#   <out>-open.png    the box holding a query, its results under it (2x crop)
+# the open field. Always also writes, from the same captured frames:
+#   <out>-rest.png    the strip with the search at rest, a button (2x crop)
+#   <out>-open.png    the field holding a query, its results under it (2x crop)
 #   <out>-all.png     the same query with "Current project" off (2x crop)
 #   <out>-window.png  the whole window with that list open
 #
@@ -114,7 +115,7 @@ sleep 1
 # What an install looks like after a few weeks: a spread of lifecycles, one
 # request still running, one unread, activity timestamps far enough apart that
 # "most recently active first" is a visible order rather than a claim, and a
-# conversation for each, which is the other half of what the box searches.
+# conversation for each, which is the other half of what the search covers.
 HOME="$TMPHOME" node --experimental-sqlite --input-type=module <<'EOF'
 import { DatabaseSync } from 'node:sqlite';
 import path from 'node:path';
@@ -182,7 +183,7 @@ await run(async (page) => {
   const cast = await page.screencast();
   await page.wait(700); // a few idle frames of the strip at rest
 
-  await ctrlSpace(page);
+  await page.clickSel('.titlebar-search-btn');
   await page.waitFor(`!!document.querySelector('.tbs-results')`, { what: 'the results list' });
   console.log('opened with:', await query());
   console.log('found:', await results());
@@ -230,8 +231,8 @@ await run(async (page) => {
   cast.save(`${process.env.OUTBASE}-window.png`, cast.at(tOpen));
   console.log('captured', cast.frames.length, 'screencast frames');
 
-  // The stills are crops of the strip and of the box with a list under it, at
-  // 2x: the box is 24px tall in a 1280px-wide window, which is unreadable in a
+  // The stills are crops of the strip and of the field with a list under it, at
+  // 2x: the field is 24px tall in a 1280px-wide window, which is unreadable in a
   // whole-window shot of it. The request opened above is the other project's,
   // so the window goes back to the first one, whose list the toggle limits the
   // search to.
@@ -252,10 +253,10 @@ await run(async (page) => {
   await page.shot(`${process.env.OUTBASE}-open.png`, {
     clip: await page.clipOfAll(['.titlebar-search', '.tbs-results'], { pad: 14, scale: 2 }),
   });
-  // At rest: the box empties when it is left, so this is the strip as a window
-  // sits with nobody searching.
+  // At rest: the field is replaced by the button when it is left, so this is
+  // the strip as a window sits with nobody searching.
   await page.pressEscape();
-  await page.waitFor(`document.querySelector('.tbs-input').value === ''`, { what: 'the box emptying' });
+  await page.waitFor(`!!document.querySelector('.titlebar-search-btn')`, { what: 'the button coming back' });
   await page.wait(400);
   await page.shot(`${process.env.OUTBASE}-rest.png`, {
     clip: await page.clipOf('.titlebar', { scale: 2 }),

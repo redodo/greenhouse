@@ -73,6 +73,7 @@ const renderWindow = (): void => {
   );
 };
 
+const searchButton = (): HTMLElement | null => document.querySelector('.titlebar-search-btn');
 const box = (): HTMLInputElement => screen.getByRole('combobox', { name: 'Search requests' }) as HTMLInputElement;
 const rows = (): string[] => [...document.querySelectorAll('.tbs-row .tbs-title')].map((r) => r.textContent ?? '');
 const openRow = (): string | undefined =>
@@ -99,7 +100,7 @@ describe('the title bar search box', () => {
   it('takes the place of the title in a window with requests to search', async () => {
     renderWindow();
     await waitFor(() => expect(screen.getByText('Highlight the query')).toBeTruthy());
-    expect(box()).toBeTruthy();
+    expect(searchButton()).toBeTruthy();
     expect(document.querySelector('.titlebar-title')).toBeNull();
   });
 
@@ -107,7 +108,7 @@ describe('the title bar search box', () => {
   it('is not drawn in a window that publishes nothing to search', () => {
     document.title = 'A request';
     render(<TitleBar />);
-    expect(screen.queryByRole('combobox')).toBeNull();
+    expect(searchButton()).toBeNull();
     expect(screen.getByText('A request')).toBeTruthy();
   });
 
@@ -118,7 +119,7 @@ describe('the title bar search box', () => {
     document.title = 'Greenhouse';
     renderWindow();
     await waitFor(() => expect(screen.getByText('Welcome to Greenhouse')).toBeTruthy());
-    expect(screen.queryByRole('combobox')).toBeNull();
+    expect(searchButton()).toBeNull();
     expect(document.querySelector('.titlebar-title')).toBeTruthy();
   });
 
@@ -132,22 +133,32 @@ describe('the title bar search box', () => {
     expect(rows()).toEqual(['Highlight the query', 'Search box in the title bar']);
   });
 
-  // At rest the strip reads as a prompt: the box holds nothing, and it is
-  // emptied again when it is left.
-  it('is empty until it is taken up, and empty again once it is left', async () => {
+  // At rest the strip shows a button and no field; the field opens empty, and
+  // is replaced by the button again once it is left.
+  it('is a button until it is clicked, and a button again once it is left', async () => {
     renderWindow();
     await waitFor(() => expect(screen.getByText('Highlight the query')).toBeTruthy());
+    expect(screen.queryByRole('combobox')).toBeNull();
+
+    fireEvent.click(searchButton()!);
+    expect(searchButton()).toBeNull();
+    expect(document.activeElement).toBe(box());
     expect(box().value).toBe('');
     expect(box().placeholder).toBe('Search requests');
+    expect(rows()).toEqual(['Highlight the query', 'Search box in the title bar']);
 
-    box().focus();
     type('search');
     await waitFor(() => expect(rows()).toEqual(['Search box in the title bar']));
     // Left the way a click elsewhere in the page leaves it: the focus moves off
     // the field (a bare blur event with the field still active is what the
     // window losing the focus looks like, which is the case further down).
     box().blur();
-    await waitFor(() => expect(box().value).toBe(''));
+    await waitFor(() => expect(screen.queryByRole('combobox')).toBeNull());
+    expect(document.querySelector('.tbs-results')).toBeNull();
+    expect(searchButton()).toBeTruthy();
+
+    fireEvent.click(searchButton()!);
+    expect(box().value).toBe('');
   });
 
   // A press on the title bar takes the focus off the whole window on some
@@ -177,8 +188,9 @@ describe('the title bar search box', () => {
     box().focus();
     fireEvent.blur(box());
     fireEvent.focus(box());
-    await waitFor(() => expect(box().value).toBe(''));
+    await waitFor(() => expect(screen.queryByRole('combobox')).toBeNull());
     expect(document.querySelector('.tbs-results')).toBeNull();
+    expect(searchButton()).toBeTruthy();
   });
 
   it('stays open when the focus comes back after the window was dragged', async () => {
@@ -319,5 +331,6 @@ describe('the title bar search box', () => {
 
     fireEvent.keyDown(box(), { key: 'Escape' });
     await waitFor(() => expect(document.querySelector('.tbs-results')).toBeNull());
+    expect(searchButton()).toBeTruthy();
   });
 });

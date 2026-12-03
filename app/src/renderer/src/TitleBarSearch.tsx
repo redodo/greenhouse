@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useSta
 import { createPortal } from 'react-dom';
 import { isEmptyDraft } from './drafts';
 import type { RequestSearchHit, Task } from './env';
+import { useHoverTip } from './hover-tip';
 import { CheckIcon, SearchIcon } from './icons';
 import { LIFECYCLE_COLORS } from './lifecycle';
 import { overlayHoldsKeyboard } from './overlay-escape';
@@ -9,20 +10,22 @@ import { chordLabel } from './shortkey-list';
 import { useSearchControls } from './title-search';
 import { fmtWhen } from './time-ago';
 
-// The search box in the middle of the main window's title bar: type some words,
-// pick a request, and the window opens it. Ctrl+Space puts the caret in it from
-// anywhere in the window.
+// The search in the main window's title bar: type some words, pick a request,
+// and the window opens it. At rest it is a Search button at the left end of the
+// strip, just after back and forward; a click on it, or Ctrl+Space from anywhere
+// in the window, replaces the button with the search field at the same place,
+// and leaving the field puts the button back.
 //
-// It stands where the window title stands in every other window (TitleBar.tsx),
-// which is where Slack and VS Code both put theirs, and it is drawn only where
-// App has published something to search (title-search.ts), so a popout keeps
-// its title and the box costs those windows nothing.
+// It takes the place of the window title, which every other window shows
+// (TitleBar.tsx), and it is drawn only where App has published something to
+// search (title-search.ts), so a popout keeps its title and the search costs
+// those windows nothing.
 //
 // The words are matched against each request's title and the text of its
 // conversation by the orchestrator (orchestrator/src/request-search.ts), which
 // holds the messages; the renderer only holds the request rows. An empty box
 // lists the requests in scope, most recently active first, without asking it.
-// The "Current project" toggle at the box's right end sets the scope: on, the
+// The "Current project" toggle at the field's right end sets the scope: on, the
 // selected project; off, every project.
 
 /** How many rows the list shows. Past this the query is the thing to narrow, not
@@ -57,6 +60,8 @@ export function withMarks(text: string, marks: [number, number][] | undefined): 
 export default function TitleBarSearch(): React.ReactElement | null {
   const controls = useSearchControls();
   const [query, setQuery] = useState('');
+  // Whether the field is showing, with the list under it. While it is not, the
+  // button is.
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(0);
   // Whether the search is limited to the selected project. Kept for as long as
@@ -81,9 +86,10 @@ export default function TitleBarSearch(): React.ReactElement | null {
   // onBlur below). Null while the window has the focus.
   const windowLeftAt = useRef<{ x: number; y: number } | null>(null);
 
-  // At rest the box holds nothing, so the strip reads as a prompt rather than as
-  // a query nobody is running. Switching project drops whatever was typed for
-  // the last one, since the box is put back to its resting state either way.
+  // At rest the field is not drawn and holds nothing, so it opens empty rather
+  // than on a query nobody is running. Switching project drops whatever was
+  // typed for the last one, since the search is put back to its resting state
+  // either way.
   useEffect(() => {
     setQuery('');
     setActive(0);
@@ -142,28 +148,21 @@ export default function TitleBarSearch(): React.ReactElement | null {
     inputRef.current?.blur();
   }, []);
 
-  // The focus coming into the box opens the list.
-  //
-  // It also arrives when the window gets the focus back, since Chromium then
-  // refocuses the element that had it. A press on the title bar is the usual
-  // way the window loses it (the window manager takes the keyboard for the
-  // move and gives it back on release), and the box is kept through that
-  // (onBlur below), so this is where a press is told apart from a drag: the
-  // window moved, so the box stays as it was; it did not, so the press was a
-  // click on the strip and the box is dismissed, which is what a click beside
-  // an open box does anywhere else in the window.
+  // The focus coming back into the field when the window gets the focus back,
+  // since Chromium then refocuses the element that had it. A press on the title
+  // bar is the usual way the window loses it (the window manager takes the
+  // keyboard for the move and gives it back on release), and the field is kept
+  // open through that (onBlur below), so this is where a press is told apart
+  // from a drag: the window moved, so the search stays as it was; it did not,
+  // so the press was a click on the strip and the search is dismissed, which is
+  // what a click beside an open field does anywhere else in the window.
   const engage = useCallback(() => {
     const left = windowLeftAt.current;
     windowLeftAt.current = null;
-    if (left) {
-      if (left.x === window.screenX && left.y === window.screenY) {
-        setOpen(false);
-        setQuery('');
-        inputRef.current?.blur();
-      }
-      return;
+    if (left && left.x === window.screenX && left.y === window.screenY) {
+      setOpen(false);
+      setQuery('');
     }
-    setOpen(true);
   }, []);
 
   const take = (i: number): void => {
@@ -173,8 +172,8 @@ export default function TitleBarSearch(): React.ReactElement | null {
     dismiss();
   };
 
-  // Ctrl+Space from anywhere in the window: the caret goes here and the box
-  // starts empty, so the chord always leads to the same state rather than to
+  // Ctrl+Space from anywhere in the window: the field opens with the caret in it
+  // and starts empty, so the chord always leads to the same state rather than to
   // whatever was typed last. Deliberately Ctrl on every platform rather than the
   // app's usual Ctrl-or-⌘, since ⌘+Space is Spotlight on macOS and never reaches
   // a window (shortkey-list.ts says so too).
@@ -191,11 +190,20 @@ export default function TitleBarSearch(): React.ReactElement | null {
       setQuery('');
       setActive(0);
       setOpen(true);
+      // The field is not in the DOM while the button is showing, so the layout
+      // effect below focuses it once it is; this covers a chord pressed while
+      // it is already open.
       inputRef.current?.focus();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [controls]);
+
+  // The field opening is what takes the focus into it, whether the button or
+  // the chord opened it.
+  useLayoutEffect(() => {
+    if (open) inputRef.current?.focus();
+  }, [open]);
 
   useLayoutEffect(() => {
     if (!open) return;
@@ -203,6 +211,11 @@ export default function TitleBarSearch(): React.ReactElement | null {
     window.addEventListener('resize', place);
     return () => window.removeEventListener('resize', place);
   }, [open, place]);
+
+  const buttonTip = useHoverTip(`Search requests (${chordLabel('Ctrl+Space')})`, {
+    placement: 'below',
+    align: 'center',
+  });
 
   if (!controls) return null;
 
@@ -224,9 +237,9 @@ export default function TitleBarSearch(): React.ReactElement | null {
         take(active);
       }
     } else if (e.key === 'Escape') {
-      // Only ours while the list is open; otherwise it belongs to whatever the
-      // window has open behind the strip.
-      if (open) e.stopPropagation();
+      // Ours, since the field is only drawn while the search is open, so whatever
+      // the window has open behind the strip stays open.
+      e.stopPropagation();
       dismiss();
     }
   };
@@ -234,14 +247,38 @@ export default function TitleBarSearch(): React.ReactElement | null {
   const listId = 'titlebar-search-results';
   const optionId = (i: number): string => `tbs-opt-${i}`;
 
+  // A different element from the open field's, so React replaces one with the
+  // other rather than reusing the node: the button being removed while it has
+  // the focus never reaches the field's onBlur below.
+  if (!open) {
+    return (
+      <button
+        type="button"
+        className="titlebar-search-btn"
+        aria-label="Search requests"
+        onClick={() => {
+          buttonTip.hide();
+          setQuery('');
+          setActive(0);
+          setOpen(true);
+        }}
+        {...buttonTip.triggerProps}
+      >
+        <SearchIcon />
+        <span>Search</span>
+        {buttonTip.tip}
+      </button>
+    );
+  }
+
   return (
     <div
       className="titlebar-search"
       ref={boxRef}
       onBlur={(e) => {
-        // The focus moving between the field and the toggle stays in the box.
+        // The focus moving between the field and the toggle stays in the search.
         if (e.relatedTarget instanceof Node && e.currentTarget.contains(e.relatedTarget)) return;
-        // The focus moving elsewhere in the page leaves the box behind. The
+        // The focus moving elsewhere in the page closes the search. The
         // *window* losing it does not: a press on the title bar does that on
         // some desktops, and until the press ends nothing has been decided
         // (engage above decides it). The two are told apart by where the
@@ -267,44 +304,38 @@ export default function TitleBarSearch(): React.ReactElement | null {
         placeholder="Search requests"
         aria-label="Search requests"
         role="combobox"
-        aria-expanded={open}
+        aria-expanded
         aria-controls={listId}
         aria-autocomplete="list"
-        aria-activedescendant={open && active < shown ? optionId(active) : undefined}
+        aria-activedescendant={active < shown ? optionId(active) : undefined}
         value={query}
         onChange={(e) => {
           setQuery(e.target.value);
           setActive(0);
-          setOpen(true);
         }}
         onFocus={engage}
         onKeyDown={onKeyDown}
       />
-      {open ? (
-        // Mousedown is cancelled so a click leaves the caret in the field; the
-        // focus only moves here from the keyboard, and goes back to the field
-        // once the toggle has been flipped.
-        <button
-          type="button"
-          className="tbs-scope"
-          aria-pressed={scope !== null}
-          disabled={!controls.projectId}
-          title={scope !== null ? 'Searching this project only' : 'Searching every project'}
-          onMouseDown={(e) => e.preventDefault()}
-          onClick={() => {
-            setCurrentProject((on) => !on);
-            setActive(0);
-            inputRef.current?.focus();
-          }}
-        >
-          {scope !== null && <CheckIcon />}
-          Current project
-        </button>
-      ) : (
-        <kbd className="tbs-chord">{chordLabel('Ctrl+Space')}</kbd>
-      )}
-      {open &&
-        listAt &&
+      {/* Mousedown is cancelled so a click leaves the caret in the field; the
+          focus only moves here from the keyboard, and goes back to the field
+          once the toggle has been flipped. */}
+      <button
+        type="button"
+        className="tbs-scope"
+        aria-pressed={scope !== null}
+        disabled={!controls.projectId}
+        title={scope !== null ? 'Searching this project only' : 'Searching every project'}
+        onMouseDown={(e) => e.preventDefault()}
+        onClick={() => {
+          setCurrentProject((on) => !on);
+          setActive(0);
+          inputRef.current?.focus();
+        }}
+      >
+        {scope !== null && <CheckIcon />}
+        Current project
+      </button>
+      {listAt &&
         createPortal(
           <div
             className="tbs-results"

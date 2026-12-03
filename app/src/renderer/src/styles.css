@@ -1383,9 +1383,9 @@ body {
 
 /* The app's own title bar: one strip across the top of every window, painted in
    the nav rail's color so the window reads as one surface from its top edge
-   down. It holds the window's title, or, in the main window, the search box that
-   takes the title's place there (.titlebar-search below), and the whole strip is
-   a drag region (anything interactive in it needs `app-region: no-drag`).
+   down. It holds the window's title, or, in the main window, the search that
+   takes the title's place there (.titlebar-search-btn below), and the whole
+   strip is a drag region (anything interactive in it needs `app-region: no-drag`).
    The window controls are drawn *over* it: by Electron on Windows and Linux, by
    macOS itself on the left. Rendered once per window in main.tsx, above every
    route, and z-indexed over the sheet scrims so the drag region and the buttons
@@ -1554,45 +1554,54 @@ body {
   outline: none;
 }
 
-/* The search box in the middle of the main window's strip (TitleBarSearch.tsx),
-   where Slack and VS Code both put theirs. It takes the place of the title,
-   centred on the same midline and keeping clear of the window controls the same
-   way (see .titlebar-title above for what the two custom properties measure),
-   capped at a width that leaves the strip readable as a strip rather than as a
-   toolbar. The whole strip is a drag region, so the box opts out of it. */
+/* The search in the main window's strip (TitleBarSearch.tsx), which takes the
+   place of the title there. At rest it is a Search button just after the nav
+   band at the strip's left end; opened, the field replaces it at the same left
+   edge. Both are flex items rather than placed absolutely, so the nav band keeps
+   them clear of the window controls on the left, and the right-hand band's auto
+   margin keeps them clear of it on the right: in a narrow window the open field
+   shrinks rather than sliding under those buttons. A window with the search is
+   always a main window, so the nav band is always there. The whole strip is a
+   drag region, so both opt out of it. */
+.titlebar-search-btn {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  height: 22px;
+  margin-left: 4px;
+  padding: 0 8px 0 6px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  font-size: 12px;
+  app-region: no-drag;
+}
+.titlebar-search-btn:hover {
+  background: var(--rail-hover);
+  border-color: transparent; /* the global button:hover paints an accent one */
+  color: var(--text);
+}
+.titlebar-search-btn:focus-visible {
+  border-color: var(--accent);
+  outline: none;
+}
 .titlebar-search {
-  --titlebar-left: env(titlebar-area-x, 78px);
-  --titlebar-right: calc(
-    100% - env(titlebar-area-x, 78px) - env(titlebar-area-width, calc(100% - 78px))
-  );
-  position: absolute;
-  left: 50%;
-  top: 50%;
-  transform: translate(-50%, -50%);
-  width: min(440px, calc(100% - 2 * max(var(--titlebar-left), var(--titlebar-right)) - 16px));
+  flex: 0 1 440px;
+  min-width: 0;
+  margin-left: 4px;
+  margin-right: 8px;
   display: flex;
   align-items: center;
   gap: 6px;
   height: 24px;
   padding: 0 7px;
-  border: 1px solid var(--control-border);
+  border: 1px solid var(--accent);
   border-radius: 7px;
-  background: var(--panel);
-  app-region: no-drag;
-}
-.titlebar.has-nav .titlebar-search {
-  --titlebar-left: calc(env(titlebar-area-x, 78px) + var(--rail-w));
-  /* And the band of buttons on the right, exactly as the title reserves it: a
-     window with the search box is a main window, so it always has that band
-     too, and without this the box would sit under it in a narrow window. */
-  --titlebar-right: calc(
-    100% - env(titlebar-area-x, 78px) - env(titlebar-area-width, calc(100% - 78px)) +
-      var(--titlebar-tools-w)
-  );
-}
-.titlebar-search:focus-within {
-  border-color: var(--accent);
   background: var(--panel2);
+  app-region: no-drag;
 }
 .tbs-icon {
   display: flex;
@@ -1619,15 +1628,6 @@ body {
   outline: none;
   border: 0;
   box-shadow: none; /* the app-wide input focus edge; this box paints its own */
-}
-.tbs-chord {
-  flex: 0 0 auto;
-  padding: 0 4px;
-  border: 1px solid var(--border);
-  border-radius: 4px;
-  color: var(--muted);
-  font-size: 10px;
-  line-height: 15px;
 }
 /* "Current project": whether the search is limited to the selected project.
    On is a filled button with a check mark (CheckIcon) before the label, off an

@@ -119,12 +119,10 @@ export default function TitleBar({ nav = false }: { nav?: boolean }): React.Reac
   // once the route has something to offer (a Live Revision that is running),
   // which is minutes after the window painted.
   const action = useTitleBarAction();
-  // The middle of the strip holds the search box where there is something to
-  // search, and the window's title everywhere else (TitleBarSearch.tsx). The two
-  // are exclusive because they want the same place: the window's own midline,
-  // which is where Slack and VS Code both put a search box. Nothing is lost with
-  // it there, since the title of the main window is the application's name and
-  // the operating system shows it anyway.
+  // The strip holds the search where there is something to search, and the
+  // window's title everywhere else (TitleBarSearch.tsx). Nothing is lost
+  // without the title, since the title of the main window is the application's
+  // name and the operating system shows it anyway.
   const searchable = !!useSearchControls();
 
   // Every route sets document.title for the taskbar entry, so the strip follows

@@ -155,8 +155,8 @@ to what is left of the window under it. No UI of ours sat beside the window
 controls, so neither keep-out region needed per-route reasoning, and the diagram
 above was a description of what to avoid rather than of a layout to maintain.
 The main window's strip has since stopped being only a title: the back and
-forward buttons below took its left corner, and the search box below those took
-its middle.
+forward buttons below took its left corner, and the search below those took
+the title's place.
 
 The pieces, so the diff reads in one pass:
 
@@ -242,41 +242,36 @@ as its own lazy chunk, so leaving the strip to notice a history appearing would
 have the buttons arrive a beat after the window painted (and, on macOS, the
 title re-truncate when they did).
 
-## The search box in the strip
+## The search in the strip
 
-The middle of the strip is the other place something of ours has since gone: in
-the main window it holds a search box over the install's requests
-(`TitleBarSearch.tsx`) rather than the window's title, which is where Slack and
-VS Code both put theirs. Nothing is lost by displacing the title there, because
+In the main window the strip holds a search over the install's requests
+(`TitleBarSearch.tsx`) rather than the window's title. Nothing is lost by displacing the title there, because
 the main window's title is the application's name and the operating system shows
 it in the taskbar anyway; every other window is unchanged and still shows its
 own title, which for a request popout or a project window is the thing being
 looked at.
 
-The box is centred on the window's midline by the same rule the title is, and
-keeps clear of the window controls the same way, so the arithmetic above holds
-unchanged: it reserves the larger of the two gaps on both sides and is capped at
-440 pixels besides, since a field wider than that reads as a toolbar rather than
-as a strip. Measured on Linux at a 1100 pixel content width: the strip is 34
-pixels, the box 440 by 24 at x=330, and the back/forward band is where it was, 0
-to 56.
+At rest the search is a Search button directly after the back/forward band, at
+the strip's left end; a click on it, or Ctrl+Space, replaces the button with the
+search field at the same left edge, and leaving the field puts the button back.
+Unlike the title, neither is centred: both are flex items after the nav band, so
+that band keeps them clear of the window controls on the left, and the
+right-hand band's auto margin keeps them clear of it on the right. The open
+field is capped at 440 pixels, since a field wider than that reads as a toolbar
+rather than as a strip, and shrinks below that in a narrow window instead of
+running under the right-hand band. Measured on Linux at a 1100 pixel content
+width: the strip is 34 pixels, the back/forward band 0 to 56, and the open field
+440 by 24 from x=60.
 
-A window that has the box is a window that also has the Shortkeys button in the
-opposite corner (below), so the right-hand gap it reserves is the window
-controls plus that band, exactly as the title reserves it. Which side wins only
-becomes visible below about 700 pixels, where the cap stops binding: at the 600
-pixel minimum the box ends at 464 and the button's band begins at 472, where
-reserving only the controls would have run the box 24 pixels underneath it.
-
-Two things about it are not layout. The list under the box is rendered into
+Two things about it are not layout. The list under the field is rendered into
 `document.body` rather than inside the strip, because the strip clips its own
 overflow (`.titlebar { overflow: hidden }`) and a list drawn inside it would be
-cut off at its bottom edge; it is placed at the box's own x and width, and
+cut off at its bottom edge; it is placed at the field's own x and width, and
 z-indexed just under the strip, so the window controls and the drag region stay
-reachable while it is open. And which windows get a box is decided by whether
+reachable while it is open. And which windows get the search is decided by whether
 `App` has published anything to search (`title-search.ts`), which is the opposite
 of how the back and forward pair is decided (`main.tsx`, from the route). The
-reason is that the box has nothing to draw until App has loaded anyway, its
+reason is that the search has nothing to draw until App has loaded anyway, its
 contents being App's own request list, and two windows that are Apps deliberately
 publish nothing: a project window, which is pinned to one project and so has
 nowhere to open a result from another, and a window showing the welcome screen,
@@ -347,10 +342,10 @@ at 895, Containers at 933 and Shortkeys at 961.
 
 This is also the one arrangement that reserves a band on *both* sides of the
 middle, since a window with back and forward is exactly a window with this band.
-The rule that takes the larger of the two gaps for whatever stands in the middle
-(the search box in the main window, the title elsewhere) answers with the
-right-hand one: the window controls plus 98 pixels. On that Linux window the
-search box keeps its full 440 pixels, from 330 to 770.
+The rule that takes the larger of the two gaps for the title in the middle
+answers with the right-hand one: the window controls plus 98 pixels. The search
+in the main window is not centred, and is kept clear of the band by the band's
+auto margin instead (above).
 
 A project window has the band too. It never had a status bar, because the bar
 spanned the rail and a project window has none, but nothing about the strip
