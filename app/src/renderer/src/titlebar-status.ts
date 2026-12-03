@@ -2,7 +2,8 @@ import { useEffect, useSyncExternalStore } from 'react';
 import type { Project } from './env';
 
 // The channel between App and the Usage and Containers buttons in the title
-// bar's right-hand corner (TitleBarStatus.tsx). It exists for the reason
+// bar's right-hand corner (TitleBarStatus.tsx), also read by the request pane's
+// reply box for whether an agent is signed in. It exists for the reason
 // title-search.ts does: TitleBar is rendered by main.tsx as a sibling of the
 // route rather than as a child of App, so what those buttons need from App
 // cannot be passed down as props. One window is one JavaScript realm holding at
@@ -10,10 +11,13 @@ import type { Project } from './env';
 
 /** What the buttons need from App: every project, for the disc beside each
     container in the overview, and how to open Configuration as App's own
-    modal, which the usage popover links to when an account needs signing in. */
+    modal, which the usage popover links to when an account needs signing in.
+    `tokenOk` is false while no agent is signed in, which the reply box says
+    above itself (RequestDetail.tsx, NoAgentNotice). */
 export type StatusControls = {
   projects: Record<string, Project>;
   openConfig: () => void;
+  tokenOk: boolean;
 };
 
 let controls: StatusControls | null = null;

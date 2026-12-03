@@ -53,6 +53,7 @@ import { overlayHoldsKeyboard } from './overlay-escape';
 import { useActionError, type ActionError } from './action-error';
 import { defaultAccount, hasAccountChoice, isLoginExpired } from './accounts';
 import { useHoverTip } from './hover-tip';
+import { useStatusControls } from './titlebar-status';
 
 // The task's linear conversation: backfills from getConversation, then appends
 // 'message:added' events and applies 'message:updated' ones in place (e.g. a
@@ -571,6 +572,20 @@ const CONTEXT_POPOVER_CLOSE_MS = 100;
 // (`resolved_model`, recorded by Orchestrator#recordModelInfo). A request whose
 // agent process has never started has no resolved id yet; the badge then
 // renders plain, with nothing to hover.
+// Joined to the top of the reply box while no agent is signed in, since replying
+// is what cannot run without one. It reads App's publication rather than a
+// prop: a popout has no App, so it shows nothing there, as it did when App
+// drew it across the top of the detail pane.
+function NoAgentNotice(): React.ReactElement | null {
+  const controls = useStatusControls();
+  if (!controls || controls.tokenOk) return null;
+  return (
+    <div className="banner composer-notice" onClick={controls.openConfig}>
+      No agent signed in. Tasks can’t run. Click to add an account.
+    </div>
+  );
+}
+
 function ModelBadge({ task }: { task: Task }): React.ReactElement {
   const resolved = task.resolved_model;
   const tip = useHoverTip<HTMLSpanElement>(`exact model: ${resolved ?? ''}`, {
@@ -1873,6 +1888,7 @@ export default function RequestDetail({
                   canInterrupt={running}
                   onSent={scrollToLatest}
                   onAddContextDir={addContextDir}
+                  notice={<NoAgentNotice />}
                 />
                 </>
               )}

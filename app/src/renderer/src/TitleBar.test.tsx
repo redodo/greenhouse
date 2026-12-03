@@ -128,7 +128,7 @@ describe('TitleBar', () => {
     installApi();
     const openConfig = vi.fn();
     function App(): null {
-      usePublishStatusControls(React.useMemo(() => ({ projects: {}, openConfig }), []));
+      usePublishStatusControls(React.useMemo(() => ({ projects: {}, openConfig, tokenOk: true }), []));
       return null;
     }
     const { rerender } = render(

@@ -2119,15 +2119,17 @@ export default function App({ projectId }: { projectId?: string }): React.ReactE
     if (name) document.title = name;
   }, [projectId, projects]);
 
-  const tokenOk = token?.present && token.validPrefix;
+  const tokenOk = !!(token?.present && token.validPrefix);
   // The welcome screen replaces the sidebar and the detail pane, so it is for
   // the main window only: a project window is opened on a project, which means
   // there is one.
   const showWelcome = !projectId && (devWelcome || (projectsLoaded && projectList.length === 0));
-  // What the Usage and Containers buttons in the title bar need from this
-  // window (titlebar-status.ts).
+  // What the Usage and Containers buttons in the title bar and the request
+  // pane's reply box need from this window (titlebar-status.ts).
   const openConfig = useCallback(() => setShowConfig(true), []);
-  usePublishStatusControls(useMemo(() => ({ projects, openConfig }), [projects, openConfig]));
+  usePublishStatusControls(
+    useMemo(() => ({ projects, openConfig, tokenOk }), [projects, openConfig, tokenOk]),
+  );
   // What the title bar's search box searches (title-search.ts). Two windows
   // publish nothing and keep their title in the strip instead: a project window,
   // which pins its project and so has nowhere to open a result from another one,
@@ -2249,7 +2251,7 @@ export default function App({ projectId }: { projectId?: string }): React.ReactE
              would head an empty list "Requests" and the pane beside it would
              say to create a project. Say that once, properly, instead. */
           <WelcomeScreen
-            tokenOk={!!tokenOk}
+            tokenOk={tokenOk}
             onAddProject={() => setShowNewProject(true)}
             onOpenConfig={() => setShowConfig(true)}
           />
@@ -2416,12 +2418,6 @@ export default function App({ projectId }: { projectId?: string }): React.ReactE
             <main className={`detail ${switching ? 'switching' : ''}`}>
               <ServerCrashBanner />
               {failure.node}
-
-              {!tokenOk && (
-                <div className="banner" onClick={() => setShowConfig(true)}>
-                  No agent signed in. Tasks can’t run. Click to add an account.
-                </div>
-              )}
 
               {/* Scoped to the detail pane so a request that can't render — a bad
                   diff, a bad migration — leaves the sidebar and the rail usable;

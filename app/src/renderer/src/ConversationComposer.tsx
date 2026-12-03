@@ -78,6 +78,7 @@ export default function ConversationComposer({
   onAddContextDir,
   focusShortcut = true,
   autoFocus = false,
+  notice,
 }: {
   taskId: string;
   mode: ComposerMode;
@@ -103,6 +104,9 @@ export default function ConversationComposer({
   /** Focus the field on mount, for a caller that mounts the box in answer to a
    *  click on a placeholder for it. */
   autoFocus?: boolean;
+  /** A notice drawn joined to the top edge of the box, with the box's top
+   *  edge overlapping its foot (styles.css, .composer-notice). */
+  notice?: React.ReactNode;
 }): React.ReactElement {
   const box = useRef<CommentBoxCommands | null>(null);
   const section = useRef<HTMLElement>(null);
@@ -229,6 +233,7 @@ export default function ConversationComposer({
 
   return (
     <section className="convo-composer" ref={section}>
+      {notice}
       <CommentBox
         ref={box}
         autoFocus={autoFocus}

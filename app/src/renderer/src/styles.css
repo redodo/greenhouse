@@ -6626,6 +6626,23 @@ section.convo-composer {
 .convo-composer .comment-box {
   margin-top: -8px; /* == .comment-box's border-radius */
 }
+/* The no-agent banner (RequestDetail.tsx, NoAgentNotice), joined to the top of
+   the reply box. It takes the box's place at the top of the section, with the
+   same -8px overhang, and the box's own -8px top margin then lays the box's
+   rounded top edge over the banner's last 8px: the banner's square foot runs
+   under the box's corners instead of ending in a line of its own. The extra 8px
+   of bottom padding is that overlap, so the text keeps .banner's 10px clear of
+   the box. `position: relative` on the box is what paints it over the banner,
+   which comes first in the section. */
+.convo-composer .composer-notice {
+  margin: -8px 0 0;
+  padding-bottom: 18px;
+  border-bottom: 0;
+  border-radius: 8px 8px 0 0;
+}
+.convo-composer .composer-notice + .comment-box {
+  position: relative;
+}
 /* The reply box is the one compose box painted in front of other content, so it
    takes a tone of its own: its field and its toolbar each step 0.03 of OKLCH
    lightness further from the pane background than the same box takes elsewhere
