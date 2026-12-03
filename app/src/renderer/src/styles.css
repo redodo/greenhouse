@@ -281,6 +281,15 @@
      edge, the box being square, which is what the unread dot is placed against. */
   --rail-item-margin: calc((var(--rail-w) - 12px - var(--rail-item-size)) / 2);
   --rail-item-pad: calc((var(--rail-item-size) - 32px) / 2);
+  /* The space between the project list and what is next to it at each end:
+     14px from the logo to the first project, 10px from the last project to the
+     Add project disc. Both are padding inside the list's scroller
+     (.rail-projects), so the scroller's edges touch the logo and the disc. At
+     either end of the scroll the list keeps that space, and while it scrolls
+     the projects pass right up to the logo and the disc. .rail-logo and
+     .rail-add cancel the rail's own 4px gap to make the edges touch. */
+  --rail-list-pad-top: 14px;
+  --rail-list-pad-bottom: 10px;
 
   /* The app's own title bar strip (design/window-chrome.md, .titlebar below).
      On Windows and Linux Electron reports the strip it drew the window controls
@@ -1791,7 +1800,11 @@ body {
 .rail-logo {
   display: flex;
   justify-content: center;
-  padding: 6px 0 10px;
+  /* Nothing below the glyph, and a margin that cancels the rail's 4px gap: the
+     space to the first project is the list's top padding
+     (--rail-list-pad-top), so the scroller's top edge is the glyph's bottom. */
+  padding: 6px 0 0;
+  margin-bottom: -4px;
   color: var(--muted);
 }
 
@@ -2024,6 +2037,10 @@ body {
 .rail-scroll {
   overflow-y: auto;
   min-height: 0;
+  /* scrollIntoView (App.tsx brings the selected project into view) stops short
+     of the list's own padding, so a project scrolled to either end keeps the
+     same space to the logo or to Add project as when the list rests there. */
+  scroll-padding-block: var(--rail-list-pad-top) var(--rail-list-pad-bottom);
   scrollbar-width: none; /* Firefox; Chromium takes the pseudo-element below */
 }
 .rail-scroll::-webkit-scrollbar {
@@ -2049,26 +2066,29 @@ body {
 }
 /* A full fade covers most of an avatar disc, so a project going under the edge
    is unmistakably on its way out; at the ends of the ramp there is nothing left
-   of it. The gradient holds the rail's colour for its first 45% and dissolves
-   over the rest, at whatever height the ramp currently gives it — the fade never
+   of it. The gradient holds the rail's colour for its first 20% (10px) and
+   dissolves over the remaining 40px, at whatever height the ramp currently gives it — the fade never
    changes opacity, only size, so "nearly at the end" reads as a thin sliver
    rather than as a full-height band gone translucent. */
 .rail-scroll-wrap::before {
   top: 0;
-  height: calc(36px * var(--fade-top, 0));
-  background: linear-gradient(to bottom, var(--nav-rail) 45%, transparent);
+  height: calc(50px * var(--fade-top, 0));
+  background: linear-gradient(to bottom, var(--nav-rail) 20%, transparent);
 }
 .rail-scroll-wrap::after {
   bottom: 0;
-  height: calc(36px * var(--fade-bottom, 0));
-  background: linear-gradient(to top, var(--nav-rail) 45%, transparent);
+  height: calc(50px * var(--fade-bottom, 0));
+  background: linear-gradient(to top, var(--nav-rail) 20%, transparent);
 }
 .rail-projects {
   position: relative; /* keeps each item's offsetTop a clean in-content offset for useFlipMove, see App.tsx */
   display: flex;
   flex-direction: column;
   gap: var(--rail-item-gap);
-  padding: 0 6px; /* the rail padding .rail-scroll-wrap's full bleed took off */
+  /* Sides: the rail padding .rail-scroll-wrap's full bleed took off. Top and
+     bottom: the space to the logo and to Add project (--rail-list-pad-top and
+     --rail-list-pad-bottom). */
+  padding: var(--rail-list-pad-top) 6px var(--rail-list-pad-bottom);
 }
 /* Keyboard reordering (Ctrl+Shift+K/J etc.) always swaps the selected project
    with one neighbor, so the two flip-animate past each other — raise the
@@ -2396,8 +2416,13 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
    shades. The row keeps no hover fill of its own: lifting the disc is the whole
    hover, which is what stops it from swelling into a sixth project the moment
    the pointer lands on it. */
+/* The space above the disc is the list's bottom padding
+   (--rail-list-pad-bottom), so the button has no top padding and its top margin
+   cancels the rail's 4px gap and its own 1px border: the disc starts at the
+   scroller's bottom edge. */
 .rail-add {
-  padding: 5px 2px;
+  padding: 0 2px 5px;
+  margin-top: -5px;
 }
 .rail-add:hover:not(:disabled) {
   background: none;

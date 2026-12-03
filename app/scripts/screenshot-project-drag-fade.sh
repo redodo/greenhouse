@@ -255,7 +255,7 @@ await run(async (page) => {
   const before = await state();
   console.log(`carrying ${subject}, out of a list with ${hidden}px hidden, parked ${before.scrollTop}px in`);
   check(
-    before.top === 36 && before.bottom === 36,
+    before.top === 50 && before.bottom === 50,
     `parked with room either side, both fades should be full — got ${before.top}/${before.bottom}`,
   );
   await page.evalJs(POINTER_ECHO); // the ring standing in for the cursor
@@ -272,7 +272,7 @@ await run(async (page) => {
   // height and on the lift's scale.
   const start = await page.centerOf('#subject');
   const scroller = await page.rectOf('.rail-scroll');
-  const band = [scroller.y + scroller.h - 36, scroller.y + scroller.h];
+  const band = [scroller.y + scroller.h - 50, scroller.y + scroller.h]; // a full fade's height
   await at('mouseMoved', start.x, start.y);
   await at('mousePressed', start.x, start.y);
   await sleep(250);

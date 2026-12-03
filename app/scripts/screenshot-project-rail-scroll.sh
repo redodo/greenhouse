@@ -10,7 +10,7 @@
 # list, and the two edge fades appearing/disappearing with the list's ends.
 #
 # It asserts the two fades' *rendered* heights as it goes — nothing at an edge the
-# list is resting against, a full 36px where there is more than a ramp's worth of
+# list is resting against, a full 50px where there is more than a ramp's worth of
 # content past it, and half of one halfway up the ramp — and then probes the top
 # fade in *pixels*: heights and gradients can all be perfectly correct while the
 # fade paints behind the projects it is meant to fade out (which is exactly what a
@@ -72,7 +72,7 @@ await run(async (page) => {
   await sleep(600);
 
   // The two fades' rendered heights, which are a function of the scroll offset
-  // (styles.css: `calc(36px * var(--fade-top))`, scroll-shadow.ts's useScrollFade
+  // (styles.css: `calc(50px * var(--fade-top))`, scroll-shadow.ts's useScrollFade
   // writing the ramps) — so this reads what is actually painted, not the intent.
   const fades = async () => {
     const px = await page.evalJs(`(() => {
@@ -84,16 +84,16 @@ await run(async (page) => {
   const overflow = await page.evalJs(`(() => { const s = document.querySelector('.rail-scroll');
     return s.scrollHeight - s.clientHeight; })()`);
   if (overflow <= 0) throw new Error(`the rail does not overflow (${overflow}px hidden) — nothing to scroll`);
-  if ((await fades()) !== '0/36') throw new Error(`at the top: no top fade, a full bottom one — got ${await fades()}`);
+  if ((await fades()) !== '0/50') throw new Error(`at the top: no top fade, a full bottom one — got ${await fades()}`);
 
   // Halfway up the ramp the fade is halfway grown: 34px of scroll is 32px past
-  // the edge slack, half of the 64px ramp, so ~18px of a 36px fade. This is the
+  // the edge slack, half of the 64px ramp, so 25px of a 50px fade. This is the
   // whole point of the ramp — a fade that snapped to full height would read the
   // same at both ends of this check.
   await page.evalJs(`document.querySelector('.rail-scroll').scrollTop = 34`);
   await sleep(200);
   const midRamp = await fades();
-  if (midRamp !== '18/36') throw new Error(`34px in, the top fade should be half-grown — got ${midRamp}`);
+  if (midRamp !== '25/50') throw new Error(`34px in, the top fade should be half-grown — got ${midRamp}`);
   await page.evalJs(`document.querySelector('.rail-scroll').scrollTop = 0`);
   await sleep(200);
 
@@ -128,8 +128,8 @@ await run(async (page) => {
 
   console.log(`hidden content: ${overflow}px`);
   console.log(`fade heights (top/bottom) — halfway up the ramp: ${midRamp}, at the bottom: ${atBottom}, back at the top: ${backAtTop}`);
-  if (atBottom !== '36/0') throw new Error(`at the bottom: a full top fade, no bottom one — got ${atBottom}`);
-  if (backAtTop !== '0/36') throw new Error(`back at the top the top fade must be gone — got ${backAtTop}`);
+  if (atBottom !== '50/0') throw new Error(`at the bottom: a full top fade, no bottom one — got ${atBottom}`);
+  if (backAtTop !== '0/50') throw new Error(`back at the top the top fade must be gone — got ${backAtTop}`);
   const addBelow = await page.evalJs(`(() => {
     const s = document.querySelector('.rail-scroll').getBoundingClientRect();
     const a = document.querySelector('.rail-add').getBoundingClientRect();
