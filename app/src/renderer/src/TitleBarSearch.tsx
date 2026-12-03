@@ -212,10 +212,9 @@ export default function TitleBarSearch(): React.ReactElement | null {
     return () => window.removeEventListener('resize', place);
   }, [open, place]);
 
-  const buttonTip = useHoverTip(`Search requests (${chordLabel('Ctrl+Space')})`, {
-    placement: 'below',
-    align: 'center',
-  });
+  // Under the button and starting at its left edge, the same edge the button
+  // and the field it opens start at.
+  const buttonTip = useHoverTip(`Search requests (${chordLabel('Ctrl+Space')})`, { placement: 'below' });
 
   if (!controls) return null;
 
