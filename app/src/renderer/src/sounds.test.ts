@@ -64,6 +64,7 @@ function installAudio(state: 'running' | 'suspended' = 'running') {
     createBufferSource() {
       const src = {
         buffer: null as unknown,
+        playbackRate: { value: 1 },
         connect: (dest: unknown) => dest,
         start: vi.fn(),
         stop: vi.fn(),
@@ -78,6 +79,16 @@ function installAudio(state: 'running' | 'suspended' = 'running') {
     }
   }
   (window as unknown as { AudioContext: unknown }).AudioContext = FakeContext;
+  // What loadSamples decodes a recording with: an AudioBuffer stand-in of a
+  // third of a second.
+  class FakeOffline {
+    decodeAudioData() {
+      return Promise.resolve({ duration: 0.31 });
+    }
+  }
+  (window as unknown as { OfflineAudioContext: unknown }).OfflineAudioContext = FakeOffline;
+  // loadSamples fetches each recording's file before decoding it.
+  vi.stubGlobal('fetch', async () => ({ arrayBuffer: async () => new ArrayBuffer(8) }));
   return { oscillators, noises, bands, gains, resume };
 }
 
@@ -94,11 +105,13 @@ function settings(patch: Partial<AppSettings>): AppSettings {
 
 beforeEach(() => {
   delete (window as unknown as { AudioContext?: unknown }).AudioContext;
+  delete (window as unknown as { OfflineAudioContext?: unknown }).OfflineAudioContext;
   delete (window as unknown as { api?: unknown }).api;
 });
 
 afterEach(() => {
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
 });
 
 describe('sounds', () => {
@@ -116,14 +129,15 @@ describe('sounds', () => {
 
   it('offers every sound once, in families, and each one plays', async () => {
     const audio = installAudio();
-    const { playSound, SOUND_GROUPS, SOUND_OPTIONS } = await freshSounds();
+    const { playSound, loadSamples, SOUND_GROUPS, SOUND_OPTIONS } = await freshSounds();
+    await loadSamples();
 
     // The count is the guard that a new recipe didn't get a label but no family:
     // SOUND_OPTIONS is derived from the families, so a sound left out of them is
     // missing here too — and RECIPES/LABELS being Record<SoundId, …> means the
     // compiler catches the other direction.
-    expect(SOUND_OPTIONS).toHaveLength(52);
-    expect(new Set(SOUND_OPTIONS.map((o) => o.key)).size).toBe(52);
+    expect(SOUND_OPTIONS).toHaveLength(53);
+    expect(new Set(SOUND_OPTIONS.map((o) => o.key)).size).toBe(53);
     expect(SOUND_GROUPS.flatMap((g) => g.options.map((o) => o.key))).toEqual(
       SOUND_OPTIONS.map((o) => o.key),
     );
@@ -139,7 +153,8 @@ describe('sounds', () => {
 
   it('keeps every sound inside its family length, and every mix inside its headroom', async () => {
     const audio = installAudio();
-    const { playSound, SOUND_GROUPS } = await freshSounds();
+    const { playSound, loadSamples, SOUND_GROUPS } = await freshSounds();
+    await loadSamples();
 
     for (const g of SOUND_GROUPS) {
       const tune = g.label.startsWith('Tunes');
@@ -180,6 +195,18 @@ describe('sounds', () => {
         expect(loudest, `${o.key} loudest instant`).toBeLessThanOrEqual(1);
       }
     }
+  });
+
+  it('plays a recording as it is, with nothing between it and the master gain', async () => {
+    const audio = installAudio();
+    const { playSound, loadSamples } = await freshSounds();
+    await loadSamples();
+
+    expect(playSound('shutter')).toBe(310);
+    expect(audio.noises).toHaveLength(1);
+    expect(audio.noises[0].buffer).toEqual({ duration: 0.31 });
+    expect(audio.oscillators).toHaveLength(0);
+    expect(audio.bands).toHaveLength(0);
   });
 
   it('plays a noise voice as a band of white noise rather than a tone', async () => {

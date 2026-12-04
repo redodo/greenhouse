@@ -86,16 +86,21 @@ const DrawingCanvas = lazy(async () => {
 // conversation's, the review's) around its own subtree; a drawing opened
 // somewhere with no composer in scope (a finished request, say) simply opens
 // read-only-ish — the editor still works, there's just nowhere to copy to.
+// A widget's "Attach screenshot" button (WidgetCard) puts its picture on the
+// same compose box through the same sink.
 export type DrawingSink = {
+  // `name` undefined puts an image (a thumbnail on the strip, `![screenshot]`
+  // in the message) rather than a named file chip; see useAttachments.
   // `replaceId` is the attachment strip entry this edit came *from*: re-opening
   // a drawing already on the composer and copying again updates it in place
   // rather than stacking a second copy, which is what makes "click it again to
   // keep editing, until you send" behave the way it reads.
-  put(name: string, url: string, replaceId?: number): void;
+  put(name: string | undefined, url: string, replaceId?: number): void;
 };
 
 const SinkContext = createContext<DrawingSink | null>(null);
 export const DrawingSinkProvider = SinkContext.Provider;
+export const useDrawingSink = (): DrawingSink | null => useContext(SinkContext);
 
 // What the editor opens on.
 export type DrawingTarget = {
@@ -415,7 +420,7 @@ export function DrawingModal({
   target: DrawingTarget;
   onClose: () => void;
 }): React.ReactElement {
-  const sink = useContext(SinkContext);
+  const sink = useDrawingSink();
   const [state, setState] = useState<{ scene: Scene; error?: string } | null>(null);
   const [api, setApi] = useState<import('./DrawingCanvas').CanvasApi | null>(null);
   const [copied, setCopied] = useState(false);

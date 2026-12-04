@@ -203,14 +203,16 @@ export function useAttachments(
     bump();
   };
   // Attach a file that is already in the store — the drawing editor's "Copy to
-  // message" (drawing.tsx), which has done its own saveAttachment. `replaceId`
+  // message" (drawing.tsx), which has done its own saveAttachment, or a
+  // widget's screenshot (WidgetCard), which comes without a name and so is put
+  // as an image. `replaceId`
   // updates an entry in place instead of adding a second one, so re-opening a
   // drawing already on the composer and copying again keeps one attachment.
   // useCallback because this one is handed down through a context (the drawing
   // sink): a fresh identity every render would re-render the whole conversation
   // timeline under it on every keystroke in the compose box.
   const put = useCallback(
-    (name: string, url: string, replaceId?: number) => {
+    (name: string | undefined, url: string, replaceId?: number) => {
       const replaced = replaceId != null ? listRef.current.find((a) => a.id === replaceId) : undefined;
       // A re-edited drawing is saved as a new file, so the one it stands in for
       // is now referenced by nothing — the same release a removed chip gets.

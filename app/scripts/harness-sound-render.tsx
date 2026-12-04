@@ -9,7 +9,7 @@
 // of played. Exactly one render per page load — startRendering can only be
 // called once and the module won't let go of its context — so the driver
 // reloads the page per sound.
-import { playSound, type SoundId } from '../src/renderer/src/sounds';
+import { loadSamples, playSound, type SoundId } from '../src/renderer/src/sounds';
 
 const RATE = 44100;
 const SECONDS = 6; // longer than the longest sound; the tail is trimmed below
@@ -61,6 +61,9 @@ declare global {
 }
 
 window.__renderSound = async (id) => {
+  // A recorded sound (SAMPLES in sounds.ts) is decoded asynchronously; until it
+  // is, playSound schedules nothing and the render would come back silent.
+  await loadSamples();
   const ms = playSound(id as SoundId);
   const rendered = await offline.startRendering();
   const samples = rendered.getChannelData(0);

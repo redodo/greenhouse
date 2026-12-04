@@ -9,7 +9,7 @@
 // and the trigger buttons below immediately honor what was just toggled.
 //
 // `?demo=1` adds two things that are NOT part of the app: the trigger buttons —
-// the three moments that make a sound, each firing the same playActionSound()
+// the four moments that make a sound, each firing the same playActionSound()
 // the real call sites do, which is the only way to hear the feature without
 // three containers and a review — and a board of every sound in the palette,
 // each firing playSound() so the whole set can be auditioned in one pass
@@ -31,7 +31,7 @@ import { installStubApi } from './lib/stub-api';
 import type { AppSettings, Config } from '../src/renderer/src/env';
 
 // Where the section starts from: everything on, each action at its default sound
-// (bubble / jingle / ping) — what a fresh install has.
+// (bubble / jingle / ping / shutter) — what a fresh install has.
 let settings: AppSettings = makeSettings({
   soundNewRequest: 'bubble',
   soundNewRequestEnabled: true,
@@ -39,6 +39,8 @@ let settings: AppSettings = makeSettings({
   soundReadyForReviewEnabled: true,
   soundNewComment: 'ping',
   soundNewCommentEnabled: true,
+  soundWidgetScreenshot: 'shutter',
+  soundWidgetScreenshotEnabled: true,
 });
 
 const listeners = new Set<(evt: { name: string; data: unknown }) => void>();

@@ -1,7 +1,9 @@
 import type { AppSettings, Config } from './env';
+import SHUTTER_MP3 from '../../../vendor/freesound-shutter/shutter.mp3';
 
-// Sound effects for the three moments worth hearing about: filing a request,
-// posting a comment, and an agent handing work back for review. Each is
+// Sound effects for the four moments worth hearing about: filing a request,
+// posting a comment, an agent handing work back for review, and screenshotting
+// a widget into the reply box. Each is
 // independently switchable and independently choosable (Configuration →
 // Sounds), which is why the settings come in pairs — unchecking one keeps the
 // sound it was set to.
@@ -10,8 +12,12 @@ import type { AppSettings, Config } from './env';
 // a couple of voices and a gain envelope through the Web Audio API. That keeps
 // them out of the bundle (nothing binary to ship, review or license) and makes
 // "a bit shorter, a bit lower" a diff in the table below instead of a re-export
-// from an audio editor — which is also why there are fifty-two of them: another
+// from an audio editor — which is also why there are fifty-three of them: another
 // one costs three lines, so the palette can be wide enough to actually pick from.
+//
+// One sound is a recording instead: the shutter (SAMPLES below), because no
+// synthesized click read as a camera. Its tuning is applied to the file by the
+// script that writes it, scripts/update-shutter-sound.sh.
 
 export type SoundId =
   // Tones and bells — one struck thing, ringing.
@@ -49,6 +55,7 @@ export type SoundId =
   | 'thunk'
   | 'shaker'
   | 'swoosh'
+  | 'shutter'
   // Tunes, seconds long rather than fractions of one — for the one moment that
   // can carry it: the house's own first, then quotations, then the ones written
   // here.
@@ -130,7 +137,17 @@ function tune(
   return voices;
 }
 
-const RECIPES: Record<SoundId, Voice[]> = {
+// The sounds that are recordings rather than RECIPES: the URL of an MP3 the
+// build emits, fetched and decoded once (loadSamples) and played as it is,
+// into MASTER_GAIN like every other sound. Any filtering or level change is
+// made to the file by the script that writes it (scripts/update-shutter-sound.sh).
+type SampleId = 'shutter';
+const SAMPLES: Record<SampleId, { url: string }> = {
+  shutter: { url: SHUTTER_MP3 },
+};
+const isSample = (id: string): id is SampleId => id in SAMPLES;
+
+const RECIPES: Record<Exclude<SoundId, SampleId>, Voice[]> = {
   // ── Tones and bells ──────────────────────────────────────────────────────
   // Two-partial bell: a fundamental plus its octave, decaying together.
   ping: [
@@ -606,7 +623,7 @@ const RECIPES: Record<SoundId, Voice[]> = {
 
 };
 
-// The picker's contents, in families — 52 sounds in one flat list is a wall, and
+// The picker's contents, in families — 53 sounds in one flat list is a wall, and
 // the family is the first thing you'd choose by ("something bell-ish", "something
 // short"). The order within a family is roughly plainest first.
 const FAMILIES: { label: string; keys: SoundId[] }[] = [
@@ -630,7 +647,7 @@ const FAMILIES: { label: string; keys: SoundId[] }[] = [
       'whistle',
     ],
   },
-  { label: 'Short & physical', keys: ['tick', 'click', 'knock', 'thunk', 'shaker', 'swoosh'] },
+  { label: 'Short & physical', keys: ['tick', 'click', 'knock', 'thunk', 'shaker', 'swoosh', 'shutter'] },
   {
     label: 'Tunes',
     keys: [
@@ -691,6 +708,7 @@ const LABELS: Record<SoundId, string> = {
   thunk: 'Thunk',
   shaker: 'Shaker',
   swoosh: 'Swoosh',
+  shutter: 'Shutter',
   greenhouse: 'Greenhouse',
   bach: 'Bach',
   invention: 'Invention',
@@ -727,20 +745,25 @@ export const SOUND_OPTIONS: { key: SoundId; label: string }[] = SOUND_GROUPS.fla
 );
 
 // Everything below this is scaled by MASTER_GAIN, so overall loudness is one
-// number rather than fifty-two sets of peaks. ATTACK/SILENT exist because an
+// number rather than fifty-three sets of peaks. ATTACK/SILENT exist because an
 // exponential ramp can't touch zero: the envelope runs between near-silence and
 // the peak, and the oscillator is stopped once it's back down.
 const MASTER_GAIN = 0.35;
 const ATTACK = 0.006;
 const SILENT = 0.0001;
 
-type SoundSetting = 'soundNewRequest' | 'soundNewComment' | 'soundReadyForReview';
+type SoundSetting =
+  | 'soundNewRequest'
+  | 'soundNewComment'
+  | 'soundReadyForReview'
+  | 'soundWidgetScreenshot';
 type SoundEnabledSetting =
   | 'soundNewRequestEnabled'
   | 'soundNewCommentEnabled'
-  | 'soundReadyForReviewEnabled';
+  | 'soundReadyForReviewEnabled'
+  | 'soundWidgetScreenshotEnabled';
 
-export type SoundActionKey = 'newRequest' | 'newComment' | 'readyForReview';
+export type SoundActionKey = 'newRequest' | 'newComment' | 'readyForReview' | 'widgetScreenshot';
 
 // The rows of the Sounds settings section, in the order they're shown, each
 // naming the two settings keys that hold whether it makes a sound and which.
@@ -776,6 +799,14 @@ export const SOUND_ACTIONS: {
     soundKey: 'soundNewComment',
     fallback: 'ping',
   },
+  {
+    key: 'widgetScreenshot',
+    label: 'Screenshotting a widget',
+    hint: "The camera button in a widget's title bar, as the picture goes to your reply.",
+    enabledKey: 'soundWidgetScreenshotEnabled',
+    soundKey: 'soundWidgetScreenshot',
+    fallback: 'shutter',
+  },
 ];
 
 export type SoundPrefs = Record<SoundSetting, SoundId> & Record<SoundEnabledSetting, boolean>;
@@ -787,6 +818,8 @@ export const DEFAULT_SOUND_PREFS: SoundPrefs = {
   soundReadyForReviewEnabled: true,
   soundNewComment: 'ping',
   soundNewCommentEnabled: true,
+  soundWidgetScreenshot: 'shutter',
+  soundWidgetScreenshotEnabled: true,
 };
 
 // Settings as stored → the pair each action actually plays with. An unset or
@@ -796,7 +829,7 @@ export function readSoundPrefs(settings: Partial<AppSettings> | undefined): Soun
   const prefs = { ...DEFAULT_SOUND_PREFS };
   for (const a of SOUND_ACTIONS) {
     const id = settings?.[a.soundKey];
-    if (typeof id === 'string' && id in RECIPES) prefs[a.soundKey] = id as SoundId;
+    if (typeof id === 'string' && (id in RECIPES || isSample(id))) prefs[a.soundKey] = id as SoundId;
     prefs[a.enabledKey] = settings?.[a.enabledKey] !== false;
   }
   return prefs;
@@ -805,6 +838,8 @@ export function readSoundPrefs(settings: Partial<AppSettings> | undefined): Soun
 let ctx: AudioContext | null = null;
 let master: GainNode | null = null;
 let noiseSamples: AudioBuffer | null = null;
+const decodedSamples: Partial<Record<SampleId, AudioBuffer>> = {};
+let samplesLoading: Promise<void> | null = null;
 let prefs: SoundPrefs = { ...DEFAULT_SOUND_PREFS };
 
 // Lazily built, and only on the first sound: constructing an AudioContext takes
@@ -850,6 +885,46 @@ function noiseBuffer(c: AudioContext): AudioBuffer {
   return noiseSamples;
 }
 
+// Decode every recording in SAMPLES, once. Decoding needs a context but not a
+// playing one, so this uses an OfflineAudioContext, which opens no audio device
+// (the same reason audio() waits for the first sound). An AudioBuffer is not
+// tied to the context that decoded it, so the window's real context plays it.
+// Resolves either way: a recording that will not decode is a silent sound, not
+// an error.
+export function loadSamples(): Promise<void> {
+  samplesLoading ??= (async () => {
+    const Offline = window.OfflineAudioContext;
+    if (!Offline) return;
+    const decoder = new Offline(1, 1, 44100);
+    await Promise.all(
+      (Object.keys(SAMPLES) as SampleId[]).map(async (id) => {
+        const bytes = await (await fetch(SAMPLES[id].url)).arrayBuffer();
+        decodedSamples[id] = await decoder.decodeAudioData(bytes);
+      }),
+    );
+  })().catch(() => {});
+  return samplesLoading;
+}
+
+// A recording, into the master gain. Played on decode when the first
+// request comes before loadSamples has finished, so the returned length is an
+// estimate in that one case.
+const UNDECODED_MS = 400;
+function playSample(c: AudioContext, out: AudioNode, id: SampleId): number {
+  const buf = decodedSamples[id];
+  if (!buf) {
+    void loadSamples().then(() => {
+      if (decodedSamples[id]) playSample(c, out, id);
+    });
+    return UNDECODED_MS;
+  }
+  const src = c.createBufferSource();
+  src.buffer = buf;
+  src.connect(out);
+  src.start();
+  return Math.round(buf.duration * 1000);
+}
+
 // Returns how long the sound will take, in ms — 0 when nothing is going to play
 // (no Web Audio here at all), which is what a caller about to tear its window
 // down waits on before doing it. Never throws: a sound that can't play is not a
@@ -862,6 +937,7 @@ export function playSound(id: SoundId): number {
   // the context's own clock, which doesn't advance while it's suspended — so
   // they play from the top once it starts rather than being cut off.
   if (c.state === 'suspended') void c.resume();
+  if (isSample(id)) return playSample(c, master, id);
   const now = c.currentTime;
   const voices = RECIPES[id] ?? RECIPES.bubble;
   for (const v of voices) {
@@ -916,6 +992,7 @@ export function setSoundPrefs(next: SoundPrefs): void {
 // Caching the settings here is what lets playActionSound be a plain synchronous
 // call at the moment of the action instead of an IPC round trip.
 export function installSounds(): void {
+  void loadSamples();
   const apply = (c: Config): void => setSoundPrefs(readSoundPrefs(c.settings));
   window.api
     .getConfig()

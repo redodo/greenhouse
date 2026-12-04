@@ -57,6 +57,13 @@ const COPIED_INTO_SOURCE = [
     source: 'https://github.com/tailwindlabs/heroicons',
     license: 'heroicons-LICENSE',
   },
+  {
+    // CC0 asks for no notice; listed so every copied-in work is accounted for.
+    name: '"Camera shutter.mp3" by areniporgen',
+    use: 'the Shutter sound, vendor/freesound-shutter/shutter.mp3',
+    source: 'https://freesound.org/s/693545/',
+    license: 'CC0-1.0.txt',
+  },
 ];
 
 const suppliedLicense = (name) =>

@@ -300,6 +300,8 @@ export function makeSettings(overrides: Partial<AppSettings> = {}): AppSettings 
     soundReadyForReviewEnabled: false,
     soundNewComment: '',
     soundNewCommentEnabled: false,
+    soundWidgetScreenshot: '',
+    soundWidgetScreenshotEnabled: false,
     narrationEnabled: false,
     narrationVoice: '',
     narrationSpeed: 0,

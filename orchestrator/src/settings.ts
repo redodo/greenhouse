@@ -102,6 +102,8 @@ const DEFAULTS = {
   soundReadyForReviewEnabled: true,
   soundNewComment: 'ping',
   soundNewCommentEnabled: true,
+  soundWidgetScreenshot: 'shutter',
+  soundWidgetScreenshotEnabled: true,
   // Spoken narration of the moments an agent hands a turn back ("<request> is
   // ready for review"), played after that moment's sound — see
   // app/src/renderer/src/narration.ts. Synthesized on the host by Piper TTS,

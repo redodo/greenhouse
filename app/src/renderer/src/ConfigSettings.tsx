@@ -12,6 +12,7 @@ import {
   readSoundPrefs,
   SOUND_ACTIONS,
   SOUND_GROUPS,
+  SOUND_OPTIONS,
   type SoundId,
   type SoundPrefs,
 } from './sounds';
@@ -949,7 +950,7 @@ function ConfigForm({
             <>
               <p className="hint">
                 A sound at the moments worth hearing about — uncheck one to silence just that
-                action, or pick a different sound for it from the 52 on offer, grouped by family
+                action, or pick a different sound for it from the {SOUND_OPTIONS.length} on offer, grouped by family
                 and running from a 20ms click to a whole little tune. Applies immediately;
                 choosing a sound plays it.
               </p>

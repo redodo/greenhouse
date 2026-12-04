@@ -640,6 +640,27 @@ export function AttachIcon({ size = 15 }: { size?: number } = {}): React.ReactEl
   );
 }
 
+// A widget card's "Attach screenshot" button (WidgetCard): a camera body with
+// its lens.
+export function CameraIcon(): React.ReactElement {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      width="14"
+      height="14"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M4 7.5h3l1.6-2.5h6.8L17 7.5h3a1 1 0 0 1 1 1V19a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V8.5a1 1 0 0 1 1-1Z" />
+      <circle cx="12" cy="13.2" r="3.6" />
+    </svg>
+  );
+}
+
 // Codebase tree's generic file glyph — a dog-eared page, for any file whose
 // extension doesn't map to a more specific icon below.
 export function FileIcon(): React.ReactElement {

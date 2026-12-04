@@ -167,6 +167,10 @@ const api = {
   // picture, `file/` for anything else (see main's handler).
   saveAttachment: (name: string, bytes: Uint8Array) =>
     ipcRenderer.invoke('save-attachment', name, bytes) as Promise<string>,
+  // Screenshot this rectangle of the window (CSS pixels, viewport-relative)
+  // into the same store as a PNG, returning its `attachment://img/…` URL.
+  captureAttachment: (rect: { x: number; y: number; width: number; height: number }) =>
+    ipcRenderer.invoke('capture-attachment', rect) as Promise<string>,
   // Drop a stored attachment a compose box just removed from its strip. The
   // orchestrator unlinks it only once no row names it, so this is safe to call
   // for a url a saved draft still holds — that draft's own save reclaims it.

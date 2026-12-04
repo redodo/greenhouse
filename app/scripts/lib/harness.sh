@@ -74,7 +74,8 @@ harness_setup() {
 harness_bundle() {
   local src="$1" css="${2:-}"
   local out="${src%.tsx}.bundle.js"
-  local common=(--bundle --format=iife --jsx=automatic --conditions=production)
+  # .mp3 as a data: URL: sounds.ts imports its recordings as URLs to fetch.
+  local common=(--bundle --format=iife --jsx=automatic --conditions=production --loader:.mp3=dataurl)
   [ -x node_modules/.bin/esbuild ] || { echo "esbuild not installed; run 'bun install' first" >&2; exit 1; }
   if [ "$css" = --css ]; then
     # The emitted CSS pulls in @excalidraw/excalidraw's own stylesheet, whose

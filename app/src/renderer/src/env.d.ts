@@ -820,6 +820,8 @@ export type AppSettings = {
   soundReadyForReviewEnabled: boolean;
   soundNewComment: string;
   soundNewCommentEnabled: boolean;
+  soundWidgetScreenshot: string;
+  soundWidgetScreenshotEnabled: boolean;
   // Speak the moments an agent hands a turn back, after that moment's sound —
   // see narration.ts. Off by default: it needs a one-time voice download. The
   // voice is a piper-voices id from narrate.ts's curated list, the speed a
@@ -936,6 +938,7 @@ declare global {
        */
       checkDir(dir: string): Promise<{ dir?: string; error?: string }>;
       saveAttachment(name: string, bytes: Uint8Array): Promise<string>;
+      captureAttachment(rect: { x: number; y: number; width: number; height: number }): Promise<string>;
       deleteAttachment(url: string): Promise<boolean>;
       readAttachmentText(url: string): Promise<string>;
       showInFolder(file: string): Promise<boolean>;

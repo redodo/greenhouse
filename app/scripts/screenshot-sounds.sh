@@ -36,9 +36,9 @@ await run(async (page) => {
   await page.setTheme();
   // The harness clicks through to the Sounds tab itself (ConfigWindow opens on
   // Claude login) — wait for the rows rather than assuming that landed. Narration
-  // shares .sound-row, hence the :not() — it is a fourth row, not a fourth action.
-  await page.waitFor(`document.querySelectorAll('.sound-row:not(.narration-row)').length === 3`, {
-    what: 'the three sound rows',
+  // shares .sound-row, hence the :not(): it is a fifth row, not a fifth action.
+  await page.waitFor(`document.querySelectorAll('.sound-row:not(.narration-row)').length === 4`, {
+    what: 'the four sound rows',
   });
   await page.wait(250); // fonts
 
@@ -63,11 +63,11 @@ await run(async (page) => {
   await shoot('-off');
 
   // The live demo's own page, for its poster: same settings section plus the
-  // buttons that stand in for the three actions.
+  // buttons that stand in for the four actions.
   await page.navigate(`file://${process.env.HARNESS}?demo=1`);
   await page.setViewport({ width: 1460, height: 620 });
   await page.setTheme();
-  await page.waitFor(`document.querySelectorAll('.harness-chips button').length === 52`, {
+  await page.waitFor(`document.querySelectorAll('.harness-chips button').length === 53`, {
     what: 'the demo trigger buttons and the board of every sound',
   });
   await page.wait(250);

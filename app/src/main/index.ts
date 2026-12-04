@@ -1239,14 +1239,35 @@ app.whenReady().then(async () => {
   // tells the two apart for the one reader that treats them differently —
   // mountEmbeddedAttachments, which gives a screenshot a keyed name in the clone
   // and keeps a regular file's own filename so the agent can refer to it.
-  ipcMain.handle('save-attachment', (_e, name: string, bytes: Uint8Array) => {
-    const m = /\.([a-z0-9]+)$/i.exec(name || '');
-    const ext = m ? `.${m[1].toLowerCase()}` : '.bin';
+  const storeAttachment = (ext: string, bytes: Uint8Array): string => {
     const file = `${randomUUID()}${ext}`;
     fs.mkdirSync(attachmentsDir, { recursive: true });
     fs.writeFileSync(path.join(attachmentsDir, file), Buffer.from(bytes));
     return `attachment://${ATTACHMENT_MIME[ext]?.startsWith('image/') ? 'img' : 'file'}/${file}`;
+  };
+  ipcMain.handle('save-attachment', (_e, name: string, bytes: Uint8Array) => {
+    const m = /\.([a-z0-9]+)$/i.exec(name || '');
+    return storeAttachment(m ? `.${m[1].toLowerCase()}` : '.bin', bytes);
   });
+  // Screenshot a rectangle of the calling window into the same store, for a
+  // widget's "Attach screenshot" button (WidgetCard). The widget frame runs at
+  // an opaque origin, so the renderer cannot read its pixels; the window's own
+  // composited output is the only place they can be read from. The rect arrives
+  // in CSS pixels from getBoundingClientRect, and capturePage takes DIPs, which
+  // differ by the page zoom the human set with the zoom shortcuts.
+  ipcMain.handle(
+    'capture-attachment',
+    async (e, rect: { x: number; y: number; width: number; height: number }) => {
+      const zoom = e.sender.getZoomFactor();
+      const x = Math.max(0, Math.round(rect.x * zoom));
+      const y = Math.max(0, Math.round(rect.y * zoom));
+      const width = Math.round((rect.x + rect.width) * zoom) - x;
+      const height = Math.round((rect.y + rect.height) * zoom) - y;
+      if (!(width > 0 && height > 0)) throw new Error('nothing on screen to capture');
+      const image = await e.sender.capturePage({ x, y, width, height });
+      return storeAttachment('.png', image.toPNG());
+    },
+  );
   // Open a URL in the human's real browser, under external-url.ts's policy:
   // loopback preview origins, plus https on a host one of their projects has a
   // GitHub remote at (the PR page's "Open on GitHub", which the loopback-only

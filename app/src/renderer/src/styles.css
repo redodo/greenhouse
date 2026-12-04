@@ -12312,6 +12312,95 @@ html[data-loading-indicator='dot'] .task-item .dot-spinner {
   color: var(--muted);
   font-size: 11px;
 }
+/* "Screenshot to message", at the head's right end. Centred on the label's
+   line box rather than its baseline, which the icon in it has none of. 24px
+   tall, the WCAG 2.2 minimum target size, with a negative block margin so the
+   head keeps its height. Hover, press and keyboard focus are Material 3 state
+   layers: the button's own text colour at 8%, 10% and 10% over its
+   background. Keyboard focus also gets the accent border the app's other
+   ghost buttons use. */
+.widget-card-shot {
+  align-self: center;
+  margin: -4px 0 -4px auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-width: 24px;
+  height: 24px;
+  padding: 0 7px 0 5px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: none;
+  color: var(--muted);
+  font-size: 11px;
+  cursor: pointer;
+}
+.widget-card-shot:hover:not(:disabled) {
+  /* :not(:disabled) matches the global rule's specificity, which this one has
+     to beat: it paints every hovered button an accent border. */
+  border-color: transparent;
+  background: color-mix(in srgb, currentColor 8%, transparent);
+  color: var(--text);
+}
+.widget-card-shot:active {
+  background: color-mix(in srgb, currentColor 10%, transparent);
+}
+.widget-card-shot:focus-visible {
+  outline: none;
+  border-color: var(--accent);
+  background: color-mix(in srgb, currentColor 10%, transparent);
+}
+/* The live region announcing the outcome: read out, not drawn. */
+.widget-card-status {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+/* What a screenshot click shows after the capture (WidgetCard's showCapture):
+   a flash over the frame, then the captured image moving to its thumbnail on
+   the reply box. Fixed to the window and above everything in it, since the
+   reply box is drawn over the conversation; never a target for the pointer. */
+.widget-shot-flash,
+.widget-shot-ghost {
+  position: fixed;
+  z-index: 1000;
+  pointer-events: none;
+  /* Both are shown as popovers (showOnTop in WidgetCard.tsx); these replace
+     the popover's own centring, border and padding. */
+  inset: auto;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  overflow: visible;
+}
+.widget-shot-flash {
+  background: #fff;
+  opacity: 0;
+}
+/* Its shadow and corner radius are animated (flightKeyframes). */
+.widget-shot-ghost {
+  overflow: hidden;
+  /* A popover's own background (Canvas) would show through both image
+     layers while they crossfade, and around the whole one. */
+  background: none;
+}
+.widget-shot-whole,
+.widget-shot-crop {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.widget-shot-whole {
+  object-fit: contain;
+}
+.widget-shot-crop {
+  object-fit: cover;
+}
 /* The frame carries the bundle's own background, not ours — it is a separate
    document and inherits none of this stylesheet. */
 .widget-frame,
