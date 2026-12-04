@@ -777,6 +777,11 @@ function createWindow(): void {
   });
 }
 
+// How long after a popout's page has loaded spawnWindow shows it if
+// ready-to-show has not (see there): long enough for the first frame under X11,
+// short enough not to read as a window that failed to open.
+const REVEAL_FALLBACK_MS = 300;
+
 // Open a secondary window cascaded on top of the currently-focused window (or
 // OS-centered if there isn't one), then show + focus it so it appears on top.
 // `centerOnMain` instead centers it over the main window (still just an
@@ -849,10 +854,18 @@ function spawnWindow(
   enableExternalLinks(win);
   win.on('resize', () => rememberWindowSize(kind, win));
   win.on('close', () => flushWindowSize(kind));
-  win.once('ready-to-show', () => {
+  const reveal = (): void => {
+    if (win.isDestroyed() || win.isVisible()) return;
     win.show();
     win.focus();
-  });
+  };
+  win.once('ready-to-show', reveal);
+  // Under Wayland a window created hidden never draws a frame, so Electron
+  // never emits ready-to-show and the window would stay hidden. The page has
+  // loaded by did-finish-load; show it a moment later if ready-to-show has not
+  // already. Under X11, macOS and Windows ready-to-show comes first and this
+  // does nothing.
+  win.webContents.once('did-finish-load', () => setTimeout(reveal, REVEAL_FALLBACK_MS));
   loadRenderer(win, hash);
   return win;
 }
