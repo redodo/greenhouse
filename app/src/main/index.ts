@@ -556,9 +556,45 @@ function enableDevToolsGuard(win: BrowserWindow): void {
   });
 }
 
+// In development the renderer's modules come from the Vite dev server over
+// http. When the orchestrator's podman commands run while a window loads,
+// Chromium reports a network change and cancels every request in flight with
+// ERR_NETWORK_CHANGED; the window then has no modules and stays blank, or shows
+// "Failed to fetch dynamically imported module". A reload loads them, so a
+// window that logs that error is reloaded, at most DEV_RELOADS times. A
+// packaged app loads its files from disk and is not affected.
+const DEV_RELOADS = 3;
+const BLANK_CHECK_MS = 1500;
+function reloadOnFailedModules(win: BrowserWindow): void {
+  let reloads = 0;
+  win.webContents.on('console-message', (details) => {
+    if (reloads >= DEV_RELOADS || !details.message.includes('Failed to fetch dynamically imported module')) return;
+    reloads++;
+    win.webContents.reload();
+  });
+  // A module the page imports statically fails as a script load, which logs
+  // nothing to the console: the page then has rendered nothing into #root by
+  // the time a working one has drawn its title bar.
+  win.webContents.on('did-finish-load', () => {
+    setTimeout(() => {
+      if (win.isDestroyed()) return;
+      void win.webContents
+        .executeJavaScript(`!document.getElementById('root')?.childElementCount`)
+        .then((blank: boolean) => {
+          if (blank && reloads < DEV_RELOADS) {
+            reloads++;
+            win.webContents.reload();
+          }
+        })
+        .catch(() => {});
+    }, BLANK_CHECK_MS);
+  });
+}
+
 function loadRenderer(win: BrowserWindow, hash = ''): void {
   // electron-vite sets ELECTRON_RENDERER_URL in dev; loads the built file in prod.
   if (process.env.ELECTRON_RENDERER_URL) {
+    reloadOnFailedModules(win);
     win.loadURL(process.env.ELECTRON_RENDERER_URL + (hash ? `#${hash}` : ''));
   } else {
     win.loadFile(join(__dirname, '../renderer/index.html'), hash ? { hash } : undefined);
