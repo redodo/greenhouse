@@ -2,7 +2,7 @@
 // There's no app-wide "select all" concept here, so left unhandled it just
 // highlights arbitrary page chrome (sidebar labels, buttons, etc) instead of
 // doing anything useful — installed once per window, alongside the other
-// global key/wheel guards (touchpad-scroll.ts, zoom-wheel.ts).
+// global key/wheel guards (shift-wheel-scroll.ts, zoom-wheel.ts).
 import { isTypingTarget } from './typing-target';
 
 export function installSelectAllGuard(): void {

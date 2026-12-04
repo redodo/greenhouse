@@ -20,7 +20,7 @@
 // structure, and it means no wrapper element is generated. Everything in the app
 // that reads or writes a scroller directly, such as sticky-head.ts's header
 // shrink, scroll-shadow.ts's edge fades, CodebaseFileView's remembered
-// scrollTop and touchpad-scroll.ts, keeps addressing the element it addresses
+// scrollTop and shift-wheel-scroll.ts, keeps addressing the element it addresses
 // today. What the library does add is two absolutely positioned `.os-scrollbar`
 // elements as the scroller's first children, which it re-translates on every
 // scroll event so they stay at the box's visible edges. That pair is inside the

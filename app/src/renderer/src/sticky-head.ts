@@ -223,10 +223,9 @@ export function useStickyHead(
       pane.style.setProperty('--scroller-h', `${h}px`);
     });
     scrollerRo.observe(scroller);
-    // rAF-coalesce: touchpad-scroll.ts applies scrollTop 1:1 per wheel
-    // event, which can fire well above 60Hz — without this, apply()'s
-    // write-then-measure forces a synchronous layout on every one of those
-    // events instead of once per painted frame.
+    // rAF-coalesce: apply() writes and then measures, so it runs once per
+    // painted frame however many scroll events arrive before that frame,
+    // rather than forcing a synchronous layout inside each of them.
     let raf = 0;
     const onScroll = () => {
       if (raf) return;

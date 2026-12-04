@@ -22,8 +22,8 @@
 #     Chromium as a gesture on a *native Wayland* window (see app/README.md).
 #
 # Panning is driven as precise (touchpad-shaped) wheel events, which is what a
-# two-finger scroll arrives as; touchpad-scroll.ts stands down while the zoom is
-# up so they reach Chromium's own scrolling and move the magnified view.
+# two-finger scroll arrives as. The app leaves a plain scroll to Chromium, so it
+# moves the magnified view.
 #
 # Output ending in .gif is the whole sequence (needs ffmpeg); otherwise a single
 # PNG of the zoomed state. Always also writes <out>-normal.png (1:1),

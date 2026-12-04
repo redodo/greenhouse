@@ -4,7 +4,7 @@ import ErrorBoundary from './ErrorBoundary';
 import RendererCrashBanner from './RendererCrashBanner';
 import TitleBar from './TitleBar';
 import { installOverlayScrollbars } from './overlay-scrollbars';
-import { installTouchpadScroll } from './touchpad-scroll';
+import { installShiftWheelScroll } from './shift-wheel-scroll';
 import { installZoomWheel } from './zoom-wheel';
 import { installSelectAllGuard } from './select-all-guard';
 import { installLinkStatus } from './link-status';
@@ -28,8 +28,9 @@ const LiveRevisionWindow = React.lazy(() => import('./LiveRevisionWindow'));
 
 // Every scrollable box gets a thumb that shows on hover and takes no width.
 installOverlayScrollbars();
-// Touchpad scrolls 1:1; the mouse wheel keeps Chromium's smooth animation.
-installTouchpadScroll();
+// Shift+wheel scrolls horizontally; every other wheel scroll is Chromium's own
+// smooth scrolling.
+installShiftWheelScroll();
 // Ctrl+scroll zooms the window, matching Ctrl+=/Ctrl+-.
 installZoomWheel();
 // Ctrl/⌘-A "select all" only makes sense inside text fields.

@@ -8,7 +8,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { holdDrawingInput } from './drawing-input';
-import { installTouchpadScroll } from './touchpad-scroll';
+import { installShiftWheelScroll } from './shift-wheel-scroll';
 import { installZoomWheel } from './zoom-wheel';
 
 let zoomBy: ReturnType<typeof vi.fn>;
@@ -78,17 +78,18 @@ describe('ctrl+wheel', () => {
   });
 });
 
-describe('scrolling while pinch-zoomed', () => {
-  installTouchpadScroll();
+describe('shift-scrolling while pinch-zoomed', () => {
+  installShiftWheelScroll();
 
-  // A scroller under the pointer, so the handler has something to move if it
-  // decides to: touchpad-scroll.ts applies the delta to the nearest scrollable
-  // ancestor and only takes the event when it finds one.
+  // A horizontal scroller under the pointer, so the handler has something to
+  // move if it decides to: shift-wheel-scroll.ts applies the delta to the
+  // nearest horizontally scrollable ancestor and only takes the event when it
+  // finds one.
   function scroller(): HTMLElement {
     const el = document.createElement('div');
-    el.style.overflowY = 'scroll';
-    Object.defineProperty(el, 'scrollHeight', { value: 900, configurable: true });
-    Object.defineProperty(el, 'clientHeight', { value: 300, configurable: true });
+    el.style.overflowX = 'scroll';
+    Object.defineProperty(el, 'scrollWidth', { value: 900, configurable: true });
+    Object.defineProperty(el, 'clientWidth', { value: 300, configurable: true });
     document.body.append(el);
     return el;
   }
@@ -101,21 +102,21 @@ describe('scrolling while pinch-zoomed', () => {
     pinchZoom(1);
   });
 
-  it('applies a touchpad scroll itself at 1:1', () => {
+  it('applies a shift scroll itself', () => {
     pinchZoom(1);
     const el = scroller();
-    const e = new WheelEvent('wheel', { deltaY: 24.5, bubbles: true, cancelable: true });
+    const e = new WheelEvent('wheel', { deltaY: 24.5, shiftKey: true, bubbles: true, cancelable: true });
     el.dispatchEvent(e);
     expect(e.defaultPrevented).toBe(true);
-    expect(el.scrollTop).toBe(24.5);
+    expect(el.scrollLeft).toBe(24.5);
   });
 
   it('stands down while zoomed, so the gesture can pan the magnified view', () => {
     pinchZoom(2);
     const el = scroller();
-    const e = new WheelEvent('wheel', { deltaY: 24.5, bubbles: true, cancelable: true });
+    const e = new WheelEvent('wheel', { deltaY: 24.5, shiftKey: true, bubbles: true, cancelable: true });
     el.dispatchEvent(e);
     expect(e.defaultPrevented).toBe(false);
-    expect(el.scrollTop).toBe(0);
+    expect(el.scrollLeft).toBe(0);
   });
 });

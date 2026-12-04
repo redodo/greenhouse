@@ -119,8 +119,8 @@ function setupNew(pane, sticky, spacer, scroller) {
 }
 
 // Simulates a touchpad fling from the top: many scrollTop bumps in quick
-// succession (touchpad-scroll.ts applies scrollTop 1:1 per wheel event,
-// which can fire well above 60Hz), covering the 0..120px shrink RANGE plus
+// succession (a high-rate input device can produce more than one scroll
+// event per frame), covering the 0..120px shrink RANGE plus
 // a bit more.
 async function simulateScroll(scroller) {
   scroller.scrollTop = 0;

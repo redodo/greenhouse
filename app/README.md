@@ -110,8 +110,8 @@ Chromium has no pinch event for a page, so it delivers a pinch as synthetic
 ctrl+wheel events and treats a page consuming one as "the page will handle this
 itself", cancelling its own zoom. Both wheel guards are written around that:
 `zoom-wheel.ts` recognises those events (`wheel-device.ts`'s `isPinch`) and lets
-them through, and `touchpad-scroll.ts` stands down for as long as the zoom is up
-so the scroll can pan the magnified view.
+them through, and `shift-wheel-scroll.ts` stands down for as long as the zoom is
+up so a shift scroll can pan the magnified view as well.
 
 **On Linux a touchpad pinch only reaches Chromium on a native Wayland window.**
 X11 carries no touchpad gestures Chromium reads, so a window on X11 (or on
