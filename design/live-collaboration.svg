@@ -1,0 +1,112 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1100" height="610" viewBox="0 0 1100 610" font-family="-apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif">
+  <defs>
+    <marker id="a" markerWidth="10" markerHeight="10" refX="8" refY="3" orient="auto" markerUnits="strokeWidth">
+      <path d="M0,0 L8,3 L0,6 Z" fill="#9aa5b4"/>
+    </marker>
+    <marker id="an" markerWidth="10" markerHeight="10" refX="8" refY="3" orient="auto" markerUnits="strokeWidth">
+      <path d="M0,0 L8,3 L0,6 Z" fill="#e0a85a"/>
+    </marker>
+    <style>
+      .title { font-size: 20px; font-weight: 700; fill: #e6ebf1; }
+      .sub   { font-size: 12px; fill: #9aa5b4; }
+      .who   { font-size: 14px; font-weight: 700; fill: #e6ebf1; }
+      .group { font-size: 12.5px; font-weight: 700; fill: #c3ccd6; }
+      .line  { font-size: 11.5px; fill: #c3ccd6; }
+      .lbl   { font-size: 11.5px; fill: #c3ccd6; }
+      .lbln  { font-size: 11.5px; fill: #f0c27f; }
+      .chip  { font-size: 10px; font-weight: 700; fill: #1a1d22; }
+      .old   { fill: #1f2731; stroke: #7d8a99; stroke-width: 1.6; }
+      .new   { fill: #2b2418; stroke: #e0a85a; stroke-width: 1.8; stroke-dasharray: 6 4; }
+      .grp   { fill: #181d23; stroke: #7d8a99; stroke-width: 1.6; }
+    </style>
+  </defs>
+  <rect width="1100" height="610" fill="#14181d"/>
+
+  <text x="30" y="40" class="title">A live session: which process talks to which</text>
+  <text x="30" y="62" class="sub">Solid border and grey arrow: exists today. Dashed amber border, NEW chip and amber arrow: added by this proposal.</text>
+
+  <!-- Human desktop -->
+  <rect x="30" y="90" width="300" height="92" rx="9" class="old"/>
+  <text x="46" y="116" class="who">The human's Wayland desktop</text>
+  <text x="46" y="138" class="line">One more window, which the human</text>
+  <text x="46" y="156" class="line">types and clicks in as in any other.</text>
+
+  <!-- cage -->
+  <rect x="30" y="250" width="300" height="118" rx="9" class="new"/>
+  <rect x="276" y="260" width="42" height="17" rx="4" fill="#e0a85a"/><text x="283" y="272" class="chip">NEW</text>
+  <text x="46" y="276" class="who">cage container</text>
+  <text x="46" y="298" class="line">A nested compositor: that one window.</text>
+  <text x="46" y="316" class="line">Holds the human's socket. No network,</text>
+  <text x="46" y="334" class="line">no capabilities. Keeps running when</text>
+  <text x="46" y="352" class="line">the program restarts.</text>
+
+  <!-- Task container group -->
+  <rect x="390" y="90" width="680" height="330" rx="11" class="grp"/>
+  <text x="408" y="114" class="group">Task container: network, podman, the agent's CLI; not frozen while the window is open</text>
+
+  <!-- Tools -->
+  <rect x="410" y="132" width="300" height="84" rx="9" class="new"/>
+  <rect x="656" y="142" width="42" height="17" rx="4" fill="#e0a85a"/><text x="663" y="154" class="chip">NEW</text>
+  <text x="426" y="158" class="who">Agent's window tools</text>
+  <text x="426" y="180" class="line">grim (screenshot), wtype (type),</text>
+  <text x="426" y="198" class="line">wlrctl (click)</text>
+
+  <!-- Program -->
+  <rect x="410" y="300" width="300" height="100" rx="9" class="new"/>
+  <rect x="656" y="310" width="42" height="17" rx="4" fill="#e0a85a"/><text x="663" y="322" class="chip">NEW</text>
+  <text x="426" y="326" class="who">Program</text>
+  <text x="426" y="348" class="line">Whatever the agent runs over its clone:</text>
+  <text x="426" y="366" class="line">bun run dev, cargo run, a game.</text>
+  <text x="426" y="384" class="line">Reloads on edits; restarted by the agent.</text>
+
+  <!-- Agent -->
+  <rect x="780" y="200" width="270" height="110" rx="9" class="old"/>
+  <text x="796" y="226" class="who">Agent</text>
+  <text x="796" y="248" class="line">Edits the clone as today. Starts and</text>
+  <text x="796" y="266" class="line">restarts the program, and uses the</text>
+  <text x="796" y="284" class="line">tools to look at and act on it.</text>
+
+  <!-- agent -> tools, agent -> program -->
+  <line x1="778" y1="232" x2="714" y2="190" stroke="#e0a85a" stroke-width="1.8" marker-end="url(#an)"/>
+  <text x="748" y="198" class="lbln">runs</text>
+  <line x1="778" y1="280" x2="714" y2="332" stroke="#e0a85a" stroke-width="1.8" marker-end="url(#an)"/>
+  <text x="742" y="326" class="lbln">starts</text>
+
+  <!-- desktop <- cage -->
+  <line x1="180" y1="248" x2="180" y2="186" stroke="#e0a85a" stroke-width="1.8" marker-end="url(#an)"/>
+  <text x="168" y="214" class="lbln" text-anchor="end">Wayland client</text><text x="168" y="229" class="lbln" text-anchor="end">of the desktop</text>
+
+  <!-- tools -> cage -->
+  <line x1="408" y1="186" x2="334" y2="278" stroke="#e0a85a" stroke-width="1.8" marker-end="url(#an)"/>
+  <text x="344" y="214" class="lbln">look,</text>
+  <text x="344" y="229" class="lbln">input</text>
+
+  <!-- program -> cage -->
+  <line x1="408" y1="350" x2="334" y2="336" stroke="#e0a85a" stroke-width="1.8" marker-end="url(#an)"/>
+  <text x="340" y="374" class="lbln">draws</text>
+
+  <!-- Orchestrator -->
+  <rect x="390" y="478" width="320" height="100" rx="9" class="old"/>
+  <text x="406" y="504" class="who">Orchestrator</text>
+  <text x="406" y="526" class="line">Starts and stops cage with the desktop</text>
+  <text x="406" y="544" class="line">socket, sound and GPUs. Skips the end-of-</text>
+  <text x="406" y="562" class="line">turn freeze while the window is open.</text>
+
+  <!-- App -->
+  <rect x="780" y="478" width="290" height="100" rx="9" class="old"/>
+  <text x="796" y="504" class="who">Greenhouse app</text>
+  <text x="796" y="526" class="line">Conversation and mid-turn messages,</text>
+  <text x="796" y="544" class="line">as today.</text>
+
+  <!-- orch -> cage -->
+  <polyline points="388,528 180,528 180,372" fill="none" stroke="#e0a85a" stroke-width="1.8" marker-end="url(#an)"/>
+  <text x="192" y="514" class="lbln">starts, stops</text>
+
+  <!-- app -> orch -->
+  <line x1="778" y1="528" x2="714" y2="528" stroke="#9aa5b4" stroke-width="1.6" marker-end="url(#a)"/>
+  <text x="716" y="518" class="lbl">messages</text>
+
+  <!-- orch -> task container -->
+  <line x1="600" y1="476" x2="600" y2="424" stroke="#9aa5b4" stroke-width="1.6" marker-end="url(#a)"/>
+  <text x="610" y="456" class="lbl">mid-turn message</text>
+</svg>

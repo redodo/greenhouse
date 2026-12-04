@@ -163,7 +163,14 @@ for it, but mount propagation and `open_tree`/`move_mount` injection both work
 rootless with the podman we run, measured, with what each leaves the
 orchestrator to maintain, and the finding that a `:ro` mount in a privileged
 task container can be remounted writable by the agent; **built** as mount
-propagation on Linux, see its last section).
+propagation on Linux, see its last section), and
+[`live-collaboration-spike.md`](./live-collaboration-spike.md) (a program the
+human and the agent use together while the agent works: the agent runs it in
+its own container over its own clone, drawing into a nested compositor that is
+one window on the human's Wayland desktop; an edit visible 140 ms later, a
+restart in under 1.5s with the window kept open, and screenshots and input for
+the agent that the human's own compositor refuses; **investigated**, where the
+program runs settled in review, five decisions open in its §6).
 
 ---
 
