@@ -221,13 +221,13 @@
      all 28 theme/mode pairs, where it used to reach as low as 1.07 and 1.03. */
   --row-hover: var(--panel2);
   --row-selected: var(--surface-hover);
-  /* The nav rail's selected item — and therefore also the ring a .rail-badge
-     sitting on it punches out of that fill, which is why it is a token rather
-     than the same colour written in two rules that could drift apart. Halfway
-     between the rail's own background and the sidebar's: it is related to the
-     sidebar the selected project opens without matching it, so the item still
-     reads as part of the rail. Every theme defines both stops, so the mix is
-     computed per theme and no theme has to restate this one. */
+  /* The nav rail's selected item, and therefore also the ring a .rail-badge
+     on it draws in that fill, which is why it is a token rather than the same
+     colour written in two rules. The generated layout colours block below
+     restates it for every theme that has bases, in the rail's hue and at the
+     contrast a selected request row has (scripts/derive-theme-colors.mts);
+     High Contrast states its own; this mix of the rail and the sidebar
+     applies only to a page that sets no data-theme. */
   --rail-active: color-mix(in srgb, var(--nav-rail) 50%, var(--panel));
   /* Lifecycle dot colours; lifecycle.ts maps each state to one of these.
      They live here rather than as literals in that file because no single set
@@ -678,6 +678,10 @@ html[data-fullscreen] {
   --surface-hover: #2a2a2a;
   --nav-rail: #000000;
   --rail-hover: #1a1a1a;
+  /* The selected rail item: the nearest grey to the rail that is 1.38:1
+     against it and 1.18:1 against the hover fill, the floors the generated
+     themes meet. The :root mix of rail and panel is 1.06:1 here. */
+  --rail-active: #282828;
   --scrollbar-hover: #d0d0d0;
   --scrollbar-active: #ffffff;
   --scroll-shadow: rgba(255, 255, 255, 0.3);
@@ -1138,6 +1142,7 @@ html[data-fullscreen] {
   --surface-hover: #dcdcdc;
   --nav-rail: #ffffff;
   --rail-hover: #ececec;
+  --rail-active: #dadada;
   --scrollbar-hover: #4d4d4d;
   --scrollbar-active: #000000;
   --scroll-shadow: rgba(0, 0, 0, 0.3);
@@ -1179,6 +1184,7 @@ html[data-fullscreen] {
 [data-theme='purple']:not([data-mode='light']) {
   --nav-rail: #201439;
   --rail-hover: #2d2148;
+  --rail-active: #392e56;
   --panel: #180b30;
   --row-hover: #271b41;
   --row-selected: #34284f;
@@ -1189,6 +1195,7 @@ html[data-fullscreen] {
 [data-theme='blue']:not([data-mode='light']) {
   --nav-rail: #101d34;
   --rail-hover: #1c2a42;
+  --rail-active: #27364f;
   --panel: #08142b;
   --row-hover: #15233a;
   --row-selected: #213048;
@@ -1199,6 +1206,7 @@ html[data-fullscreen] {
 [data-theme='green']:not([data-mode='light']) {
   --nav-rail: #052815;
   --rail-hover: #11341f;
+  --rail-active: #1e402b;
   --panel: #00200d;
   --row-hover: #0a2e1a;
   --row-selected: #183b26;
@@ -1209,6 +1217,7 @@ html[data-fullscreen] {
 [data-theme='red']:not([data-mode='light']) {
   --nav-rail: #331215;
   --rail-hover: #421f21;
+  --rail-active: #4f2b2c;
   --panel: #2a090d;
   --row-hover: #3b181b;
   --row-selected: #492627;
@@ -1219,6 +1228,7 @@ html[data-fullscreen] {
 [data-theme='orange']:not([data-mode='light']) {
   --nav-rail: #2f1b0c;
   --rail-hover: #3c2718;
+  --rail-active: #483323;
   --panel: #261305;
   --row-hover: #352112;
   --row-selected: #422d1e;
@@ -1229,6 +1239,7 @@ html[data-fullscreen] {
 [data-theme='slate']:not([data-mode='light']) {
   --nav-rail: #1b1e23;
   --rail-hover: #272a2f;
+  --rail-active: #33373c;
   --panel: #13161b;
   --row-hover: #202429;
   --row-selected: #2d3136;
@@ -1239,6 +1250,7 @@ html[data-fullscreen] {
 [data-theme='charcoal']:not([data-mode='light']) {
   --nav-rail: #181818;
   --rail-hover: #262626;
+  --rail-active: #323232;
   --panel: #0e0e0e;
   --row-hover: #1f1f1f;
   --row-selected: #2c2c2c;
@@ -1249,6 +1261,7 @@ html[data-fullscreen] {
 [data-theme='gruvbox']:not([data-mode='light']) {
   --nav-rail: #2e3132;
   --rail-hover: #383b3c;
+  --rail-active: #434748;
   --panel: #252829;
   --row-hover: #2f3334;
   --row-selected: #3b3f40;
@@ -1259,6 +1272,7 @@ html[data-fullscreen] {
 [data-theme='solarized']:not([data-mode='light']) {
   --nav-rail: #103d49;
   --rail-hover: #1b4753;
+  --rail-active: #28535f;
   --panel: #053440;
   --row-hover: #123f4b;
   --row-selected: #1f4a56;
@@ -1269,6 +1283,7 @@ html[data-fullscreen] {
 [data-theme='dracula']:not([data-mode='light']) {
   --nav-rail: #393b4a;
   --rail-hover: #424553;
+  --rail-active: #4d505f;
   --panel: #303241;
   --row-hover: #3a3c4a;
   --row-selected: #454756;
@@ -1279,6 +1294,7 @@ html[data-fullscreen] {
 [data-theme='nord']:not([data-mode='light']) {
   --nav-rail: #3f4656;
   --rail-hover: #485060;
+  --rail-active: #535b6b;
   --panel: #363d4c;
   --row-hover: #404757;
   --row-selected: #4a5262;
@@ -1289,6 +1305,7 @@ html[data-fullscreen] {
 [data-theme='monokai']:not([data-mode='light']) {
   --nav-rail: #383933;
   --rail-hover: #42433c;
+  --rail-active: #4c4e47;
   --panel: #30312a;
   --row-hover: #3a3b34;
   --row-selected: #454740;
@@ -1299,6 +1316,7 @@ html[data-fullscreen] {
 [data-theme='onedark']:not([data-mode='light']) {
   --nav-rail: #383d49;
   --rail-hover: #414752;
+  --rail-active: #4c525d;
   --panel: #303540;
   --row-hover: #393f4a;
   --row-selected: #454a56;
@@ -1309,6 +1327,7 @@ html[data-fullscreen] {
 [data-theme='purple'][data-mode='light'] {
   --nav-rail: #e7d8ff;
   --rail-hover: #d8c8f1;
+  --rail-active: #c6b7e0;
   --panel: #f4e4ff;
   --row-hover: #e2d3fc;
   --row-selected: #d1c1ea;
@@ -1319,6 +1338,7 @@ html[data-fullscreen] {
 [data-theme='blue'][data-mode='light'] {
   --nav-rail: #d1e0fa;
   --rail-hover: #c1d1ea;
+  --rail-active: #b1c0d9;
   --panel: #ddecff;
   --row-hover: #ccdbf5;
   --row-selected: #bbcae4;
@@ -1329,6 +1349,7 @@ html[data-fullscreen] {
 [data-theme='green'][data-mode='light'] {
   --nav-rail: #c5ebd5;
   --rail-hover: #b5dbc5;
+  --rail-active: #a5cab5;
   --panel: #d0f7e0;
   --row-hover: #c0e6d0;
   --row-selected: #aed4be;
@@ -1339,6 +1360,7 @@ html[data-fullscreen] {
 [data-theme='red'][data-mode='light'] {
   --nav-rail: #fbd6d9;
   --rail-hover: #ebc6c9;
+  --rail-active: #dab6b9;
   --panel: #ffe3e7;
   --row-hover: #f6d1d4;
   --row-selected: #e4bfc2;
@@ -1349,6 +1371,7 @@ html[data-fullscreen] {
 [data-theme='orange'][data-mode='light'] {
   --nav-rail: #f3ddcd;
   --rail-hover: #e4cdbd;
+  --rail-active: #d2bcac;
   --panel: #ffe8d8;
   --row-hover: #efd8c8;
   --row-selected: #dcc6b6;
@@ -1359,6 +1382,7 @@ html[data-fullscreen] {
 [data-theme='slate'][data-mode='light'] {
   --nav-rail: #dde0e6;
   --rail-hover: #cdd0d5;
+  --rail-active: #bcbfc4;
   --panel: #e9ecf1;
   --row-hover: #d9dce1;
   --row-selected: #c7cacf;
@@ -1369,6 +1393,7 @@ html[data-fullscreen] {
 [data-theme='charcoal'][data-mode='light'] {
   --nav-rail: #c0c0c0;
   --rail-hover: #b2b2b2;
+  --rail-active: #a3a3a3;
   --panel: #cbcbcb;
   --row-hover: #bcbcbc;
   --row-selected: #adadad;
@@ -1379,6 +1404,7 @@ html[data-fullscreen] {
 [data-theme='gruvbox'][data-mode='light'] {
   --nav-rail: #e4dab1;
   --rail-hover: #d5cba2;
+  --rail-active: #c4ba92;
   --panel: #efe6bc;
   --row-hover: #e0d6ad;
   --row-selected: #cec49c;
@@ -1389,6 +1415,7 @@ html[data-fullscreen] {
 [data-theme='solarized'][data-mode='light'] {
   --nav-rail: #e7dfc6;
   --rail-hover: #d7d0b6;
+  --rail-active: #c6bfa6;
   --panel: #f3ebd1;
   --row-hover: #e3dbc2;
   --row-selected: #d1c9b0;
@@ -1399,6 +1426,7 @@ html[data-fullscreen] {
 [data-theme='dracula'][data-mode='light'] {
   --nav-rail: #e9e4d0;
   --rail-hover: #d9d4c1;
+  --rail-active: #c8c3b0;
   --panel: #f5f0db;
   --row-hover: #e4dfcb;
   --row-selected: #d3ceba;
@@ -1409,6 +1437,7 @@ html[data-fullscreen] {
 [data-theme='nord'][data-mode='light'] {
   --nav-rail: #d2d9e5;
   --rail-hover: #c3cad6;
+  --rail-active: #b3b9c5;
   --panel: #dde4f0;
   --row-hover: #ced4e0;
   --row-selected: #bcc3cf;
@@ -1419,6 +1448,7 @@ html[data-fullscreen] {
 [data-theme='monokai'][data-mode='light'] {
   --nav-rail: #e6e4d1;
   --rail-hover: #d6d4c2;
+  --rail-active: #c5c3b1;
   --panel: #f1efdc;
   --row-hover: #e0decb;
   --row-selected: #cfcdbb;
@@ -1429,6 +1459,7 @@ html[data-fullscreen] {
 [data-theme='onedark'][data-mode='light'] {
   --nav-rail: #e3e3e5;
   --rail-hover: #d3d3d5;
+  --rail-active: #c2c2c4;
   --panel: #eeeef0;
   --row-hover: #dddddf;
   --row-selected: #ccccce;

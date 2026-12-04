@@ -134,6 +134,7 @@ export type Token =
   | '--bg'
   | '--nav-rail'
   | '--rail-hover'
+  | '--rail-active'
   | '--panel'
   | '--row-hover'
   | '--row-selected'
@@ -146,6 +147,7 @@ export type Palette = Partial<Record<Token, string>>;
 export const DERIVED_TOKENS: Token[] = [
   '--nav-rail',
   '--rail-hover',
+  '--rail-active',
   '--panel',
   '--row-hover',
   '--row-selected',
@@ -169,10 +171,13 @@ const PAIRS: [Token, Token, number, string][] = [
   ['--text', '--nav-rail', NON_TEXT, 'unread dot on the rail'],
   ['--muted', '--nav-rail', NON_TEXT, 'title bar icon'],
   ['--text', '--rail-hover', NON_TEXT, 'title bar icon, hovered'],
+  ['--text', '--rail-active', NON_TEXT, 'unread dot on the selected project'],
   ['--row-hover', '--panel', HOVER, 'is a hovered row visible'],
   ['--row-selected', '--panel', SELECTED, 'is a selected row visible'],
   ['--row-selected', '--row-hover', SELECTED_VS_HOVER, 'selected vs hovered row'],
   ['--rail-hover', '--nav-rail', HOVER, 'is a hovered rail item visible'],
+  ['--rail-active', '--nav-rail', SELECTED, 'is the selected rail item visible'],
+  ['--rail-active', '--rail-hover', SELECTED_VS_HOVER, 'selected vs hovered rail item'],
 ];
 
 // The surfaces each foreground is drawn on, with its floor on each: the
@@ -214,7 +219,18 @@ export function derive(base: Base, mode: Mode): Palette {
     if (selected) p['--row-selected'] = selected;
   }
   const railHover = firstFrom(tint, tone(rail), dir, (c) => contrast(c, rail) >= HOVER);
-  if (railHover) p['--rail-hover'] = railHover;
+  if (railHover) {
+    p['--rail-hover'] = railHover;
+    // The selected rail item meets the floors a selected row does, against
+    // the rail and against the hover fill, in the rail's hue and chroma.
+    const railActive = firstFrom(
+      tint,
+      tone(railHover),
+      dir,
+      (c) => contrast(c, rail) >= SELECTED && contrast(c, railHover) >= SELECTED_VS_HOVER,
+    );
+    if (railActive) p['--rail-active'] = railActive;
+  }
 
   // Text keeps the theme's own colour where it already meets every floor, and
   // otherwise moves its tone only as far as the floors need.
