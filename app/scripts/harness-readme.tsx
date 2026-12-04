@@ -168,7 +168,7 @@ installStubApi({
   listTasks: async () => tasks,
   getTask: async (id: string) => tasks.find((t) => t.id === id),
   getConfig: async () =>
-    makeConfig({ settings: makeSettings({ mode: 'dark', theme: 'charcoal', lastProjectId: PROJECTS[0].id }) }),
+    makeConfig({ settings: makeSettings({ mode: 'dark', theme: 'green', lastProjectId: PROJECTS[0].id }) }),
   getConversation: async (taskId: string) => ({ messages: taskId === OPEN ? conversation : [], suggestions: [] }),
   getActivity: async (taskId: string) => ({ items: taskId === OPEN ? activity : [], persisted: true }),
   taskDisplayFrame: async (taskId: string) => ({ frame: taskId === OPEN ? DISPLAY_FRAME : null }),
@@ -184,7 +184,7 @@ installStubApi({
   },
 });
 
-document.documentElement.dataset.theme = 'charcoal';
+document.documentElement.dataset.theme = 'green';
 document.documentElement.dataset.mode = 'dark';
 
 createRoot(document.getElementById('root')!).render(

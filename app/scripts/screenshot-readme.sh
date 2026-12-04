@@ -16,7 +16,7 @@
 # Needs GNOME and the tools it is driven with (Debian 12 package names):
 #   apt-get install --no-install-recommends gnome-session gnome-shell \
 #     gnome-settings-daemon gnome-backgrounds adwaita-icon-theme librsvg2-common \
-#     dbus-x11 libglib2.0-bin xdotool ffmpeg
+#     dbus-x11 libglib2.0-bin xdotool ffmpeg curl
 # In a container without logind also `rm -rf /run/systemd/seats`, for the reason
 # the AGENT_DESKTOP step of orchestrator/sandbox/Containerfile gives.
 #
@@ -28,7 +28,7 @@ source scripts/lib/harness.sh
 
 OUT="${1:-$REPO_ROOT/docs/screenshot.png}"
 mkdir -p "$(dirname "$OUT")"
-for bin in gnome-session gnome-shell xdotool ffmpeg dbus-daemon gsettings; do
+for bin in gnome-session gnome-shell xdotool ffmpeg dbus-daemon gsettings curl; do
   command -v "$bin" >/dev/null || { echo "$bin not installed; see the top of $0" >&2; exit 1; }
 done
 
@@ -71,7 +71,13 @@ printf '%s\n' '[GNOME Session]' 'Name=Greenhouse README' \
 
 gsettings set org.gnome.desktop.interface color-scheme prefer-dark
 gsettings set org.gnome.desktop.interface scaling-factor "$SCALE"
-gsettings set org.gnome.desktop.background picture-uri-dark file:///usr/share/backgrounds/gnome/blobs-d.svg
+# The wallpaper is img29.jpg of Windows 11's Sunrise theme, a lake with
+# mountains and forest. It is Microsoft's image, so it is downloaded rather than
+# kept in the repository.
+WALLPAPER_URL='https://static.wikitide.net/windowswallpaperwiki/7/72/Img29_%28Windows_11%29.jpg'
+curl -sfL -A 'Mozilla/5.0' -o "$DESK/wallpaper.jpg" "$WALLPAPER_URL" \
+  || { echo "could not download the wallpaper from $WALLPAPER_URL" >&2; exit 1; }
+gsettings set org.gnome.desktop.background picture-uri-dark "file://$DESK/wallpaper.jpg"
 # Mutter maximizes a window this close to the screen's size when it maps.
 gsettings set org.gnome.mutter auto-maximize false
 setsid gnome-session --builtin --session=greenhouse-readme >"/tmp/${HARNESS_NAME}-gnome.log" 2>&1 &
