@@ -153,7 +153,13 @@ type ViewState = {
   // The last lines the command printed, for the error a failed start reports.
   output: string[];
   stopping: boolean;
+  // Why the view stopped on its own while it was preparing (the command gave
+  // up, the relay exited). Without it, open() would report every stop as the
+  // human closing the view, and the real reason would be lost.
+  failure: string | null;
 };
+
+const CLOSED_WHILE_PREPARING = 'the live view was closed while it was preparing';
 
 export type LiveViewOptions = {
   emit: (status: LiveViewStatus) => void;
@@ -294,6 +300,7 @@ export class LiveViewManager {
       loop: null,
       output: [],
       stopping: false,
+      failure: null,
     };
     this.views.set(target.taskId, view);
     this.emitStatus(view.status);
@@ -310,7 +317,7 @@ export class LiveViewManager {
       }
       this._startLoop(view, env);
       await this._waitReady(view);
-      if (view.stopping) throw new Error('the live view was closed while it was preparing');
+      if (view.stopping) throw new Error(view.failure ?? CLOSED_WHILE_PREPARING);
       const url = kind === 'web'
         ? `http://127.0.0.1:${target.hostPort}${(target.config as { path: string }).path}`
         : null;
@@ -385,10 +392,19 @@ export class LiveViewManager {
     if (code !== 0) throw new Error(`the live view's relay did not start: ${(err || out).trim()}`);
     for (let i = 0; i < 50 && !fs.existsSync(path.join(dir, 'wayland-0')); i++) await sleep(100);
     if (!fs.existsSync(path.join(dir, 'wayland-0'))) throw new Error('the live view\'s relay did not open its socket');
-    // The relay exits only when it loses the desktop (the session ended); the
-    // program cannot show anything after that, so the view ends with it.
-    run(['wait', name]).then(() => {
-      if (!view.stopping && this.views.get(taskId) === view) this.close(taskId).catch(() => {});
+    // The relay exits only when it loses the desktop (the session ended) or
+    // cannot connect to it; the program cannot show anything after that, so the
+    // view ends with it. Before the view is live, that is a failure to open, and
+    // the relay's last log lines say why.
+    run(['wait', name]).then(async (waited) => {
+      if (view.stopping || this.views.get(taskId) !== view) return;
+      if (view.status.phase === 'preparing') {
+        const logs = await run(['logs', '--tail', '6', name]);
+        const said = `${logs.out}${logs.err}`.trim() || `${waited.err}`.trim();
+        view.failure = `the live view's relay exited${said ? `:\n${said}` : ''}`;
+        if (view.stopping) return;
+      }
+      this.close(taskId).catch(() => {});
     });
   }
 
@@ -411,10 +427,10 @@ export class LiveViewManager {
         return;
       }
       // The loop gave up, or the container went away.
-      const tail = view.output.slice(-6).join('\n');
+      view.failure = view.output.slice(-6).join('\n') || 'the live view command stopped';
       this._teardown(view).then(() => {
         if (this.views.get(view.target.taskId) === view) {
-          this._set(view.target.taskId, { phase: 'error', url: null, error: tail || 'the live view command stopped' });
+          this._set(view.target.taskId, { phase: 'error', url: null, error: view.failure });
         }
       });
     });
@@ -425,7 +441,8 @@ export class LiveViewManager {
     let loopEnded = false;
     view.loop?.then(() => { loopEnded = true; });
     const failed = () => {
-      if (view.stopping) return 'the live view was closed while it was preparing';
+      if (view.failure) return view.failure;
+      if (view.stopping) return CLOSED_WHILE_PREPARING;
       if (loopEnded) return view.output.slice(-6).join('\n') || 'the live view command stopped';
       return null;
     };

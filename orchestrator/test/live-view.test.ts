@@ -1,23 +1,30 @@
 // A request's live view (src/live-view.ts): the project's live-view.json, how a
 // connected program is recognised, what the restart loop does after each exit,
-// and what the request's button is told. Opening a
-// view needs podman and is checked end to end by scripts/live-view-e2e.mts.
-import { test } from 'node:test';
+// what the request's button is told, and what an open that fails reports. A
+// view that opens needs podman and is checked end to end by
+// scripts/live-view-e2e.mts.
+import { mock, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-import { Orchestrator } from '../src/orchestrator.ts';
-import {
-  LIVE_VIEW_PID_FILE,
-  LIVE_VIEW_RESTART_FILE,
-  LOOP_SCRIPT,
-  parseLiveViewConfig,
-  relayHasClient,
-} from '../src/live-view.ts';
-import { validateLocalConfigFile } from '../src/project-config.ts';
+import type { RunOptions, RunResult } from '../src/podman.ts';
+
+// podman.ts's run, replaced by the test that sets `fakeRun`; every other test
+// gets the real one.
+const podmanUrl = new URL('../src/podman.ts', import.meta.url).href;
+const podman = await import(podmanUrl);
+let fakeRun: ((args: readonly string[], opts?: RunOptions) => Promise<RunResult>) | null = null;
+mock.module(podmanUrl, {
+  namedExports: { ...podman, run: (args: readonly string[], opts?: RunOptions) => (fakeRun ?? podman.run)(args, opts) },
+});
+
+const { Orchestrator } = await import('../src/orchestrator.ts');
+const { LIVE_VIEW_PID_FILE, LIVE_VIEW_RESTART_FILE, LiveViewManager, LOOP_SCRIPT, parseLiveViewConfig, relayHasClient } =
+  await import('../src/live-view.ts');
+const { validateLocalConfigFile } = await import('../src/project-config.ts');
 
 test('a live-view.json is a command plus either a window or a port', () => {
   assert.deepEqual(parseLiveViewConfig('{"command": "bun run dev", "display": "wayland"}'), {
@@ -213,4 +220,67 @@ test('the agent is told about the live view only when the project has one', asyn
   assert.match(prompt, /as a page in the human's browser/);
   assert.match(prompt, /touch \/tmp\/greenhouse-live-view\.restart && kill -TERM -\$\(cat \/tmp\/greenhouse-live-view\.pid\)/);
   await web.stop();
+});
+
+// A podman whose `run -d` starts the relay (creating its socket where the task
+// container would see it) and whose `wait` and loop `exec` resolve when the test
+// says, so a test can end either one while the view is preparing.
+function fakePodman() {
+  const ok = (out = '', err = ''): RunResult => ({ code: 0, out, err, truncated: false });
+  let endRelay = (_r: RunResult) => {};
+  let endLoop = (_r: RunResult) => {};
+  const relayEnded = new Promise<RunResult>((resolve) => { endRelay = resolve; });
+  const loopEnded = new Promise<RunResult>((resolve) => { endLoop = resolve; });
+  fakeRun = async (args, opts) => {
+    if (args[0] === 'run') {
+      const dir = args[args.indexOf('-v', args.indexOf('-v') + 1) + 1].split(':')[0];
+      fs.writeFileSync(path.join(dir, 'wayland-0'), '');
+      return ok();
+    }
+    if (args[0] === 'wait') return relayEnded;
+    if (args[0] === 'logs') return ok('', 'waypipe: failed to connect to the Wayland compositor');
+    if (args[0] === 'exec' && args.includes('/workspace/repo')) {
+      opts?.onErrLine?.('error: Cannot find module "vite"');
+      return loopEnded;
+    }
+    return ok();
+  };
+  return { endRelay: (r: RunResult) => endRelay(r), endLoop: (r: RunResult) => endLoop(r) };
+}
+
+function manager() {
+  const statuses: string[] = [];
+  const views = new LiveViewManager({
+    emit: (s) => statuses.push(`${s.phase}${s.error ? `: ${s.error}` : ''}`),
+    waitForPort: async () => false,
+    desktop: () => ({ wayland: '/run/user/1000/wayland-0' }) as never,
+  });
+  const workspaceDir = fs.mkdtempSync(path.join(os.tmpdir(), 'live-view-ws-'));
+  const open = () => views.open({
+    taskId: 't1', projectId: 'p1', label: 't', container: 'greenhouse-t1', workspaceDir,
+    config: { command: 'bun run dev', display: 'wayland' },
+  });
+  return { views, statuses, open };
+}
+
+test('a command that cannot start fails the open with its own output, not as a close', async (t) => {
+  t.after(() => { fakeRun = null; });
+  const podman = fakePodman();
+  const { open, statuses } = manager();
+  const opening = open();
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  podman.endLoop({ code: 1, out: '', err: '', truncated: false });
+  await assert.rejects(opening, /Cannot find module "vite"/);
+  assert.match(statuses.at(-1)!, /^error: error: Cannot find module "vite"/);
+});
+
+test('a relay that exits while the view is preparing fails the open with the relay\'s log', async (t) => {
+  t.after(() => { fakeRun = null; });
+  const podman = fakePodman();
+  const { open, statuses } = manager();
+  const opening = open();
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  podman.endRelay({ code: 0, out: '1', err: '', truncated: false });
+  await assert.rejects(opening, /the live view's relay exited:\nwaypipe: failed to connect to the Wayland compositor/);
+  assert.match(statuses.at(-1)!, /^error: the live view's relay exited/);
 });
