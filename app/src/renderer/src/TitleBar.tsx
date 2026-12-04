@@ -28,11 +28,16 @@ const TwoTonePicker = React.lazy(() => import('./TwoTonePicker'));
 // to CSS reliably, so the main process says it instead (see enableTitleBar
 // there).
 
-// Resolve a custom property to a concrete color. Reading the property itself
-// answers with its declaration, which for the hue-rotated themes is an `hsl()`
-// with `var()` references inside it that Electron cannot parse. Applying it as a
-// background-color and reading *that* back answers a resolved `rgb()`.
+// Resolve a custom property to a concrete color. The theme (two-tone.ts)
+// writes its colours onto <html> as #rrggbb, which is read as it is: resolving
+// it costs a style recalculation of the whole document, once per frame of a
+// colour drag. Before the theme is applied the property is the stylesheet's,
+// whose light-mode value is an `hsl()` with `var()` references inside it that
+// Electron cannot parse, so it is applied as a background-color and the
+// resolved `rgb()` read back.
 function resolvedColor(prop: string): string {
+  const inline = document.documentElement.style.getPropertyValue(prop).trim();
+  if (/^#[0-9a-f]{6}$/i.test(inline)) return inline;
   const probe = document.createElement('span');
   probe.style.cssText = `position:absolute;visibility:hidden;background-color:var(${prop})`;
   document.body.appendChild(probe);
@@ -136,20 +141,32 @@ export default function TitleBar({ nav = false }: { nav?: boolean }): React.Reac
     return () => observer.disconnect();
   }, []);
 
-  // main.tsx writes the theme and the light/dark mode onto <html> as attributes,
-  // both at load and on every settings save, and a two-toned palette
-  // (two-tone.ts) is written into its inline style, so watching those three is
-  // watching every change that can repaint the strip.
+  // main.tsx writes the light/dark mode onto <html> as an attribute, and the
+  // theme's palette (two-tone.ts) is written into its inline style, so
+  // watching those two is watching every change that can repaint the strip.
+  // A colour drag rewrites the style once per frame, so the colours are read
+  // once per frame at most, and sent only when they changed: each report has
+  // the main process redraw the window controls.
   useEffect(() => {
-    const report = (): void =>
-      window.api.setTitleBarColors({
-        color: resolvedColor('--nav-rail'),
-        symbolColor: resolvedColor('--text'),
-      });
+    let sent = '';
+    let frame = 0;
+    const report = (): void => {
+      frame = 0;
+      const colors = { color: resolvedColor('--nav-rail'), symbolColor: resolvedColor('--text') };
+      const key = `${colors.color} ${colors.symbolColor}`;
+      if (key === sent) return;
+      sent = key;
+      window.api.setTitleBarColors(colors);
+    };
     report();
-    const observer = new MutationObserver(report);
-    observer.observe(document.documentElement, { attributeFilter: ['data-theme', 'data-mode', 'style'] });
-    return () => observer.disconnect();
+    const observer = new MutationObserver(() => {
+      if (!frame) frame = requestAnimationFrame(report);
+    });
+    observer.observe(document.documentElement, { attributeFilter: ['data-mode', 'style'] });
+    return () => {
+      observer.disconnect();
+      cancelAnimationFrame(frame);
+    };
   }, []);
 
   useEffect(

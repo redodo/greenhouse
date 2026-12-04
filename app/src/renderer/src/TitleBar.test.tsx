@@ -54,14 +54,45 @@ describe('TitleBar', () => {
     expect(reported).toHaveProperty('symbolColor');
   });
 
-  it('reports again when the theme or the light/dark mode changes', async () => {
+  // jsdom resolves no custom properties, so the colour the strip reads is
+  // given here: what a change of palette or mode does to --nav-rail.
+  const stubRailColour = (initial: string) => {
+    let colour = initial;
+    const real = window.getComputedStyle;
+    const spy = vi.spyOn(window, 'getComputedStyle').mockImplementation(
+      (el: Element) => ({ ...real(el), backgroundColor: colour }) as CSSStyleDeclaration,
+    );
+    return { set: (next: string) => (colour = next), restore: () => spy.mockRestore() };
+  };
+
+  it('reports again when the palette or the light/dark mode changes the colours', async () => {
     const api = installApi();
+    const rail = stubRailColour('rgb(1, 2, 3)');
     render(<TitleBar />);
     const before = api.setTitleBarColors.mock.calls.length;
     act(() => {
-      document.documentElement.dataset.theme = 'green';
+      rail.set('rgb(4, 5, 6)');
+      document.documentElement.style.setProperty('--nav-rail', '#040506');
     });
     await waitFor(() => expect(api.setTitleBarColors.mock.calls.length).toBeGreaterThan(before));
+    rail.restore();
+    document.documentElement.style.removeProperty('--nav-rail');
+  });
+
+  // A colour drag rewrites <html>'s style every frame, and each report has the
+  // main process redraw the window controls.
+  it('does not report colours it has already sent', async () => {
+    const api = installApi();
+    const rail = stubRailColour('rgb(1, 2, 3)');
+    render(<TitleBar />);
+    const before = api.setTitleBarColors.mock.calls.length;
+    act(() => {
+      document.documentElement.style.setProperty('--font-sans', 'serif');
+    });
+    await new Promise((r) => requestAnimationFrame(() => r(null)));
+    expect(api.setTitleBarColors.mock.calls.length).toBe(before);
+    rail.restore();
+    document.documentElement.style.removeProperty('--font-sans');
   });
 
   // Fullscreen draws no window controls, so the strip reserves no room for them.

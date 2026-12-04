@@ -1,17 +1,24 @@
-import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { HARMONIES, atTone, check, contrast, derive, harmonyBase, tone } from '../src/renderer/src/theme-derive.mjs';
-import { STYLES_PATH, allFailures, loadBases, renderBlock, withBlock } from './derive-theme-colors.mjs';
+import { HARMONIES, atTone, baseForRail, check, contrast, derive, harmonyBase, regionColours, tone } from './theme-derive';
+import { THEME_PRESETS } from './themes';
+import { paletteBase } from './two-tone';
+
+// The base palette's bg, text and muted in each mode, as styles.css's :root and
+// [data-mode='light'] blocks resolve them: what two-tone.ts reads before it
+// derives a theme.
+const SHEET = {
+  dark: { bg: '#0a0415', text: '#f2e5c2', muted: '#a7c398' },
+  light: { bg: '#f6f4fb', text: '#282018', muted: '#463d57' },
+} as const;
 
 describe('derived theme colours', () => {
-  it('styles.css holds what scripts/theme-bases.json produces', () => {
-    const css = readFileSync(STYLES_PATH, 'utf8');
-    // On failure: run `node scripts/derive-theme-colors.mts` from app/.
-    expect(withBlock(css, renderBlock(loadBases()))).toBe(css);
-  });
-
-  it('every derived pair meets its contrast floor', () => {
-    expect(allFailures(loadBases())).toEqual([]);
+  it('gives every preset a palette that meets every contrast floor in both modes', () => {
+    for (const preset of THEME_PRESETS) {
+      for (const mode of ['dark', 'light'] as const) {
+        const base = paletteBase(preset.palette, SHEET[mode], mode);
+        expect(check(`${preset.key} ${mode}`, mode, derive(base, mode))).toEqual([]);
+      }
+    }
   });
 
   it('steps the regions away from the main content, lighter in dark mode', () => {
@@ -53,18 +60,16 @@ describe('derived theme colours', () => {
       const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
       return (Math.atan2(Math.sqrt(3) * (g - b), 2 * r - g - b) * 180) / Math.PI;
     };
-    const bases = loadBases();
     for (const mode of ['dark', 'light'] as const) {
       for (const h of HARMONIES) {
-        const theme = bases.blue[mode];
-        const base = harmonyBase('#c03030', h.key, theme, mode);
-        expect(tone(base.bg)).toBeCloseTo(tone(theme.bg), 0);
-        expect(check('blue', mode, derive(base, mode))).toEqual([]);
+        const base = harmonyBase('#c03030', h.key, SHEET[mode], mode);
+        expect(tone(base.bg)).toBeCloseTo(tone(SHEET[mode].bg), 0);
+        expect(check(h.key, mode, derive(base, mode))).toEqual([]);
       }
     }
     // The rail keeps the picked red; the main content and the sidebar share
     // the complementary colour on the far side.
-    const base = harmonyBase('#c03030', 'complementary', bases.blue.dark, 'dark');
+    const base = harmonyBase('#c03030', 'complementary', SHEET.dark, 'dark');
     expect(Math.abs(hue(base.rail!))).toBeLessThan(30);
     expect(Math.abs(hue(base.tint!))).toBeGreaterThan(150);
     expect(Math.abs(hue(base.bg))).toBeGreaterThan(150);
@@ -72,7 +77,28 @@ describe('derived theme colours', () => {
     expect(Math.abs(hue(p['--nav-rail']!))).toBeLessThan(30);
     expect(Math.abs(hue(p['--panel']!))).toBeGreaterThan(150);
     // A grey pick has no hue to rotate, so the palette is grey.
-    const grey = harmonyBase('#808080', 'triadic', bases.blue.dark, 'dark');
+    const grey = harmonyBase('#808080', 'triadic', SHEET.dark, 'dark');
     expect(new Set(grey.tint!.slice(1).match(/../g)).size).toBe(1);
+  });
+
+  it('puts on the rail the colour picked for it', () => {
+    const channels = (hex: string) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+    for (const [mode, rail] of [
+      ['dark', '#3a1f4d'],
+      ['dark', '#1d3b2a'],
+      ['light', '#c9b3d9'],
+      ['light', '#d9cdb8'],
+    ] as const) {
+      const { color, bgTone } = baseForRail(rail, mode);
+      const [shown] = regionColours(color, 'complementary', mode, bgTone);
+      // Within a few steps per channel: the base colour is stored as a hex
+      // and its chroma is scaled back by CHROMA's share. A rail more vivid
+      // than that share of the most vivid sRGB colour of its hue cannot be
+      // shown, and comes back greyer; these four can.
+      channels(shown).forEach((c, i) => expect(Math.abs(c - channels(rail)[i])).toBeLessThanOrEqual(4));
+      // And the rail is where derive() draws it.
+      const p = derive(harmonyBase(color, 'complementary', SHEET[mode], mode, { bgTone }), mode);
+      expect(p['--nav-rail']).toBe(shown);
+    }
   });
 });

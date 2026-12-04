@@ -5,7 +5,7 @@ import ClaudeCodeUpdate from './ClaudeCodeUpdate';
 import PathAutocomplete from './PathAutocomplete';
 import { useClosing } from './exit-anim';
 import FontField from './FontField';
-import { THEME_OPTIONS, themeSwatch } from './themes';
+import { ThemeControls } from './TwoTonePicker';
 import {
   DEFAULT_SOUND_PREFS,
   playSound,
@@ -130,7 +130,6 @@ function ConfigForm({
   const [additionalPrompt, setAdditionalPrompt] = useState('');
   const [diffLayout, setDiffLayout] = useState('unified');
   const [loadingIndicator, setLoadingIndicator] = useState('morph');
-  const [theme, setTheme] = useState('blue');
   const [mode, setMode] = useState('light');
   const [mainFont, setMainFont] = useState('');
   const [monoFont, setMonoFont] = useState('');
@@ -183,7 +182,6 @@ function ConfigForm({
       setAdditionalPrompt(c.settings.additionalPrompt || '');
       setDiffLayout(c.settings.diffLayout === 'split' ? 'split' : 'unified');
       setLoadingIndicator(c.settings.loadingIndicator === 'dot' ? 'dot' : 'morph');
-      setTheme(c.settings.theme || 'blue');
       setMode(c.settings.mode === 'dark' ? 'dark' : 'light');
       setMainFont(c.settings.mainFont || '');
       setMonoFont(c.settings.monoFont || '');
@@ -289,14 +287,6 @@ function ConfigForm({
   // Same for the editor "Open in editor" launches, saved the same way.
   const saveEditorCommand = async (v: string) => {
     const c = await window.api.saveSettings({ editorCommand: v });
-    setConfig(c);
-  };
-
-  // Cosmetic + apply-immediately: main.tsx flips the document's data-theme
-  // attribute on config:updated, rotating the whole surface palette live.
-  const chooseTheme = async (v: string) => {
-    setTheme(v);
-    const c = await window.api.saveSettings({ theme: v });
     setConfig(c);
   };
 
@@ -841,28 +831,15 @@ function ConfigForm({
             <>
               <label className="field-label">Theme</label>
               <p className="hint">
-                Accent hue for the app&apos;s surfaces and chrome. Applies immediately.
+                A preset, or your own: the base colour is the rail&apos;s and the title bar&apos;s, and
+                the harmony picks the main content&apos;s from it. Applies immediately; the same
+                controls are in the title bar.
               </p>
-              <div className="theme-row" role="tablist" aria-label="Theme">
-                {THEME_OPTIONS.map((t) => (
-                  <button
-                    key={t.key}
-                    type="button"
-                    className={`theme-btn ${theme === t.key ? 'active' : ''}`}
-                    title={t.label}
-                    aria-label={t.label}
-                    aria-selected={theme === t.key}
-                    onClick={() => chooseTheme(t.key)}
-                  >
-                    <span className="theme-swatch" style={{ background: themeSwatch(t) }} />
-                    {t.label}
-                  </button>
-                ))}
-              </div>
+              <ThemeControls />
 
               <label className="field-label">Mode</label>
               <p className="hint">
-                Light or dark surfaces, independent of the theme above. Applies immediately.
+                Light or dark surfaces, for any theme. Applies immediately.
               </p>
               <div className="density-row" role="tablist" aria-label="Mode">
                 {MODE_OPTIONS.map((o) => (

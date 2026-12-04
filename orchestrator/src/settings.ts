@@ -75,7 +75,10 @@ const DEFAULTS = {
   additionalPrompt: '',
   diffLayout: 'unified',
   loadingIndicator: 'morph',
-  theme: 'blue',
+  // A preset's key (app/src/renderer/src/themes.ts), or 'custom' for the
+  // palette in themePalette, which the app writes and reads as it is.
+  theme: 'slate',
+  themePalette: null as Record<string, unknown> | null,
   mode: 'light',
   mainFont: '',
   monoFont: '',

@@ -4,6 +4,7 @@ export {};
 // shares it (sheets.tsx), re-exported through the type surface every component
 // already imports from here.
 import type { LspSource, ReviewSource } from './sheets';
+import type { TwoTone } from './two-tone';
 export type { LspSource, ReviewSource };
 
 export type TokenStatus = {
@@ -823,7 +824,9 @@ export type AppSettings = {
   additionalPrompt: string;
   diffLayout: string; // 'unified' | 'split'
   loadingIndicator: string;
-  theme: string; // 'purple' | 'blue' | 'green' | 'red' | 'orange'
+  // A preset's key from themes.ts, or 'custom' for the palette in themePalette.
+  theme: string;
+  themePalette: TwoTone | null;
   mode: string; // 'dark' | 'light'
   animateProjectIcon: boolean;
   mainFont: string;

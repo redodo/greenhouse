@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# WCAG contrast check for the app's chrome, over EVERY theme x mode.
+# WCAG contrast check for the app's chrome, over EVERY theme preset x mode (themes.ts).
 #
-# The palette is 14 themes x 2 modes and the foreground tokens (--text, --muted,
-# --muted-tint, --accent, --status-*) are shared across all of them, so a value
-# that reads fine on one theme's panel can be well under AA on another's. That
-# is 28 palettes x ~60 pairs, which nobody eyeballs. This measures it in
+# Each preset gives a palette per mode, and the foreground tokens (--text,
+# --muted, --muted-tint, --accent, --status-*) are shared across all of them, so
+# a value that reads fine on one preset's panel can be well under AA on
+# another's. That is every palette x ~60 pairs, which nobody eyeballs. This measures it in
 # a real Chromium (the same Xvfb + Electron + CDP harness as scripts/screenshot.sh;
 # scripts/contrast-audit.html is the probe page) and fails if any graded pair is
 # below its floor:
@@ -31,16 +31,18 @@ cd "$(dirname "$0")/.."
 source scripts/lib/harness.sh
 
 harness_setup contrast-audit 900x400
+harness_bundle scripts/contrast-audit-presets.tsx
 harness_start "$(pwd)/scripts/contrast-audit.html"
 
 CDP_PORT="$PORT" ARG="${1:-}" node --input-type=module <<'EOF'
 import { run } from './scripts/lib/cdp.mjs';
 
-const THEMES = ['purple','blue','green','red','orange','slate','charcoal','gruvbox','solarized','dracula','nord','monokai','onedark','high-contrast'];
 const ARG = process.env.ARG;
 
 await run(async (page) => {
   await page.waitFor('window.__ready === true', { what: 'the probe page' });
+  // The presets in themes.ts, as the bundled page lists them.
+  const THEMES = JSON.parse(await page.evalJs('JSON.stringify(window.__presets)'));
   const fn = ARG === '--tokens' ? '__tokens' : '__measure';
   const all = [];
   for (const theme of THEMES) {

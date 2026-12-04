@@ -37,6 +37,7 @@ import './vendor/overlayscrollbars.css';
 // appears in styles.css that is named in neither this list nor NATIVE_SCROLLERS.
 export const SCROLLERS = [
   '.container-popover',
+  '.two-tone-popover',
   '.codebase-rev-menu',
   '.codebase-results',
   '.tbs-results',

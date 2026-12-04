@@ -1,8 +1,7 @@
 // The rules that derive the app's layout colours from a few base colours, and
-// the contrast check of every pair they form. Two callers use them:
-// scripts/derive-theme-colors.mts writes each theme's palette into styles.css,
-// and two-tone.ts derives one at run time from the colour picked in the title
-// bar. Nothing here touches the DOM or the file system.
+// the contrast check of every pair they form. two-tone.ts derives the app's
+// palette with them at run time from the theme's base colour and harmony.
+// Nothing here touches the DOM or the file system.
 //
 // A palette is derived from four base colours:
 //
@@ -11,9 +10,9 @@
 //          borders take. Usually bg's own hue; a different hue makes a
 //          two-toned theme.
 //   rail   optional: the colour whose hue and chroma the rail alone takes,
-//          instead of the tint's. The shipped themes leave it out; the title
-//          bar's two-tone picker sets it, so the rail is the picked colour
-//          and the sidebar and the main content share the second one.
+//          instead of the tint's. harmonyBase sets it, so the rail is the
+//          picked colour and the sidebar and the main content share the
+//          second one.
 //   text   body text. Its hue and chroma are kept; its tone may move.
 //   muted  secondary text, the same way.
 //
@@ -99,7 +98,8 @@ function atToneAB(a: number, b: number, t: number): string {
   const target = Math.min(100, Math.max(0, t));
   let lo = 0;
   let hi = 1;
-  for (let i = 0; i < 40; i++) {
+  // 24 halvings resolve lightness to 6e-8, far below one step of a channel.
+  for (let i = 0; i < 24; i++) {
     const mid = (lo + hi) / 2;
     if (toneOfY(luminanceOfLinear(linearOf([mid, a, b]))) < target) lo = mid;
     else hi = mid;
@@ -281,65 +281,173 @@ export function check(theme: string, mode: Mode, p: Palette): Failure[] {
 // analogous each name a pair of second colours, one on each side of the
 // picked hue, and a palette has one tint, so each side is offered as its own
 // choice.
+// In the order the theme controls list them: from the same hue to the
+// opposite one.
 export const HARMONIES = [
-  { key: 'complementary', label: 'Complementary', offset: 180 },
-  { key: 'split', label: 'Split complementary', offset: 150 },
-  { key: 'split-neg', label: 'Split complementary', offset: -150 },
-  { key: 'triadic', label: 'Triadic', offset: 120 },
-  { key: 'triadic-neg', label: 'Triadic', offset: -120 },
-  { key: 'analogous', label: 'Analogous', offset: 30 },
-  { key: 'analogous-neg', label: 'Analogous', offset: -30 },
   { key: 'mono', label: 'Monochrome', offset: 0 },
+  { key: 'analogous-neg', label: 'Analogous', offset: -30 },
+  { key: 'analogous', label: 'Analogous', offset: 30 },
+  { key: 'triadic-neg', label: 'Triadic', offset: -120 },
+  { key: 'triadic', label: 'Triadic', offset: 120 },
+  { key: 'split-neg', label: 'Split complementary', offset: -150 },
+  { key: 'split', label: 'Split complementary', offset: 150 },
+  { key: 'complementary', label: 'Complementary', offset: 180 },
 ] as const;
 export type Harmony = (typeof HARMONIES)[number]['key'];
 
-// `hex` with its OKLCH hue turned by `degrees`, at the same lightness and
-// chroma, for the swatches that preview a harmony.
-export function rotateHue(hex: string, degrees: number): string {
-  const [L, a, b] = oklab(hex);
-  const r = (degrees * Math.PI) / 180;
-  const lin = linearOf([L, a * Math.cos(r) - b * Math.sin(r), a * Math.sin(r) + b * Math.cos(r)]);
-  return toHex(lin.map(fromLinear) as Rgb);
-}
-
-// How much of the picked colour's OKLCH chroma the bg and the tints keep. The
-// tints' shares give a pick as vivid as #7c4dff (chroma 0.25) the chroma of
-// the purple theme's own sidebar, about 0.07 in dark mode and 0.058 in light.
-// The bg keeps 4/7 of the tint's share in both modes, so the main content is
-// as clearly coloured as the sidebar beside it; the shipped light themes'
-// near-white bg has a sixth of their tint's chroma, which read as white next
-// to a coloured sidebar. Text has to stay readable on these surfaces, so they
-// cannot take a vivid colour's full chroma; a grey pick gives a grey theme.
-// The bg's share is the default of the picker's colour slider.
-export const CHROMA: Record<Mode, { bg: number; tint: number }> = {
-  dark: { bg: 0.16, tint: 0.28 },
-  light: { bg: 0.13, tint: 0.23 },
+// How much of the picked colour's OKLCH chroma the tints keep. These shares
+// give a pick as vivid as #7c4dff (chroma 0.25) the chroma the purple theme's
+// sidebar had, about 0.07 in dark mode and 0.058 in light. Text has to stay
+// readable on these surfaces, so they cannot take a vivid colour's full
+// chroma; a grey pick gives a grey theme.
+const MAX_BASE_CHROMA = 0.3;
+export const CHROMA: Record<Mode, { tint: number }> = {
+  dark: { tint: 0.28 },
+  light: { tint: 0.23 },
 };
+
+// The main content's chroma as a share of the sidebar's, unless one is
+// chosen: 4/7, so it is clearly coloured beside the sidebar in both modes. The
+// former light themes' near-white bg had a sixth of their tint's chroma,
+// which read as white next to a coloured sidebar.
+export const BG_SHARE = 4 / 7;
 
 // The bases of a two-toned palette built on `picked`: the rail takes its hue,
 // bg and the tint take the harmony's hue, and text and muted are the theme's
 // own. bg is at `bgTone`, the tone of `theme`'s bg unless one is chosen, and
-// keeps `bgChroma` of the picked colour's chroma, CHROMA's share unless one is
-// chosen. `derive` then applies the same rules as to a shipped theme.
+// keeps `bgChroma` of the second colour's chroma, BG_SHARE of the tints'
+// unless one is chosen. The second colour's saturation is
+// `secondSaturation` when one is chosen. `derive` then applies its rules to
+// these bases.
 export function harmonyBase(
   picked: string,
   harmony: Harmony,
   theme: Base,
   mode: Mode,
-  { bgTone = tone(theme.bg), bgChroma = CHROMA[mode].bg }: { bgTone?: number; bgChroma?: number } = {},
+  {
+    bgTone = tone(theme.bg),
+    bgChroma = BG_SHARE * CHROMA[mode].tint,
+    secondSaturation,
+  }: { bgTone?: number; bgChroma?: number; secondSaturation?: number } = {},
 ): Base {
   const [, a, b] = oklab(picked);
   const chroma = Math.hypot(a, b);
   const hue = Math.atan2(b, a);
   const offset = ((HARMONIES.find((h) => h.key === harmony)?.offset ?? 0) * Math.PI) / 180;
   const at = (c: number, h: number, t: number): string => atToneAB(c * Math.cos(h), c * Math.sin(h), t);
+  // Unless one is chosen, the second colour has the base colour's saturation:
+  // the same share of the most vivid colour sRGB holds at its own hue. The
+  // same chroma would be a larger or smaller share there, since that most
+  // vivid chroma differs by hue (a blue's is about twice a cyan's), and the
+  // second colour would be duller or more vivid than the first depending on
+  // where the first is. A monochrome palette has one hue, so one saturation.
+  const saturation =
+    offset !== 0 && secondSaturation !== undefined
+      ? secondSaturation
+      : chroma / Math.max(1e-6, maxBaseChroma(hue));
+  const second = Math.min(1, saturation) * maxBaseChroma(hue + offset);
   return {
-    bg: at(chroma * bgChroma, hue + offset, bgTone),
+    bg: at(second * bgChroma, hue + offset, bgTone),
     // Only the tints' hue and chroma are used, so their tone is any one where
     // that chroma fits in sRGB without clipping a channel.
-    tint: at(chroma * CHROMA[mode].tint, hue + offset, 50),
+    tint: at(second * CHROMA[mode].tint, hue + offset, 50),
     rail: at(chroma * CHROMA[mode].tint, hue, 50),
     text: theme.text,
     muted: theme.muted,
   };
+}
+
+// The colours a palette puts on screen in `mode` with the main content at
+// `bgTone`: the rail's, and the sidebar's. derive() places them at these tones
+// (RAIL and half of it from bg, away from it in the mode's direction), so the
+// swatches and the colour picker can show them without deriving the whole
+// palette.
+export function regionColours(picked: string, harmony: Harmony, mode: Mode, bgTone: number): [string, string] {
+  const dir = mode === 'light' ? -1 : 1;
+  const base = harmonyBase(picked, harmony, { bg: picked, text: picked, muted: picked }, mode, { bgTone });
+  // From the tone of bg as derive() gets it, a hex, so the two agree exactly.
+  const t = tone(base.bg);
+  return [atTone(base.rail!, t + dir * RAIL), atTone(base.tint!, t + (dir * RAIL) / 2)];
+}
+
+// The hue (radians) and chroma of a colour in OKLCH.
+export function hueChroma(hex: string): { hue: number; chroma: number } {
+  const [, a, b] = oklab(hex);
+  return { hue: Math.atan2(b, a), chroma: Math.hypot(a, b) };
+}
+
+// Whether an OKLab colour is inside sRGB without clipping a channel.
+function inGamut([L, a, b]: Lab): boolean {
+  const l = (L + 0.3963377774 * a + 0.2158037573 * b) ** 3;
+  const m = (L - 0.1055613458 * a - 0.0638541728 * b) ** 3;
+  const s = (L - 0.0894841775 * a - 1.291485548 * b) ** 3;
+  const ok = (v: number): boolean => v >= -1e-4 && v <= 1 + 1e-4;
+  return (
+    ok(4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s) &&
+    ok(-1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s) &&
+    ok(-0.0041960863 * l - 0.7034186147 * m + 1.707614701 * s)
+  );
+}
+
+// The most vivid colour sRGB holds at a hue: its chroma and its OKLab
+// lightness. A base colour stored at that lightness keeps any chroma up to it
+// exactly. Found for each whole degree on first use and interpolated between
+// them, since the picker asks for thousands of hues per paint.
+let cuspTable: { chroma: number; L: number }[] | null = null;
+function cuspAt(hue: number): { chroma: number; L: number } {
+  let best = { chroma: 0, L: 0.6 };
+  for (let L = 0.2; L <= 0.98; L += 0.01) {
+    let lo = 0;
+    let hi = 0.4;
+    for (let i = 0; i < 20; i++) {
+      const c = (lo + hi) / 2;
+      if (inGamut([L, c * Math.cos(hue), c * Math.sin(hue)])) lo = c;
+      else hi = c;
+    }
+    if (lo > best.chroma) best = { chroma: lo, L };
+  }
+  return best;
+}
+function cusp(hue: number): { chroma: number; L: number } {
+  cuspTable ??= Array.from({ length: 360 }, (_, d) => cuspAt((d * Math.PI) / 180));
+  const deg = (((hue * 180) / Math.PI) % 360 + 360) % 360;
+  const i = Math.floor(deg);
+  const f = deg - i;
+  const [p, q] = [cuspTable[i], cuspTable[(i + 1) % 360]];
+  // Linear in both, so the share a chroma is of it changes smoothly with the
+  // hue; the lower of the two made it a step per degree, which moved the
+  // picker's markers in and out as the hue turned. Where the gamut's edge
+  // bends outward between two degrees, toHex clamps the difference.
+  return { chroma: p.chroma + (q.chroma - p.chroma) * f, L: p.L + (q.L - p.L) * f };
+}
+
+// The largest base chroma the picker offers at a hue: what sRGB can store,
+// and never more than MAX_BASE_CHROMA.
+export function maxBaseChroma(hue: number): number {
+  return Math.min(MAX_BASE_CHROMA, cusp(hue).chroma);
+}
+
+// The base colour with this hue and chroma, as the hex it is stored as.
+export function baseColour(hue: number, chroma: number): string {
+  const c = Math.min(chroma, maxBaseChroma(hue));
+  return toHex(linearOf([cusp(hue).L, c * Math.cos(hue), c * Math.sin(hue)]).map(fromLinear) as Rgb);
+}
+
+// The rail's colour for a base colour of this hue and chroma, at `railTone`:
+// what derive() paints on the rail. The picker paints its square and its hue
+// bar with this.
+export function railColour(hue: number, baseChroma: number, mode: Mode, railTone: number): string {
+  const c = baseChroma * CHROMA[mode].tint;
+  return atToneAB(c * Math.cos(hue), c * Math.sin(hue), railTone);
+}
+
+// The base colour and the main content's tone that put `rail` on the rail in
+// `mode`: the inverse of regionColours' first colour, which is what the colour
+// picker edits. The base colour keeps the rail's hue and the chroma the rail
+// would have with CHROMA's share undone (capped at maxBaseChroma); the main
+// content is RAIL tones from the rail's tone toward the mode's background.
+export function baseForRail(rail: string, mode: Mode): { color: string; bgTone: number } {
+  const { hue, chroma } = hueChroma(rail);
+  const dir = mode === 'light' ? -1 : 1;
+  return { color: baseColour(hue, chroma / CHROMA[mode].tint), bgTone: tone(rail) - dir * RAIL };
 }

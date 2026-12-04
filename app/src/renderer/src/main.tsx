@@ -9,8 +9,7 @@ import { installZoomWheel } from './zoom-wheel';
 import { installSelectAllGuard } from './select-all-guard';
 import { installLinkStatus } from './link-status';
 import { installSounds } from './sounds';
-import { installTwoTone } from './two-tone';
-import { THEME_KEYS } from './themes';
+import { applyThemeSettings, installTwoTone } from './two-tone';
 import { resolveMainFont, resolveMonoFont } from './fonts';
 import type { Config, LiveRevisionSource } from './env';
 import './styles.css';
@@ -41,21 +40,21 @@ installLinkStatus();
 // Caches the per-action sound settings for this window (Configuration → Sounds),
 // so playing one at the moment of the action is a synchronous call.
 installSounds();
-// A two-toned palette picked in the title bar replaces the theme's layout
-// colours in every window, and follows the theme and mode written below.
+// Paints this window in the last theme applied until its config arrives, and
+// follows the mode written below.
 installTwoTone();
 
-// Theme applies to the whole window chrome, so bootstrap it here — this runs
-// in every window (main app + task/config/new-request popouts), unlike the
-// App-only cosmetic settings. `data-theme` drives the [data-theme='…'] hue
-// overrides in styles.css; :root's purple default covers the pre-load flash.
+// Theme applies to the whole window chrome, so it is applied here, which runs
+// in every window (main app and the request, config and new-request popouts),
+// unlike the App-only cosmetic settings. The theme is a palette two-tone.ts
+// derives for the current mode and writes onto <html>; themes.ts has the
+// presets. The mode is applied first, so the palette is derived once.
 const applyTheme = (c: Config): void => {
-  const t = c.settings.theme;
-  document.documentElement.dataset.theme = THEME_KEYS.includes(t) ? t : 'blue';
+  applyThemeSettings(c.settings);
 };
-// Light/dark is a separate attribute from theme so either can vary
-// independently — `data-theme` still supplies the hue, `data-mode` flips the
-// lightness curve (see the [data-mode='light'] block in styles.css).
+// Light/dark is chosen apart from the theme: `data-mode` selects the light
+// base palette in styles.css, and two-tone.ts derives the theme's palette for
+// whichever mode is set.
 const applyMode = (c: Config): void => {
   document.documentElement.dataset.mode = c.settings.mode === 'dark' ? 'dark' : 'light';
 };
@@ -72,15 +71,15 @@ const applyMainFont = (c: Config): void => {
   document.documentElement.style.setProperty('--font-sans', resolveMainFont(c.settings.mainFont));
 };
 window.api.getConfig().then((c) => {
-  applyTheme(c);
   applyMode(c);
+  applyTheme(c);
   applyMonoFont(c);
   applyMainFont(c);
 });
 window.api.onEvent(({ name, data }) => {
   if (name === 'config:updated') {
-    applyTheme(data as Config);
     applyMode(data as Config);
+    applyTheme(data as Config);
     applyMonoFont(data as Config);
     applyMainFont(data as Config);
   }

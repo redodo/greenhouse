@@ -287,6 +287,7 @@ export function makeSettings(overrides: Partial<AppSettings> = {}): AppSettings 
     diffLayout: '',
     loadingIndicator: '',
     theme: '',
+    themePalette: null,
     mode: '',
     animateProjectIcon: false,
     mainFont: '',

@@ -14,7 +14,7 @@
   whose `min` is 0 is measured for information only (surface separation), not
   graded.
 -->
-<html data-theme="purple" data-mode="dark">
+<html data-mode="dark">
   <head>
     <meta charset="utf-8" />
     <link rel="stylesheet" href="../src/renderer/src/styles.css" />
@@ -27,6 +27,7 @@
   </head>
   <body>
     <div id="probe"></div>
+    <script src="contrast-audit-presets.bundle.js"></script>
     <script>
       // The nine lifecycle dots, as lifecycle.ts references them.
       const LIFECYCLE = ['draft', 'queued', 'clarifying', 'working', 'review',
@@ -214,10 +215,15 @@
       const hex = (c) =>
         '#' + [c.r, c.g, c.b].map((v) => Math.round(v).toString(16).padStart(2, '0')).join('');
 
-      window.__measure = (theme, mode) => {
-        document.documentElement.dataset.theme = theme;
+      // A preset is applied after the mode is set, since two-tone.ts derives
+      // the palette from that mode's base colours, as the app does.
+      const applyTheme = (theme, mode) => {
         document.documentElement.dataset.mode = mode;
+        window.__applyPreset(theme);
         document.body.offsetHeight; // force a style recalc before reading back
+      };
+      window.__measure = (theme, mode) => {
+        applyTheme(theme, mode);
         const page = resolve('var(--bg)');
         return PROBES.map(([group, what, fgExpr, bgExpr, min, rule, deliberate]) => {
           // A background can be given as a STACK, top layer first, for a
@@ -258,9 +264,7 @@
         'row-hover','row-selected','control-border','dot-fg',
       ];
       window.__tokens = (theme, mode) => {
-        document.documentElement.dataset.theme = theme;
-        document.documentElement.dataset.mode = mode;
-        document.body.offsetHeight;
+        applyTheme(theme, mode);
         const out = { theme, mode };
         for (const t of TOKENS) out[t] = hex(resolve(`var(--${t})`));
         out['row-divider'] = hex(resolve('var(--row-divider, var(--panel2))'));

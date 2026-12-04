@@ -58,26 +58,22 @@
      Surfaces are spaced apart in luminance so panels separate clearly; border
      and muted are brightened for legibility.
 
-     THEMING — every surface/chrome color is a named token here, so a theme is
-     just a different set of values for these tokens (see the [data-theme='…']
-     blocks below, applied by main.tsx from the config).
-
-     Purple is the ORIGINAL, hand-tuned palette and stays byte-for-byte the
-     same — these are the exact hex values that were previously inlined. The
-     four other themes rotate this palette to a new hue via a shared hsl()
-     ramp (see below); purple keeps its literals rather than a formula so it's
-     guaranteed identical to how it always looked. The exception is the layout
-     colours (--nav-rail, --panel, --border, the row fills, --text and --muted),
-     which scripts/derive-theme-colors.mts generates for every theme, purple
-     included, into the block after the theme blocks.
+     THEMING: every surface/chrome color is a named token here, and these
+     values, with the [data-mode='light'] block below, are the base palette.
+     The theme is not a set of CSS blocks: two-tone.ts derives the layout
+     colours (--bg, --nav-rail, --panel, --border, the row fills, --text and
+     --muted) from the theme's base colour and harmony, gives every other
+     surface the theme's hue at the tone it has here, and writes them as
+     inline properties on <html> (themes.ts has the presets). What a page
+     without that script shows, such as a capture harness, is this palette.
 
      CONTRAST — every foreground token here and in the theme blocks below is
      tuned so it clears WCAG 2.2 AA (4.5:1) against the worst surface it lands
      on, and every non-text token that carries meaning on its own (the lifecycle
      dots, a control's boundary) clears 3:1. That is not a property you can keep
-     by eye across 14 themes x 2 modes, so it is measured:
-     `bash scripts/check-contrast.sh` grades all 2240 pairs and fails on a
-     regression. The one deliberate exception is the done-row fade
+     by eye across every preset and mode, so it is measured:
+     `bash scripts/check-contrast.sh` grades every pair for each preset in both
+     modes and fails on a regression. The one deliberate exception is the done-row fade
      (--muted-tint-dim), which an earlier request asked for. Design notes and the
      before/after numbers: design/color-contrast-spike.md.
 
@@ -89,12 +85,16 @@
      includes the semantic diff/status colors (--diff-*, --status-*), each a
      shared var so the many near-duplicate ad hoc shades that used to be
      hardcoded per call site only need one light-mode override apiece. */
+  /* The hue and saturation scale of the light-mode ramp below. Purple's; the
+     theme replaces the hue of every surface the ramp gives. */
+  --theme-hue: 262;
+  --theme-sat: 1;
   --bg: #0a0415; /* base, darkened purple */
   --panel: #1a0d32; /* sidebar / cards — clearly above bg */
   --panel2: #2a1a4d; /* raised: headers, hover/active, code */
   --border: #4a2a6a; /* brighter purple dividers */
   --surface-hover: #3a2666; /* hovered rows/cards */
-  --nav-rail: #140a24; /* before data-theme is set only; see the generated layout colours block */
+  --nav-rail: #140a24; /* until two-tone.ts has applied the theme */
   --rail-hover: #1e1236; /* project rail hover: between --nav-rail and the avatar's --panel2, so hovering reads as a highlight without matching (and blending with) the icon disc */
   --scrollbar-hover: #6a4a8a; /* brighter thumb on hover */
   --scrollbar-active: #8a6aaa; /* lighter still while grabbed */
@@ -223,18 +223,16 @@
   --row-selected: var(--surface-hover);
   /* The nav rail's selected item, and therefore also the ring a .rail-badge
      on it draws in that fill, which is why it is a token rather than the same
-     colour written in two rules. The generated layout colours block below
-     restates it for every theme that has bases, in the rail's hue and at the
-     contrast a selected request row has (scripts/derive-theme-colors.mts);
-     High Contrast states its own; this mix of the rail and the sidebar
-     applies only to a page that sets no data-theme. */
+     colour written in two rules. two-tone.ts writes it for the theme, in the
+     rail's hue and at the contrast a selected request row has
+     (theme-derive.ts); this mix of the rail and the sidebar applies only to a
+     page without that script. */
   --rail-active: color-mix(in srgb, var(--nav-rail) 50%, var(--panel));
   /* The surfaces as drawn in the nav rail, the title bar, the popovers the
      title bar opens and every right-click menu, which use these in place of
      the plain tokens (see `.nav-rail, .titlebar, .usage-popover,
-     .ctx-menu-pop` below). Here they are the theme's own colours; a
-     two-toned palette (two-tone.ts) writes them in the rail's colour, so
-     none of them shows the sidebar's. */
+     .ctx-menu-pop` below). Here they are the plain tokens; two-tone.ts writes
+     them in the rail's colour, so none of them shows the sidebar's. */
   --rail-panel: var(--panel);
   --rail-panel2: var(--panel2);
   --rail-surface-hover: var(--surface-hover);
@@ -324,450 +322,19 @@
 html[data-fullscreen] {
   --titlebar-h: 0px;
 }
-/* Non-purple themes — a hue rotation of the purple palette. The saturation and
-   lightness of each stop are lifted straight from the purple values above (so
-   bg / panel / border still read as the "same" material at different depths);
-   only the HUE rotates, driven by each theme's --theme-hue (with --theme-sat
-   toning the warm hues down a touch so they read as calm dark chrome, not an
-   alert). Purple isn't in this group — it keeps its exact literals in :root, so
-   selecting it restores the original palette precisely. Keep the theme keys in
-   sync with THEME_OPTIONS in themes.ts.
-
-   The pair is prefixed where the tokens above are not because a bare `--sat`
-   is what @excalidraw/excalidraw's stylesheet declares on :root, for its
-   safe-area inset. The vendor layer (see the top of this file) now keeps that
-   declaration from overriding ours, but a shared name is wrong in both
-   directions: Excalidraw reads its `--sat` as a length in its own rules, so
-   our number there would be as invalid as their length was in the ramp, where
-   every hsl() multiplied its saturation by 0px and each surface it fed went
-   transparent. vendor-css.test.ts keeps the two sheets' root-level names
-   disjoint. */
-[data-theme='blue'] {
-  --theme-hue: 218;
-  --theme-sat: 1;
-}
-[data-theme='green'] {
-  --theme-hue: 145;
-  --theme-sat: 0.95;
-  /* Green's surfaces sit lighter than the other rotations at the same HSL
-     stops, so the shared :root foregrounds land under AA on this one theme. */
-  --muted: #c0dbb0;
-  --accent: #ff9336;
-  --status-error: #f89191;
-}
-[data-theme='red'] {
-  --theme-hue: 356;
-  --theme-sat: 0.9;
-}
-[data-theme='orange'] {
-  --theme-hue: 26;
-  --theme-sat: 0.95;
-}
-/* Slate gray — the same ramp as the hue themes above, but with the saturation
-   dialed almost all the way down so the cool blue hue survives only as a faint
-   tint over what reads as neutral gray chrome. */
-[data-theme='slate'] {
-  --theme-hue: 215;
-  --theme-sat: 0.22;
-}
-/* Purple doesn't need --theme-hue/--theme-sat for its own (dark) palette — it
-   keeps the :root literals above — but the light-mode block below rotates by
-   hue for every theme including purple, so it needs the pair defined too. */
-[data-theme='purple'] {
-  --theme-hue: 262;
-  --theme-sat: 1;
-}
-/* Charcoal (dark) — neutral gray chrome: no hue at all, where slate above keeps
-   a faint cool tint. It is also deliberately the DARKEST theme on offer, in
-   both modes: --bg is true black and every other surface sits below the
-   corresponding token of the previously-darkest theme (high contrast), so its
-   mean surface luminance is 0.0027 against that theme's 0.0039 and the hue
-   ramp's 0.0057-0.018. Charcoal stays legible as gray rather than as a black
-   void because the separation is carried by the panels and borders above the
-   black base, not by the base itself. Its light half is the block further down
-   (the generic [data-mode='light'] ramp is far too bright for it), so unlike
-   the hue themes, --theme-hue/--theme-sat here only feed the swatch. Tokens not
-   restated (accent, activity chrome, diff washes, status colors) are
-   hue-neutral enough in :root to sit on gray as they are. */
-[data-theme='charcoal'] {
-  --theme-hue: 0;
-  --theme-sat: 0;
-  --bg: #000000;
-  --panel: #0d0d0d;
-  --panel2: #171717;
-  --border: #2e2e2e; /* the lowest surface step that still draws a visible edge on black */
-  --surface-hover: #202020;
-  --nav-rail: #060606; /* restated in the generated layout colours block */
-  --rail-hover: #131313;
-  --scrollbar-hover: #4a4a4a;
-  --scrollbar-active: #656565;
-  --muted-tint: #8f8f8f;
-  --muted-tint-dim: #585858;
-  --code-bg: #000000; /* deepest surface — nothing sits below black, so it ties --bg */
-  --code-bg-alt: #090909;
-  --file-head-bg: #080808;
-  --stripe: #070707;
-  --badge-bg: #262626;
-  --badge-fg: #d2d2d2;
-  --text: #e6e6e6; /* neutral, not the cream :root inherits from gruvbox */
-  --muted: #9c9c9c;
-  --diff-text: #dcdcdc;
-  --diff-ln: #757575;
-  --diff-hunk: #8f8f8f;
-  --row-hover: #1e1e1e;
-  --row-selected: #2c2c2c;
-}
-/* Gruvbox (dark) — its own hand-tuned warm palette, NOT a hue rotation, so it
-   overrides the :root purple surfaces with the real gruvbox backgrounds
-   (bg0_h → bg2) rather than joining the hsl() ramp group below. The gruvbox
-   foreground/accent/diff tokens in :root are already the right colors, so this
-   block only has to restate them where a warmer/authentic value reads better
-   (--muted as gruvbox gray, brighter status colors). The light variant lives in
-   its own [data-theme='gruvbox'][data-mode='light'] block after the generic
-   light block, so it wins on specificity. */
-[data-theme='gruvbox'] {
-  --theme-hue: 42;
-  --theme-sat: 0.9;
-  --bg: #1d2021; /* bg0_hard — deepest */
-  --panel: #282828; /* bg0 */
-  --panel2: #3c3836; /* bg1 */
-  --border: #504945; /* bg2 */
-  --surface-hover: #453f3a; /* between bg1 and bg2 */
-  --nav-rail: #222526; /* just below --panel, so the strip reads distinct */
-  --rail-hover: #32302f; /* between rail and --panel2 */
-  --scrollbar-hover: #665c54; /* bg3 */
-  --scrollbar-active: #7c6f64; /* bg4 */
-  --muted-tint: #a89984; /* fg4 — de-emphasized rows */
-  --muted-tint-dim: #665c54; /* bg3 */
-  --code-bg: #1d2021; /* matches the gruvbox-dark-hard hljs surface */
-  --code-bg-alt: #282828;
-  --file-head-bg: #232728;
-  --stripe: #24211f;
-  --badge-bg: #504945;
-  --badge-fg: #ebdbb2;
-  --text: #ebdbb2; /* fg1 */
-  --muted: #beae99; /* fg4, lifted to clear AA on the row fills */
-  --accent: #fe8019; /* gruvbox orange */
-  --activity-bg: #3c2f1c;
-  --activity-bg2: #4d3f26;
-  --activity-border: #6a5a34;
-  --diff-text: #ebdbb2;
-  --diff-ln: #938474; /* gruvbox gray, a hair lighter for AA */
-  --diff-hunk: #938474;
-  --diff-add-bg: #2b3018;
-  --diff-add-ln-bg: #232711;
-  --diff-del-bg: #3d211c;
-  --diff-del-ln-bg: #331a17;
-  --status-info: #86a99b; /* gruvbox blue, lifted for AA */
-  --status-error: #ff7960; /* gruvbox red, lifted for AA */
-  --status-success: #b8bb26; /* gruvbox green */
-  --status-warning: #fabd2f; /* gruvbox yellow */
-  --row-selected: #49433d;
-}
-/* Solarized (dark) — Ethan Schoonover's base03→base01 teal surfaces with the
-   fixed accent set (blue/red/green/yellow). Like gruvbox, its own literal
-   palette rather than a hue rotation; the light variant is the base3→base2
-   block further down. */
-[data-theme='solarized'] {
-  --theme-hue: 193;
-  --theme-sat: 0.7;
-  --bg: #002b36; /* base03 */
-  --panel: #073642; /* base02 */
-  --panel2: #0d4450;
-  --border: #1a5462;
-  --surface-hover: #114b58;
-  --nav-rail: #04303b;
-  --rail-hover: #0a3d49;
-  --scrollbar-hover: #586e75; /* base01 */
-  --scrollbar-active: #657b83; /* base00 */
-  --muted-tint: #839496; /* base0 */
-  --muted-tint-dim: #586e75; /* base01 */
-  --code-bg: #002b36;
-  --code-bg-alt: #073642;
-  --file-head-bg: #04333f;
-  --stripe: #043039;
-  --badge-bg: #0d4450;
-  --badge-fg: #9cabaa;
-  --text: #acbbba; /* base1, lifted: solarized's own band is too narrow for AA */
-  --muted: #a9bbbd; /* base0, lifted for AA */
-  --accent: #50aff8; /* solarized blue, lifted for AA */
-  --activity-bg: #10303f;
-  --activity-bg2: #123a4d;
-  --activity-border: #235d78;
-  --diff-text: #93a1a1;
-  --diff-ln: #7a9198;
-  --diff-hunk: #7a9199;
-  --diff-add-bg: #0d3524;
-  --diff-add-ln-bg: #0a2c1d;
-  --diff-del-bg: #3a151c;
-  --diff-del-ln-bg: #300f16;
-  --status-info: #50aff8; /* blue, lifted for AA */
-  --status-error: #ff8577; /* red, lifted for AA */
-  --status-success: #9cb231; /* green, lifted for AA */
-  --status-warning: #cea231; /* yellow, lifted for AA */
-  --row-selected: #16505d;
-}
-/* Dracula (dark) — the classic #282a36 surfaces, #f8f8f2 foreground and the
-   purple/pink/cyan accent family. Light variant below is the official "Alucard"
-   palette. */
-[data-theme='dracula'] {
-  --theme-hue: 265;
-  --theme-sat: 0.9;
-  --bg: #282a36;
-  --panel: #2f313f;
-  --panel2: #3b3e50;
-  --border: #4b4f66;
-  --surface-hover: #414459;
-  --nav-rail: #22242f;
-  --rail-hover: #2c2e3b;
-  --scrollbar-hover: #565872;
-  --scrollbar-active: #6272a4; /* comment */
-  --muted-tint: #7b7fa3;
-  --muted-tint-dim: #565872;
-  --code-bg: #21222c;
-  --code-bg-alt: #282a36;
-  --file-head-bg: #24252f;
-  --stripe: #23242e;
-  --badge-bg: #44475a; /* current line */
-  --badge-fg: #f8f8f2;
-  --text: #f8f8f2; /* foreground */
-  --muted: #b2b7d9;
-  --accent: #c096fc; /* dracula purple, lifted for AA */
-  --activity-bg: #33283f;
-  --activity-bg2: #402f4f;
-  --activity-border: #5b4275;
-  --diff-text: #f8f8f2;
-  --diff-ln: #7788bb;
-  --diff-hunk: #7e87b4;
-  --diff-add-bg: #22372b;
-  --diff-add-ln-bg: #1c2f24;
-  --diff-del-bg: #45222e;
-  --diff-del-ln-bg: #3a1b26;
-  --status-info: #8be9fd; /* cyan */
-  --status-error: #ff8680; /* red, lifted for AA */
-  --status-success: #50fa7b; /* green */
-  --status-warning: #f1fa8c; /* yellow */
-  --row-selected: #44495e;
-}
-/* Nord (dark) — the Polar Night surfaces (nord0→nord3) with Frost accents and
-   the Aurora status colors. Light variant below uses the Snow Storm palette. */
-[data-theme='nord'] {
-  --theme-hue: 220;
-  --theme-sat: 0.28;
-  --bg: #2e3440; /* nord0 */
-  --panel: #3b4252; /* nord1 */
-  --panel2: #434c5e; /* nord2 */
-  --border: #4c566a; /* nord3 */
-  --surface-hover: #464f62;
-  --nav-rail: #292f3a;
-  --rail-hover: #353b48;
-  --scrollbar-hover: #4c566a;
-  --scrollbar-active: #616e88;
-  --muted-tint: #8b93a5;
-  --muted-tint-dim: #4c566a;
-  --code-bg: #2b303b;
-  --code-bg-alt: #2e3440;
-  --file-head-bg: #2a2f3a;
-  --stripe: #2b3039;
-  --badge-bg: #434c5e;
-  --badge-fg: #eceff4;
-  --text: #eceff4; /* nord6 */
-  --muted: #c3ccde;
-  --accent: #8cc4d4; /* nord8 frost, lifted for AA */
-  --activity-bg: #2f3a44;
-  --activity-bg2: #384752;
-  --activity-border: #4a6773;
-  --diff-text: #e5e9f0; /* nord5 */
-  --diff-ln: #8a97b3;
-  --diff-hunk: #8a98b1;
-  --diff-add-bg: #333f36;
-  --diff-add-ln-bg: #2c3730;
-  --diff-del-bg: #402e33;
-  --diff-del-ln-bg: #37282c;
-  --status-info: #9ebfe0; /* nord9, lifted for AA */
-  --status-error: #ffa2a9; /* nord11, lifted for AA */
-  --status-success: #a8c491; /* nord14, lifted for AA */
-  --status-warning: #ebcb8b; /* nord13 */
-  --row-selected: #4d576a;
-}
-/* Monokai (dark) — the Sublime #272822 surfaces and #f8f8f2 foreground. Accent
-   is the warm orange so it stays distinct from the pink/green/red status set;
-   light variant below darkens each accent for a cream background. */
-[data-theme='monokai'] {
-  --theme-hue: 32;
-  --theme-sat: 0.98;
-  --bg: #272822;
-  --panel: #2f302a;
-  --panel2: #3c3d34;
-  --border: #4e4f42;
-  --surface-hover: #45463c;
-  --nav-rail: #21221d;
-  --rail-hover: #2b2c26;
-  --scrollbar-hover: #75715e; /* comment */
-  --scrollbar-active: #908b76;
-  --muted-tint: #a6a284;
-  --muted-tint-dim: #75715e;
-  --code-bg: #1e1f1a;
-  --code-bg-alt: #272822;
-  --file-head-bg: #23241f;
-  --stripe: #23241e;
-  --badge-bg: #49483e; /* selection */
-  --badge-fg: #f8f8f2;
-  --text: #f8f8f2;
-  --muted: #b9b59c;
-  --accent: #fd971f; /* monokai orange */
-  --activity-bg: #3a2e18;
-  --activity-bg2: #4a3a1e;
-  --activity-border: #6a5228;
-  --diff-text: #f8f8f2;
-  --diff-ln: #8a8672;
-  --diff-hunk: #908b76;
-  --diff-add-bg: #2c3a17;
-  --diff-add-ln-bg: #243012;
-  --diff-del-bg: #45182b;
-  --diff-del-ln-bg: #3a1424;
-  --status-info: #66d9ef; /* cyan */
-  --status-error: #ff79b0; /* pink/red, lifted for AA */
-  --status-success: #a6e22e; /* green */
-  --status-warning: #e6db74; /* yellow */
-  --row-selected: #46483d;
-}
-/* One Dark (dark) — Atom's #282c34 surfaces and #abb2bf foreground with the
-   signature blue accent; light variant below is Atom's One Light palette. */
-[data-theme='onedark'] {
-  --theme-hue: 207;
-  --theme-sat: 0.82;
-  --bg: #282c34;
-  --panel: #2f343f;
-  --panel2: #3a4150;
-  --border: #4b5263; /* gutter */
-  --surface-hover: #3e4451; /* selection */
-  --nav-rail: #21252b;
-  --rail-hover: #2b2f38;
-  --scrollbar-hover: #4b5263;
-  --scrollbar-active: #5c6370; /* comment */
-  --muted-tint: #7f8799;
-  --muted-tint-dim: #5c6370;
-  --code-bg: #21252b;
-  --code-bg-alt: #282c34;
-  --file-head-bg: #24272f;
-  --stripe: #24282f;
-  --badge-bg: #3e4451;
-  --badge-fg: #abb2bf;
-  --text: #b4bcc9; /* foreground, lifted for AA */
-  --muted: #b3bccd;
-  --accent: #64b3f3; /* one dark blue, lifted for AA */
-  --activity-bg: #2b3540;
-  --activity-bg2: #33404e;
-  --activity-border: #3f5468;
-  --diff-text: #abb2bf;
-  --diff-ln: #848c99;
-  --diff-hunk: #848b9a;
-  --diff-add-bg: #263528;
-  --diff-add-ln-bg: #1f2c21;
-  --diff-del-bg: #3b2529;
-  --diff-del-ln-bg: #311e22;
-  --status-info: #64b3f3; /* blue, lifted for AA */
-  --status-error: #ff8991; /* red, lifted for AA */
-  --status-success: #98c379; /* green */
-  --status-warning: #e5c07b; /* yellow */
-  --row-selected: #454c59;
-}
-/* High Contrast (dark) — an accessibility-focussed palette, not a hue
-   rotation: true black base with panels/borders spaced in large luminance
-   jumps (not subtle tints) so every surface boundary is visible without
-   relying on color, pure white text, and a yellow accent (highest-contrast
-   hue against both black and white). Status colors are lightened well past
-   the other themes' so pass/fail/info reads clearly at small sizes. Light
-   variant is the inverse: pure white base, pure black text/borders. */
-[data-theme='high-contrast'] {
-  --theme-hue: 50;
-  --theme-sat: 1;
-  --bg: #000000;
-  --panel: #121212;
-  --panel2: #1e1e1e;
-  --border: #e0e0e0; /* bright, deliberately high-contrast divider */
-  --surface-hover: #2a2a2a;
-  --nav-rail: #000000;
-  --rail-hover: #1a1a1a;
-  /* The selected rail item: the nearest grey to the rail that is 1.38:1
-     against it and 1.18:1 against the hover fill, the floors the generated
-     themes meet. The :root mix of rail and panel is 1.06:1 here. */
-  --rail-active: #282828;
-  --scrollbar-hover: #d0d0d0;
-  --scrollbar-active: #ffffff;
-  --scroll-shadow: rgba(255, 255, 255, 0.3);
-  --muted-tint: #d0d0d0;
-  --muted-tint-dim: #8a8a8a;
-  --code-bg: #000000;
-  --code-bg-alt: #121212;
-  --file-head-bg: #0a0a0a;
-  --stripe: #0a0a0a;
-  --badge-bg: #3a3000;
-  --badge-fg: #ffe066;
-  --text: #ffffff;
-  --muted: #e6e6e6;
-  --accent: #ffd400; /* max-contrast yellow against both black and white */
-  --activity-bg: #2a2200;
-  --activity-bg2: #3a2e00;
-  --activity-border: #ffd400;
-  --activity-text: var(--text);
-  --diff-text: #ffffff;
-  --diff-ln: #c0c0c0;
-  --diff-hunk: #ffffff;
-  --diff-add-bg: #003d00;
-  --diff-add-ln-bg: #002900;
-  --diff-del-bg: #4d0000;
-  --diff-del-ln-bg: #330000;
-  --status-info: #66b2ff;
-  --status-error: #ff6666;
-  --status-success: #4ade80;
-  --status-warning: #ffd400;
-  --row-hover: #212121;
-  --row-selected: #2f2f2f;
-}
-[data-theme='blue'],
-[data-theme='green'],
-[data-theme='red'],
-[data-theme='orange'],
-[data-theme='slate'] {
-  --bg: hsl(var(--theme-hue) calc(68% * var(--theme-sat)) 5%);
-  --panel: hsl(var(--theme-hue) calc(59% * var(--theme-sat)) 12%);
-  --panel2: hsl(var(--theme-hue) calc(50% * var(--theme-sat)) 20%);
-  --border: hsl(var(--theme-hue) calc(43% * var(--theme-sat)) 29%);
-  --surface-hover: hsl(var(--theme-hue) calc(46% * var(--theme-sat)) 28%);
-  /* --nav-rail, --rail-hover, --panel, --border and the row fills are restated
-     per theme in the generated layout colours block below, which takes
-     precedence over these; this ramp's values for them apply only to a page
-     that sets no data-theme. */
-  --nav-rail: hsl(var(--theme-hue) calc(45% * var(--theme-sat)) 8%);
-  --rail-hover: hsl(var(--theme-hue) calc(45% * var(--theme-sat)) 14%);
-  --scrollbar-hover: hsl(var(--theme-hue) calc(30% * var(--theme-sat)) 42%);
-  --scrollbar-active: hsl(var(--theme-hue) calc(27% * var(--theme-sat)) 54%);
-  --muted-tint: hsl(var(--theme-hue) calc(27% * var(--theme-sat)) 62%);
-  --muted-tint-dim: hsl(var(--theme-hue) calc(22% * var(--theme-sat)) 37%);
-  --code-bg: hsl(var(--theme-hue) calc(77% * var(--theme-sat)) 7%);
-  --code-bg-alt: hsl(var(--theme-hue) calc(68% * var(--theme-sat)) 10%);
-  --file-head-bg: hsl(var(--theme-hue) calc(72% * var(--theme-sat)) 8%);
-  --stripe: hsl(var(--theme-hue) calc(76% * var(--theme-sat)) 8%);
-  --badge-bg: hsl(var(--theme-hue) calc(35% * var(--theme-sat)) 27%);
-  --badge-fg: hsl(var(--theme-hue) calc(66% * var(--theme-sat)) 85%);
-}
-/* Light mode — an independent axis from the theme picker above (main.tsx
-   applies it as a separate `data-mode` attribute, not folded into
-   `data-theme`), so any theme's hue still tints the surfaces while flipping
-   to light. Uses the same var(--theme-hue)/var(--theme-sat) ramp as the dark
-   hue themes above but with an inverted lightness curve; --text/--muted/--accent
-   DO change here (unlike the dark hue rotation) since the fixed dark-palette
-   values would be illegible on a light background. */
+/* Light mode, a separate attribute from the theme (main.tsx applies it as
+   `data-mode`). The base palette for light mode: the surfaces follow the
+   --theme-hue/--theme-sat ramp from :root with a light lightness curve, and
+   --text/--muted/--accent change because the dark values would be illegible on
+   a light background. The theme (two-tone.ts) then replaces the hue of every
+   surface and derives the layout colours, as it does over :root in dark mode. */
 [data-mode='light'] {
   --bg: hsl(var(--theme-hue) calc(45% * var(--theme-sat)) 97%);
   --panel: hsl(var(--theme-hue) calc(40% * var(--theme-sat)) 92%);
   --panel2: hsl(var(--theme-hue) calc(35% * var(--theme-sat)) 86%);
   --border: hsl(var(--theme-hue) calc(30% * var(--theme-sat)) 74%);
   --surface-hover: hsl(var(--theme-hue) calc(35% * var(--theme-sat)) 80%);
-  /* As in dark mode, the layout region tokens are restated per theme in the
-     generated layout colours block below, which takes precedence over these. */
+  /* As in dark mode, two-tone.ts replaces the layout region tokens. */
   --nav-rail: hsl(var(--theme-hue) calc(35% * var(--theme-sat)) 78%);
   --rail-hover: hsl(var(--theme-hue) calc(35% * var(--theme-sat)) 82%);
   /* Darkens where dark mode's lightens (see :root), because the surfaces those
@@ -848,638 +415,6 @@ html[data-fullscreen] {
      text is a fixed near-black, so those two have to be decided together. */
   --code-match-current-bg: oklch(from var(--status-warning) 0.85 c h);
 }
-/* Charcoal (light) — the other half of "darkest theme in both modes": a dim
-   graphite paper rather than the near-white the generic ramp above gives every
-   other theme. --bg is 0.67 relative luminance where the darkest light mode
-   until now (gruvbox) was 0.88, and the mean over the surface tokens is 0.61
-   against its 0.78. The activity chrome and the diff washes are restated too:
-   the generic light block's near-white orange/green/red sat *above* the page
-   here and glared, so each is taken down to sit on the gray. Everything else
-   (accent, status colors) is inherited from that block. */
-[data-theme='charcoal'][data-mode='light'] {
-  --bg: #d6d6d6;
-  --panel: #cdcdcd;
-  --panel2: #c2c2c2;
-  --border: #a3a3a3;
-  --surface-hover: #bbbbbb;
-  --nav-rail: #b2b2b2; /* restated in the generated layout colours block */
-  --rail-hover: #bfbfbf;
-  --scrollbar-hover: #8b8b8b;
-  --scrollbar-active: #6f6f6f;
-  --muted-tint: #454545;
-  --muted-tint-dim: #717171;
-  --code-bg: #dedede; /* code reads as a surface *above* the page, as in the other light themes */
-  --code-bg-alt: #d2d2d2;
-  --file-head-bg: #cacaca;
-  --stripe: #cfcfcf;
-  --badge-bg: #bebebe;
-  --badge-fg: #333333;
-  --text: #171717;
-  --muted: #424242;
-  --activity-bg: #e3cdac;
-  --activity-bg2: #d8bd93;
-  --activity-border: #b8965c;
-  --activity-text: #7a3300;
-  --diff-text: #1c1c1c;
-  --diff-ln: #5c5c5c;
-  --diff-hunk: #4a4a4a;
-  --diff-add-bg: #c5ddc9;
-  --diff-add-ln-bg: #b4d1ba;
-  --diff-del-bg: #e6c7cd;
-  --diff-del-ln-bg: #dcb5bd;
-  /* Charcoal light inherits the generic light accent, whose panels are much
-     brighter than this graphite one, so it needs its own darker stop. */
-  --accent: #992400;
-  --row-hover: #bebebe;
-  --row-selected: #aeaeae;
-}
-/* Gruvbox (light) — the authentic gruvbox-light palette (bg0 → bg2 surfaces,
-   fg0/fg1 text, the "faded" accent set). Two-attribute selector so it outranks
-   the generic hue-based [data-mode='light'] block above and fully replaces its
-   surfaces/text/diff/status for this theme. */
-[data-theme='gruvbox'][data-mode='light'] {
-  --bg: #fbf1c7; /* bg0 — lightest */
-  --panel: #f4e8c1;
-  --panel2: #ebdbb2; /* bg1 */
-  --border: #d5c4a1; /* bg2 */
-  --surface-hover: #ecdcb0;
-  --nav-rail: #d5c4a1; /* restated in the generated layout colours block */
-  --rail-hover: #e2d2a8;
-  --scrollbar-hover: #bdae93; /* bg3 */
-  --scrollbar-active: #a89984; /* bg4 */
-  --muted-tint: #7c6f64; /* fg4 */
-  --muted-tint-dim: #a89984;
-  --code-bg: #f9f5d7; /* bg0_hard light */
-  --code-bg-alt: #f2e5bc;
-  --file-head-bg: #eee0b5;
-  --stripe: #f2e8c0;
-  --badge-bg: #d5c4a1;
-  --badge-fg: #504945;
-  --text: #282828; /* fg0 */
-  --muted: #5b5149; /* fg3, darkened for AA */
-  --accent: #ae3902; /* gruvbox-light orange, a hair darker for AA */
-  --activity-bg: #f6e0b5;
-  --activity-bg2: #efd39a;
-  --activity-border: #d5a95f;
-  --activity-text: #8a3a00;
-  --diff-text: #3c3836; /* fg1 */
-  --diff-ln: #7a6d63;
-  --diff-hunk: #7a6d63;
-  --diff-add-bg: #dfe9b8;
-  --diff-add-ln-bg: #d1e0a0;
-  --diff-del-bg: #f6d5c4;
-  --diff-del-ln-bg: #f0c3ab;
-  --status-info: #076678; /* gruvbox-light blue */
-  --status-error: #9d0006; /* gruvbox-light red */
-  --status-success: #696300; /* gruvbox-light green, darkened for AA */
-  --status-warning: #8f5200; /* gruvbox-light yellow, darkened for AA */
-  --row-hover: #e7d7af;
-  --row-selected: #d6c69b;
-}
-/* Solarized (light) — base3→base2 surfaces, base00/base01 text, the same accent
-   family as the dark variant (dialed slightly darker where needed to stay legible
-   on the cream background). Two-attribute selector so it outranks the generic
-   [data-mode='light'] hue block above. */
-[data-theme='solarized'][data-mode='light'] {
-  --bg: #fdf6e3; /* base3 */
-  --panel: #f7efd5;
-  --panel2: #eee8d5; /* base2 */
-  --border: #d9d2ba;
-  --surface-hover: #efe8cf;
-  --nav-rail: #e4ddc4;
-  --rail-hover: #ede6cd;
-  --scrollbar-hover: #93a1a1; /* base1 */
-  --scrollbar-active: #839496; /* base0 */
-  --muted-tint: #657b83; /* base00 */
-  --muted-tint-dim: #93a1a1; /* base1 */
-  --code-bg: #fdf6e3;
-  --code-bg-alt: #f4edd6;
-  --file-head-bg: #f0e9d2;
-  --stripe: #f4edd7;
-  --badge-bg: #eee8d5;
-  --badge-fg: #576c73;
-  --text: #455b62; /* base01, darkened for AA */
-  --muted: #455b62; /* base00, darkened to base01's new tone for AA */
-  --accent: #006cb1; /* blue, darkened for AA */
-  --activity-bg: #f0e6c8;
-  --activity-bg2: #e9ddb8;
-  --activity-border: #d3c391;
-  --activity-text: #5c4a12;
-  --diff-text: #53686f;
-  --diff-ln: #667474;
-  --diff-hunk: #647476;
-  --diff-add-bg: #e4ecc9;
-  --diff-add-ln-bg: #d8e3b3;
-  --diff-del-bg: #f6ddd6;
-  --diff-del-ln-bg: #f0cabf;
-  --status-info: #006cb1; /* blue, darkened for AA */
-  --status-error: #c1272d; /* red, darkened */
-  --status-success: #626f00; /* green, darkened */
-  --status-warning: #8f5f00; /* yellow, darkened */
-  --row-hover: #e4dfcc;
-  --row-selected: #d4cdb5;
-}
-/* Dracula (light) — the official "Alucard" palette: warm #fffbeb background,
-   near-black foreground and the darkened purple/red/green accent set. */
-[data-theme='dracula'][data-mode='light'] {
-  --bg: #fffbeb;
-  --panel: #f6f2e2;
-  --panel2: #ece7d3;
-  --border: #d8d3bd;
-  --surface-hover: #efead8;
-  --nav-rail: #e6e1cd;
-  --rail-hover: #eee9d6;
-  --scrollbar-hover: #b8b39a;
-  --scrollbar-active: #9c9880;
-  --muted-tint: #6c664b; /* alucard comment */
-  --muted-tint-dim: #a49e82;
-  --code-bg: #fffdf5;
-  --code-bg-alt: #f6f1df;
-  --file-head-bg: #f1ecd9;
-  --stripe: #f5f0dd;
-  --badge-bg: #ece7d3;
-  --badge-fg: #644ac9;
-  --text: #1f1f1f; /* alucard foreground */
-  --muted: #5c573c;
-  --accent: #644ac9; /* alucard purple */
-  --activity-bg: #ece4f6;
-  --activity-bg2: #e0d5f0;
-  --activity-border: #c3b4e6;
-  --activity-text: #4a2f96;
-  --diff-text: #1f1f1f;
-  --diff-ln: #7a765c;
-  --diff-hunk: #6c664b;
-  --diff-add-bg: #dcefce;
-  --diff-add-ln-bg: #cce4b8;
-  --diff-del-bg: #f6d8d3;
-  --diff-del-ln-bg: #f0c5bd;
-  --status-info: #036a96; /* cyan */
-  --status-error: #c23122; /* red */
-  --status-success: #14710a; /* green */
-  --status-warning: #a34d14; /* orange */
-  --row-hover: #e6e2ce;
-  --row-selected: #d4cfbe;
-}
-/* Nord (light) — the Snow Storm palette (nord6→nord4 surfaces, nord0 text) with
-   the Frost/Aurora accents darkened enough to read on the light background. */
-[data-theme='nord'][data-mode='light'] {
-  --bg: #eceff4; /* nord6 */
-  --panel: #e5e9f0; /* nord5 */
-  --panel2: #dbe1ec;
-  --border: #c2cbdb;
-  --surface-hover: #e0e5ee;
-  --nav-rail: #d3dae6;
-  --rail-hover: #dde2ec;
-  --scrollbar-hover: #aeb6c6;
-  --scrollbar-active: #9098a9;
-  --muted-tint: #4c566a; /* nord3 */
-  --muted-tint-dim: #7b869c;
-  --code-bg: #f2f4f8;
-  --code-bg-alt: #e8ecf2;
-  --file-head-bg: #e4e8f0;
-  --stripe: #e9edf3;
-  --badge-bg: #dbe1ec;
-  --badge-fg: #3b4252;
-  --text: #2e3440; /* nord0 */
-  --muted: #4b5468; /* nord3, a hair darker for AA */
-  --accent: #446690; /* nord10, darkened for AA */
-  --activity-bg: #e0e6f0;
-  --activity-bg2: #d3ddec;
-  --activity-border: #aebfda;
-  --activity-text: #3b5178;
-  --diff-text: #2e3440;
-  --diff-ln: #667086;
-  --diff-hunk: #4c566a;
-  --diff-add-bg: #dde8d3;
-  --diff-add-ln-bg: #cddcbe;
-  --diff-del-bg: #f0dadc;
-  --diff-del-ln-bg: #e8c8cb;
-  --status-info: #446690; /* nord10, darkened for AA */
-  --status-error: #a3454f; /* nord11, darkened */
-  --status-success: #566a3e; /* nord14, darkened */
-  --status-warning: #845d00; /* nord13, darkened */
-  --row-hover: #d4d9e4;
-  --row-selected: #c3c8d0;
-}
-/* Monokai (light) — a cream background with #272822 text and the accent family
-   darkened from the dark variant so keywords/strings keep contrast on white. */
-[data-theme='monokai'][data-mode='light'] {
-  --bg: #fafaf5;
-  --panel: #f2f1e6;
-  --panel2: #e9e8d8;
-  --border: #d6d4bf;
-  --surface-hover: #edecdd;
-  --nav-rail: #e2e0cd;
-  --rail-hover: #ecebdc;
-  --scrollbar-hover: #b8b49a;
-  --scrollbar-active: #9c9880;
-  --muted-tint: #6b6754;
-  --muted-tint-dim: #9d9a82;
-  --code-bg: #fcfcf7;
-  --code-bg-alt: #f2f1e4;
-  --file-head-bg: #efeddb;
-  --stripe: #f2f1e2;
-  --badge-bg: #e9e8d8;
-  --badge-fg: #4a4636;
-  --text: #272822;
-  --muted: #5c5946;
-  --accent: #a65000; /* orange, darkened for AA */
-  --activity-bg: #f7e7c8;
-  --activity-bg2: #f0d9a8;
-  --activity-border: #d8b46a;
-  --activity-text: #8a5200;
-  --diff-text: #272822;
-  --diff-ln: #78755f;
-  --diff-hunk: #6b6754;
-  --diff-add-bg: #e2edc6;
-  --diff-add-ln-bg: #d3e3ab;
-  --diff-del-bg: #f7d6e0;
-  --diff-del-ln-bg: #f0c0d0;
-  --status-info: #007094; /* cyan, darkened */
-  --status-error: #c41e5a; /* pink/red, darkened */
-  --status-success: #467400; /* green, darkened */
-  --status-warning: #896100; /* yellow, darkened */
-  --row-hover: #e2e1d2;
-  --row-selected: #d0cfc1;
-}
-/* One Dark → One Light — Atom's #fafafa surfaces, #383a42 text and the darkened
-   blue/red/green accent family. */
-[data-theme='onedark'][data-mode='light'] {
-  --bg: #fafafa;
-  --panel: #f0f0f1;
-  --panel2: #e5e5e6;
-  --border: #d3d3d5;
-  --surface-hover: #ececed;
-  --nav-rail: #e0e0e2;
-  --rail-hover: #eaeaeb;
-  --scrollbar-hover: #b6b6b8;
-  --scrollbar-active: #9d9d9f;
-  --muted-tint: #696c77;
-  --muted-tint-dim: #a0a1a7;
-  --code-bg: #fcfcfc;
-  --code-bg-alt: #f0f0f0;
-  --file-head-bg: #eeeeee;
-  --stripe: #f2f2f2;
-  --badge-bg: #e5e5e6;
-  --badge-fg: #383a42;
-  --text: #383a42; /* one light foreground */
-  --muted: #555863;
-  --accent: #2a5fd6; /* one light blue, darkened for AA */
-  --activity-bg: #e5edfd;
-  --activity-bg2: #d5e2fb;
-  --activity-border: #a9c2f6;
-  --activity-text: #2f5bd0;
-  --diff-text: #383a42;
-  --diff-ln: #74747a;
-  --diff-hunk: #696c77;
-  --diff-add-bg: #dcedd8;
-  --diff-add-ln-bg: #cbe4c5;
-  --diff-del-bg: #fadcdc;
-  --diff-del-ln-bg: #f4c8c8;
-  --status-info: #2a5fd6; /* blue, darkened for AA */
-  --status-error: #c22c2b; /* red, darkened */
-  --status-success: #2d752d; /* green, darkened for AA */
-  --status-warning: #8d5d00; /* one light yellow/orange */
-  --row-hover: #dfdfdf;
-  --row-selected: #cecece;
-}
-/* High Contrast (light) — pure white base, pure black text/borders; the
-   accent stays the same yellow but darkened so it still passes contrast on
-   white (raw #ffd400 is too light on #ffffff). */
-[data-theme='high-contrast'][data-mode='light'] {
-  --bg: #ffffff;
-  --panel: #f5f5f5;
-  --panel2: #e8e8e8;
-  --border: #000000;
-  --surface-hover: #dcdcdc;
-  --nav-rail: #ffffff;
-  --rail-hover: #ececec;
-  --rail-active: #dadada;
-  --scrollbar-hover: #4d4d4d;
-  --scrollbar-active: #000000;
-  --scroll-shadow: rgba(0, 0, 0, 0.3);
-  --muted-tint: #2b2b2b;
-  --muted-tint-dim: #5c5c5c;
-  --code-bg: #ffffff;
-  --code-bg-alt: #f5f5f5;
-  --file-head-bg: #eeeeee;
-  --stripe: #f0f0f0;
-  --badge-bg: #3a3000;
-  --badge-fg: #ffffff;
-  --text: #000000;
-  --muted: #1a1a1a;
-  --accent: #7a5c00; /* darkened yellow — passes AA on white, still reads as the same accent */
-  --activity-bg: #fff6cc;
-  --activity-bg2: #ffec99;
-  --activity-border: #7a5c00;
-  --activity-text: #4d3900;
-  --diff-text: #000000;
-  --diff-ln: #3a3a3a;
-  --diff-hunk: #000000;
-  --diff-add-bg: #c8f0c8;
-  --diff-add-ln-bg: #a6e6a6;
-  --diff-del-bg: #f7c8c8;
-  --diff-del-ln-bg: #f0a6a6;
-  --status-info: #0050a0;
-  --status-error: #a00000;
-  --status-success: #006400;
-  --status-warning: #7a5c00;
-  --row-hover: #e4e4e4;
-  --row-selected: #d2d2d2;
-}
-/* BEGIN generated layout colours: written by scripts/derive-theme-colors.mts from
-   scripts/theme-bases.json. Edit those and rerun the script from app/; a test
-   fails while this block differs from what they produce. The rules are
-   documented in src/renderer/src/theme-derive.mts. The dark selectors use
-   :not([data-mode=light]) so they also apply before main.tsx has written
-   data-mode. */
-[data-theme='purple']:not([data-mode='light']) {
-  --nav-rail: #201439;
-  --rail-hover: #2d2148;
-  --rail-active: #392e56;
-  --panel: #180b30;
-  --row-hover: #271b41;
-  --row-selected: #34284f;
-  --border: #31254c;
-  --text: #f2e5c2;
-  --muted: #a7c398;
-}
-[data-theme='blue']:not([data-mode='light']) {
-  --nav-rail: #101d34;
-  --rail-hover: #1c2a42;
-  --rail-active: #27364f;
-  --panel: #08142b;
-  --row-hover: #15233a;
-  --row-selected: #213048;
-  --border: #1f2d46;
-  --text: #f2e5c2;
-  --muted: #a7c398;
-}
-[data-theme='green']:not([data-mode='light']) {
-  --nav-rail: #052815;
-  --rail-hover: #11341f;
-  --rail-active: #1e402b;
-  --panel: #00200d;
-  --row-hover: #0a2e1a;
-  --row-selected: #183b26;
-  --border: #183a26;
-  --text: #f2e5c2;
-  --muted: #c0dbb0;
-}
-[data-theme='red']:not([data-mode='light']) {
-  --nav-rail: #331215;
-  --rail-hover: #421f21;
-  --rail-active: #4f2b2c;
-  --panel: #2a090d;
-  --row-hover: #3b181b;
-  --row-selected: #492627;
-  --border: #462325;
-  --text: #f2e5c2;
-  --muted: #a7c398;
-}
-[data-theme='orange']:not([data-mode='light']) {
-  --nav-rail: #2f1b0c;
-  --rail-hover: #3c2718;
-  --rail-active: #483323;
-  --panel: #261305;
-  --row-hover: #352112;
-  --row-selected: #422d1e;
-  --border: #412c1d;
-  --text: #f2e5c2;
-  --muted: #a7c398;
-}
-[data-theme='slate']:not([data-mode='light']) {
-  --nav-rail: #1b1e23;
-  --rail-hover: #272a2f;
-  --rail-active: #33373c;
-  --panel: #13161b;
-  --row-hover: #202429;
-  --row-selected: #2d3136;
-  --border: #2b2f34;
-  --text: #f2e5c2;
-  --muted: #a7c398;
-}
-[data-theme='charcoal']:not([data-mode='light']) {
-  --nav-rail: #181818;
-  --rail-hover: #262626;
-  --rail-active: #323232;
-  --panel: #0e0e0e;
-  --row-hover: #1f1f1f;
-  --row-selected: #2c2c2c;
-  --border: #282828;
-  --text: #e6e6e6;
-  --muted: #9c9c9c;
-}
-[data-theme='gruvbox']:not([data-mode='light']) {
-  --nav-rail: #2e3132;
-  --rail-hover: #383b3c;
-  --rail-active: #434748;
-  --panel: #252829;
-  --row-hover: #2f3334;
-  --row-selected: #3b3f40;
-  --border: #3f4243;
-  --text: #ebdbb2;
-  --muted: #beae99;
-}
-[data-theme='solarized']:not([data-mode='light']) {
-  --nav-rail: #103d49;
-  --rail-hover: #1b4753;
-  --rail-active: #28535f;
-  --panel: #053440;
-  --row-hover: #123f4b;
-  --row-selected: #1f4a56;
-  --border: #25505c;
-  --text: #acbbba;
-  --muted: #a9bbbd;
-}
-[data-theme='dracula']:not([data-mode='light']) {
-  --nav-rail: #393b4a;
-  --rail-hover: #424553;
-  --rail-active: #4d505f;
-  --panel: #303241;
-  --row-hover: #3a3c4a;
-  --row-selected: #454756;
-  --border: #4b4d5c;
-  --text: #f8f8f2;
-  --muted: #b2b7d9;
-}
-[data-theme='nord']:not([data-mode='light']) {
-  --nav-rail: #3f4656;
-  --rail-hover: #485060;
-  --rail-active: #535b6b;
-  --panel: #363d4c;
-  --row-hover: #404757;
-  --row-selected: #4a5262;
-  --border: #51596a;
-  --text: #eceff4;
-  --muted: #c3ccde;
-}
-[data-theme='monokai']:not([data-mode='light']) {
-  --nav-rail: #383933;
-  --rail-hover: #42433c;
-  --rail-active: #4c4e47;
-  --panel: #30312a;
-  --row-hover: #3a3b34;
-  --row-selected: #454740;
-  --border: #4b4c45;
-  --text: #f8f8f2;
-  --muted: #b9b59c;
-}
-[data-theme='onedark']:not([data-mode='light']) {
-  --nav-rail: #383d49;
-  --rail-hover: #414752;
-  --rail-active: #4c525d;
-  --panel: #303540;
-  --row-hover: #393f4a;
-  --row-selected: #454a56;
-  --border: #4b505c;
-  --text: #b4bcc9;
-  --muted: #b3bccd;
-}
-[data-theme='purple'][data-mode='light'] {
-  --nav-rail: #e7d8ff;
-  --rail-hover: #d8c8f1;
-  --rail-active: #c6b7e0;
-  --panel: #f4e4ff;
-  --row-hover: #e2d3fc;
-  --row-selected: #d1c1ea;
-  --border: #d0c1ea;
-  --text: #282018;
-  --muted: #463d57;
-}
-[data-theme='blue'][data-mode='light'] {
-  --nav-rail: #d1e0fa;
-  --rail-hover: #c1d1ea;
-  --rail-active: #b1c0d9;
-  --panel: #ddecff;
-  --row-hover: #ccdbf5;
-  --row-selected: #bbcae4;
-  --border: #bbcae3;
-  --text: #282018;
-  --muted: #3d4657;
-}
-[data-theme='green'][data-mode='light'] {
-  --nav-rail: #c5ebd5;
-  --rail-hover: #b5dbc5;
-  --rail-active: #a5cab5;
-  --panel: #d0f7e0;
-  --row-hover: #c0e6d0;
-  --row-selected: #aed4be;
-  --border: #afd5bf;
-  --text: #282018;
-  --muted: #3d5748;
-}
-[data-theme='red'][data-mode='light'] {
-  --nav-rail: #fbd6d9;
-  --rail-hover: #ebc6c9;
-  --rail-active: #dab6b9;
-  --panel: #ffe3e7;
-  --row-hover: #f6d1d4;
-  --row-selected: #e4bfc2;
-  --border: #e4bfc2;
-  --text: #282018;
-  --muted: #563e40;
-}
-[data-theme='orange'][data-mode='light'] {
-  --nav-rail: #f3ddcd;
-  --rail-hover: #e4cdbd;
-  --rail-active: #d2bcac;
-  --panel: #ffe8d8;
-  --row-hover: #efd8c8;
-  --row-selected: #dcc6b6;
-  --border: #dcc6b6;
-  --text: #282018;
-  --muted: #57483d;
-}
-[data-theme='slate'][data-mode='light'] {
-  --nav-rail: #dde0e6;
-  --rail-hover: #cdd0d5;
-  --rail-active: #bcbfc4;
-  --panel: #e9ecf1;
-  --row-hover: #d9dce1;
-  --row-selected: #c7cacf;
-  --border: #c7cacf;
-  --text: #282018;
-  --muted: #47494d;
-}
-[data-theme='charcoal'][data-mode='light'] {
-  --nav-rail: #c0c0c0;
-  --rail-hover: #b2b2b2;
-  --rail-active: #a3a3a3;
-  --panel: #cbcbcb;
-  --row-hover: #bcbcbc;
-  --row-selected: #adadad;
-  --border: #aaaaaa;
-  --text: #171717;
-  --muted: #414141;
-}
-[data-theme='gruvbox'][data-mode='light'] {
-  --nav-rail: #e4dab1;
-  --rail-hover: #d5cba2;
-  --rail-active: #c4ba92;
-  --panel: #efe6bc;
-  --row-hover: #e0d6ad;
-  --row-selected: #cec49c;
-  --border: #cec49b;
-  --text: #282828;
-  --muted: #594f47;
-}
-[data-theme='solarized'][data-mode='light'] {
-  --nav-rail: #e7dfc6;
-  --rail-hover: #d7d0b6;
-  --rail-active: #c6bfa6;
-  --panel: #f3ebd1;
-  --row-hover: #e3dbc2;
-  --row-selected: #d1c9b0;
-  --border: #d1c9b0;
-  --text: #42585f;
-  --muted: #42585f;
-}
-[data-theme='dracula'][data-mode='light'] {
-  --nav-rail: #e9e4d0;
-  --rail-hover: #d9d4c1;
-  --rail-active: #c8c3b0;
-  --panel: #f5f0db;
-  --row-hover: #e4dfcb;
-  --row-selected: #d3ceba;
-  --border: #d3ceba;
-  --text: #1f1f1f;
-  --muted: #5c573c;
-}
-[data-theme='nord'][data-mode='light'] {
-  --nav-rail: #d2d9e5;
-  --rail-hover: #c3cad6;
-  --rail-active: #b3b9c5;
-  --panel: #dde4f0;
-  --row-hover: #ced4e0;
-  --row-selected: #bcc3cf;
-  --border: #bcc2ce;
-  --text: #2e3440;
-  --muted: #485064;
-}
-[data-theme='monokai'][data-mode='light'] {
-  --nav-rail: #e6e4d1;
-  --rail-hover: #d6d4c2;
-  --rail-active: #c5c3b1;
-  --panel: #f1efdc;
-  --row-hover: #e0decb;
-  --row-selected: #cfcdbb;
-  --border: #cfcdba;
-  --text: #272822;
-  --muted: #5a5744;
-}
-[data-theme='onedark'][data-mode='light'] {
-  --nav-rail: #e3e3e5;
-  --rail-hover: #d3d3d5;
-  --rail-active: #c2c2c4;
-  --panel: #eeeef0;
-  --row-hover: #dddddf;
-  --row-selected: #ccccce;
-  --border: #ccccce;
-  --text: #383a42;
-  --muted: #535661;
-}
-/* END generated layout colours */
 /* The selection colour, as a property so that a highlight meant to read as
    selected text (the title bar search's matches, .tbs-mark) uses the same one. */
 :root {
@@ -3186,62 +2121,222 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   cursor: pointer;
   text-decoration: underline;
 }
-/* The two-tone picker's popover (TwoTonePicker.tsx), placed below its title
-   bar button by inline top/right. The backdrop under it only catches the
-   click that closes it, so the window stays visible as the preview. */
+/* The theme popover (TwoTonePicker.tsx), placed below its title bar button by
+   popoverPlace's inline left, top and size. The backdrop under it only catches the click that closes
+   it, so the window stays visible as the preview. */
 .two-tone-backdrop {
   position: fixed;
   inset: 0;
   z-index: 10000;
 }
-.two-tone-popover {
-  width: 300px;
-}
-.two-tone-base {
+/* The mode switch in the theme popover's head (ModeSwitch in
+   TwoTonePicker.tsx): Light, a switch whose knob shows the current mode's
+   icon, Dark. */
+.mode-switch {
   display: flex;
   align-items: center;
-  gap: 10px;
-  margin-bottom: 12px;
-  cursor: pointer;
+  gap: 6px;
+  font-size: 11px;
+  font-weight: 400;
 }
-.two-tone-base input {
-  flex: 0 0 auto;
-  width: 40px;
-  height: 28px;
+.mode-switch-name {
   padding: 0;
+  border: none;
+  background: none;
+  color: var(--muted);
+  font: inherit;
+}
+.mode-switch-name.current,
+.mode-switch-name:hover {
+  color: var(--text);
+  border-color: transparent; /* the global button:hover paints an accent one */
+}
+.mode-switch-track {
+  position: relative;
+  width: 40px;
+  height: 22px;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 11px;
+  background: var(--panel2);
+}
+.mode-switch-track:hover {
+  border-color: var(--border);
+}
+.mode-switch-knob {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  display: grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--accent);
+  /* --bg on an accent fill meets 4.5:1 in every palette; white does not. */
+  color: var(--bg);
+  transition: transform 120ms ease-out;
+}
+.mode-switch-track.on .mode-switch-knob {
+  transform: translateX(18px);
+}
+.mode-switch-knob svg {
+  width: 11px;
+  height: 11px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .mode-switch-knob {
+    transition: none;
+  }
+}
+.two-tone-popover {
+  /* Placed and sized by popoverPlace in TwoTonePicker.tsx. */
+  overflow-y: auto;
+}
+/* The popover's head: the title with the mode switch beside it, and the
+   close button at the right. */
+.two-tone-popover-head {
+  align-items: center;
+}
+.two-tone-popover-title {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+/* The theme's controls (ThemeControls in TwoTonePicker.tsx), in that popover
+   and under Configuration → Fonts and theme. */
+.theme-controls {
+  max-width: 420px;
+}
+/* The theme controls' Presets and Custom tabs, drawn as the project
+   sidebar's tabs (.project-tabs). */
+.theme-tabs {
+  margin: 0 0 12px;
+}
+/* In the popover, the tabs' bottom border runs to the popover's sides: the
+   negative margin cancels the popover's 14px padding (.usage-popover), and
+   the padding keeps the tabs where they were. */
+.two-tone-popover .theme-tabs {
+  margin: 0 -14px 12px;
+  padding: 0 17px;
+}
+.theme-presets {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+/* One section of presets (THEME_GROUPS in themes.ts): its name on a line of
+   its own, then the chips. */
+.theme-preset-group {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.theme-preset-group-label {
+  flex-basis: 100%;
+  font-size: 11px;
+  color: var(--muted);
+}
+.theme-preset {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 8px;
   border: 1px solid var(--border);
   border-radius: 6px;
   background: none;
-  cursor: pointer;
+  color: var(--muted);
+  font-size: 12px;
 }
-.two-tone-base > span {
+.theme-preset:hover {
+  color: var(--text);
+  border-color: var(--border); /* the global button:hover paints an accent one */
+}
+.theme-preset.selected {
+  background: var(--row-selected);
+  border-color: var(--accent);
+  color: var(--text);
+}
+/* The stored custom palette, drawn once there is one: dashed, as it is not
+   a preset. */
+.theme-preset-custom {
+  border-style: dashed;
+}
+.two-tone-base {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+.two-tone-base-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.two-tone-base-head > span {
   display: flex;
   flex-direction: column;
   gap: 2px;
 }
-.two-tone-note {
-  color: var(--muted);
-  font-size: 11px;
+.two-tone-hex {
+  width: 80px;
+  padding: 3px 6px;
+  font-family: var(--font-mono);
+  font-size: 12px;
 }
-/* The main content's lightness (its tone, CIELAB L*) and colour (its share of
-   the base colour's chroma), between the base colour and the harmonies. */
-.two-tone-sliders {
+/* The rail colour picker (RailColourPicker.tsx): a hue and saturation wheel,
+   a canvas painted at a few cells per side and scaled up smoothly, with a
+   marker over the current colour, and the depth slider. */
+.rail-picker {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+}
+.rail-picker-wheel {
+  position: relative;
+}
+.rail-picker canvas {
+  display: block;
+  cursor: crosshair;
+  touch-action: none;
+}
+.rail-picker-wheel canvas {
+  width: 170px;
+  height: 170px;
+  border-radius: 50%;
+}
+/* The lines from the centre to the base colour and to the harmony's colour. */
+.rail-picker-harmony {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+.rail-picker-harmony line {
+  stroke: #fff;
+  stroke-width: 0.8;
+  opacity: 0.7;
+}
+/* Each marker is filled with its colour (RailColourPicker.tsx); the base
+   colour's is the larger, with a solid border, the harmony's smaller with a
+   dashed one. */
+.rail-picker-pointer.rail-picker-second {
+  width: 14px;
+  height: 14px;
+  border-style: dashed;
+}
+.rail-picker-depth {
   display: grid;
   grid-template-columns: auto 1fr auto;
   align-items: center;
-  gap: 6px 10px;
-  margin-bottom: 12px;
+  gap: 10px;
+  width: 100%;
 }
-.two-tone-sliders-head {
-  grid-column: 1 / -1;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-.two-tone-sliders label {
-  display: contents;
-}
-.two-tone-sliders input {
+.rail-picker-depth input {
   min-width: 0;
   /* the app's global text-input box (padding, height, border) does not
      apply to a range input */
@@ -3252,6 +2347,20 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   background: none;
   accent-color: var(--accent);
 }
+.rail-picker-pointer {
+  position: absolute;
+  width: 20px;
+  height: 20px;
+  border: 2px solid #fff;
+  border-radius: 50%;
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.6);
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+}
+.two-tone-note {
+  color: var(--muted);
+  font-size: 11px;
+}
 .two-tone-value {
   flex: 0 0 auto;
   width: 30px;
@@ -3260,32 +2369,44 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   font-size: 11px;
   font-variant-numeric: tabular-nums;
 }
+/* The colour harmonies (ThemeControls): a row of icons, each drawing its
+   harmony as the wheel shows it, with its turn of the hue under it. */
+.two-tone-harmonies-head {
+  margin-bottom: 6px;
+  color: var(--text);
+}
+.two-tone-harmonies-head > span {
+  color: var(--muted);
+}
 .two-tone-harmonies {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
+  display: grid;
+  grid-template-columns: repeat(8, 1fr);
+  gap: 3px;
 }
 .two-tone-harmony {
   display: flex;
+  flex-direction: column;
   align-items: center;
-  gap: 10px;
-  padding: 5px 8px;
-  border: 1px solid transparent;
+  gap: 2px;
+  padding: 5px 0 3px;
+  border: 1px solid var(--border);
   border-radius: 6px;
   background: none;
-  color: var(--text);
-  font-size: 12px;
-  text-align: left;
+  color: var(--muted);
 }
-.two-tone-harmony .two-tone-note {
-  margin-left: auto;
+.two-tone-harmony-angle {
+  font-size: 9px;
+  font-variant-numeric: tabular-nums;
 }
 .two-tone-harmony:hover {
   background: var(--row-hover);
-  border-color: transparent; /* the global button:hover paints an accent one */
+  border-color: var(--border); /* the global button:hover paints an accent one */
+  color: var(--text);
 }
 .two-tone-harmony.selected {
   background: var(--row-selected);
+  border-color: var(--accent);
+  color: var(--text);
 }
 .two-tone-swatches {
   display: flex;
@@ -3299,18 +2420,11 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
 .two-tone-swatches > span + span {
   margin-left: -4px;
 }
-.two-tone-foot {
-  justify-content: space-between;
-  gap: 8px;
-}
-.two-tone-foot button {
-  flex: 0 0 auto;
-  font-size: 11px;
-}
 .two-tone-failures {
-  margin: 0;
+  margin: 10px 0 0;
   padding-left: 14px;
   color: var(--text);
+  font-size: 11px;
 }
 .usage-popover-foot {
   margin-top: 10px;
@@ -4088,43 +3202,6 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   background: var(--panel2);
   border-color: var(--accent);
   color: var(--text);
-}
-/* Theme picker — like the density row, but each button carries a hue swatch. */
-.theme-row {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-  margin: 4px 0 10px;
-}
-.theme-btn {
-  flex: 1 1 calc(33.33% - 4px);
-  min-width: 90px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  background: none;
-  border: 1px solid var(--border);
-  color: var(--muted);
-  font-size: 11px;
-  padding: 5px 0;
-  border-radius: 5px;
-  cursor: pointer;
-}
-.theme-btn:hover {
-  color: var(--text);
-}
-.theme-btn.active {
-  background: var(--panel2);
-  border-color: var(--accent);
-  color: var(--text);
-}
-.theme-swatch {
-  width: 12px;
-  height: 12px;
-  border-radius: 50%;
-  border: 1px solid rgba(255, 255, 255, 0.25);
-  flex: 0 0 auto;
 }
 .task-list {
   list-style: none;
