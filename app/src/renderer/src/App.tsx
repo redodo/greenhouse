@@ -56,6 +56,7 @@ import { ContextMenu, type ContextMenuItem } from './context-menu';
 import ConfirmDialog from './confirm-dialog';
 import ProjectDeleteConfirm from './project-delete';
 import { useActionError } from './action-error';
+import { startLiveView } from './LiveView';
 import { useCollapsedSections } from './collapsed-sections';
 
 // Everything the window doesn't show *as it opens* is its own chunk, so what the
@@ -305,14 +306,14 @@ function RequestName({ task }: { task: Task }): React.ReactElement {
 // freeze. Opening the row comes next, the way a browser's own menu opens a link
 // first — it's the same popout Ctrl/⌘- or middle-click already does.
 //
-// Opening the request's Live Revision comes directly after that popout, as the
-// second way of opening a window on this request: it builds this request's own
-// commit and serves it in a window (LiveRevision.tsx), which is the one item
+// Opening the request's live view comes directly after that popout, as the
+// second way of opening a window on this request: it runs the project's dev
+// command over the agent's working tree (LiveView.tsx), which is the one item
 // here that shows the human the work rather than administering it. It is in the
-// menu only when the orchestrator says this revision has a
-// `.greenhouse/live-revision/Containerfile` to build — `live` below, which the
-// menu waits for before it opens (see openRowMenu) — so on most projects the
-// menu reads as it always did.
+// menu only when the orchestrator says the live view can be opened (the project
+// has a `.greenhouse/live-view.json`, and a Wayland desktop if it asks for a
+// window). That is `live` below, which the menu waits for before it opens (see
+// openRowMenu), so on most projects the menu reads as it always did.
 //
 // Then the unread flag, the row's whole state, what bolds the title and lights
 // the project up in the rail. Rename comes after
@@ -328,6 +329,7 @@ function rowMenuItems(
   ask: (kind: 'delete' | 'abandon', taskId: string) => void,
   rename: (taskId: string) => void,
   live: boolean,
+  report: (what: string, error: unknown) => void,
 ): ContextMenuItem[] {
   const hasAgent = !isResolved(t) && !isAbandoned(t);
   const resumable = hasAgent && !!t.paused;
@@ -344,10 +346,10 @@ function rowMenuItems(
   });
   if (live)
     items.push({
-      title: 'Open Live Revision',
+      title: 'Open live view',
       icon: <LiveRevisionIcon />,
       accel: 'l',
-      onClick: () => window.api.openLiveRevision({ kind: 'task', taskId: t.id }, t.title || t.id),
+      onClick: () => void startLiveView(t.id).catch((e) => report('Opening the live view', e)),
     });
   items.push(
     // Resume has taken 'r' whenever it's here, so the unread flag falls back to
@@ -1589,17 +1591,17 @@ export default function App({ projectId }: { projectId?: string }): React.ReactE
   const openRowMenu = useCallback((id: string, e: React.MouseEvent) => {
     e.preventDefault(); // and so the main process's native menu stays away
     const at = { taskId: id, x: e.clientX, y: e.clientY };
-    // Whether this request has a Live Revision to open decides one of the
-    // menu's items, and the answer is one `git cat-file` away in the orchestrator
-    // (liveRevisionAvailability), so the menu opens once it is known rather than
+    // Whether this request has a live view to open decides one of the menu's
+    // items, and the answer is one `git show` away in the orchestrator
+    // (liveViewAvailability), so the menu opens once it is known rather than
     // growing an item under the pointer a moment later: ContextMenu measures
     // itself to stay on screen as it mounts and never again, so an item arriving
     // afterwards would both move every other item down and leave a menu opened
     // near the bottom edge hanging off it. A server that has died rejects at
     // once, and the menu opens as it always did.
     window.api
-      .liveRevisionAvailability({ kind: 'task', taskId: id })
-      .then((s) => setRowMenu({ ...at, live: !!s?.available }))
+      .liveViewAvailability(id)
+      .then((s) => setRowMenu({ ...at, live: !!s?.available && s.phase !== 'live' && s.phase !== 'preparing' }))
       .catch(() => setRowMenu({ ...at, live: false }));
   }, []);
   const closeRowMenu = useCallback(() => setRowMenu(null), []);
@@ -2480,7 +2482,7 @@ export default function App({ projectId }: { projectId?: string }): React.ReactE
           x={rowMenu.x}
           y={rowMenu.y}
           onClose={closeRowMenu}
-          items={rowMenuItems(tasks[rowMenu.taskId], askRowConfirm, startRename, rowMenu.live)}
+          items={rowMenuItems(tasks[rowMenu.taskId], askRowConfirm, startRename, rowMenu.live, failure.report)}
         />
       )}
 

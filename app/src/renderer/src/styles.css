@@ -5254,6 +5254,47 @@ body:has(.layout):not(:has(.nav-rail))::after {
   opacity: 0.5;
   cursor: default;
 }
+/* A request's live view (LiveView.tsx). While it prepares, the button holds the
+   spinner and stays at full strength: it is busy, not unavailable. */
+.live-view-btn[aria-busy='true']:disabled {
+  opacity: 1;
+}
+.live-view-btn .spinner {
+  margin-left: 0;
+}
+.live-view-btn.failed {
+  color: var(--status-error);
+}
+/* While it is open: the button and its close button as one control, the close
+   half attached on the right the way a split button's menu half is. */
+.live-view-group {
+  display: inline-flex;
+  align-items: stretch;
+}
+.live-view-group .live-view-btn {
+  border-top-right-radius: 0;
+  border-bottom-right-radius: 0;
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.live-view-group .live-view-btn:disabled {
+  opacity: 1;
+}
+.live-view-close {
+  font-size: 13px;
+  line-height: 1;
+  padding: 4px 8px;
+  border-top-left-radius: 0;
+  border-bottom-left-radius: 0;
+  margin-left: -1px;
+  border-color: var(--accent);
+}
+.live-view-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: currentColor;
+}
 /* On the PR page the subhead is a plain row of badges, so the group needs the
    same push it gets in a request header. */
 .detail-subhead .header-actions {

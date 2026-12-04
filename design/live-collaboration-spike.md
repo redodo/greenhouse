@@ -1,9 +1,27 @@
 # Spike: live collaboration
 
-**Status: investigated, nothing built.** One question was settled in review:
-the program runs in the request's task container (§2). §6 lists the decisions
-that remain. Every number below comes from a prototype that ran in a task
-container; §8 says how to reproduce it.
+**Status: built as the request's Live view.** The rest of this document is the
+investigation that led there; where it and the code differ,
+`orchestrator/src/live-view.ts` and `app/src/renderer/src/LiveView.tsx` are the
+current behavior. What the review settled, and where it is now:
+
+| Settled in review | Where it is now |
+| --- | --- |
+| The program runs in the request's task container (§2) | `LiveViewManager` runs the command with `podman exec` in the agent's namespace, from `/workspace/repo` |
+| A project says what its live view is: a Wayland window or a web server | `.greenhouse/live-view.json`, `{ "command", "display": "wayland" }` or `{ "command", "port", "path" }`, read from the base tip with the local overlay winning (`Orchestrator#liveViewConfig`) |
+| The program's windows are ordinary windows on the human's desktop, as a Live Revision's are, and it can open as many as it needs | a waypipe relay in its own container (`greenhouse-live-view-relay:1`, `--userns keep-id`, no network, no capabilities) holds the desktop socket and creates a socket of its own in `<workspace>/.live-view/`, which the task container already mounts at `/workspace` (§6 decision 1: no new mount, works for running containers). The desktop draws, moves and resizes the windows and keeps the program to its own. cage, which §3 and §4 measure, is not used: it makes the program one maximized client inside one undecorated window that the program can neither move, resize nor round, and what it was for, the agent's screenshots and input, was not built |
+| A web server opens in the browser, with no window of Greenhouse's | a loopback host port whose connections are forwarded with `podman exec -i` into the task container; the button opens the page once it answers |
+| The button shows a loader while preparing, says when it is open, and has a close button | `LiveViewButton`; preparing ends when the program has connected through the relay (`relayHasClient`) or the page answers |
+| Quitting the program closes the view; the close button closes either kind | an exit with code 0 that the agent did not ask for ends the loop, which is what a desktop program does when its window is closed, and the manager stops the relay |
+| The task container is not frozen while the view is open | `Orchestrator#holdThaw`, shared with the human's terminal |
+| The agent restarts the program itself | the command runs in a loop; the agent creates `/tmp/greenhouse-live-view.restart` and ends the process group in `/tmp/greenhouse-live-view.pid`, as `prompts/subprompts/live-view.njk` tells it, and the loop starts it again. A failed exit starts it again too |
+| No more Live Revisions on requests | the request header and row menu offer the live view; the Codebase tab and pull requests keep their Live Revision |
+| Unavailable where it cannot work | a window needs a Wayland desktop (`desktopSockets`); the button is disabled with the reason |
+
+Not built: the agent's own screenshots of and input into the window (§3; they
+need protocols the human's compositor refuses, which is what cage was measured
+for), sound for a window, and GPU buffers through the relay (it runs with
+`--no-gpu`, so the program draws in shared memory).
 
 Written in response to the request:
 
@@ -16,7 +34,9 @@ Read [`live-revision-spike.md`](./live-revision-spike.md) and
 runs an image labelled `greenhouse.live-revision.display=wayland` as a window on
 the human's desktop.
 
-![A live session: which process talks to which](./live-collaboration.svg)
+![A request's live view, from the sandbox's side](./live-view-sandbox.svg)
+
+![A request's live view, contract by contract](./live-view-contracts.svg)
 
 ---
 

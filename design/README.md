@@ -169,8 +169,9 @@ human and the agent use together while the agent works: the agent runs it in
 its own container over its own clone, drawing into a nested compositor that is
 one window on the human's Wayland desktop; an edit visible 140 ms later, a
 restart in under 1.5s with the window kept open, and screenshots and input for
-the agent that the human's own compositor refuses; **investigated**, where the
-program runs settled in review, five decisions open in its §6).
+the agent that the human's own compositor refuses; **built** as the request's
+Live view, which replaced its Live Revision, with the program's windows relayed
+to the desktop rather than nested, see its status table).
 
 ---
 

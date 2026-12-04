@@ -36,7 +36,7 @@ import {
 } from './request-derived';
 import { TaskSuggestionStrip } from './TaskSuggestion';
 import { Markdown } from './markdown';
-import { LiveRevisionButton } from './LiveRevision';
+import { LiveViewButton } from './LiveView';
 import { BranchIcon, CommitIcon, IntegratedIcon } from './icons';
 import { splitAttachments, useAttachments } from './attachments';
 import { useStickyHead } from './sticky-head';
@@ -932,12 +932,6 @@ export default function RequestDetail({
   // Memoized so ReviewView's data-fetch effects — and the sheet sources it hands
   // down — don't re-trigger on every unrelated re-render of this header.
   const reviewSource = useMemo(() => ({ kind: 'task' as const, taskId: task.id }), [task.id]);
-  // Same triple, for the header's Live Revision button. Its own memo because that
-  // union is a different one (it reaches the Codebase tab, which is no review) and
-  // because re-identifying it would re-run the availability check. What that check
-  // *should* run again for is the request reaching a new commit, which is why the
-  // button is also given `task.head_commit`.
-  const liveRevisionSource = useMemo(() => ({ kind: 'task' as const, taskId: task.id }), [task.id]);
   const [commitView, setCommitView] = useState('ALL'); // 'ALL' | commit sha
   const [meta, setMeta] = useState<ReviewMeta | null>(null); // tab badges
   // The commits still on the branch's final chain — used to hide commits a later
@@ -1637,15 +1631,11 @@ export default function RequestDetail({
           </div>
           {/* The two container actions, grouped so `.terminal-btn`'s
               margin-left:auto belongs to the group rather than to whichever of
-              them happens to render first (a Live Revision button stays visible
+              them happens to render first (the Live view button stays visible
               and disabled where the Terminal one returns null). */}
           <span className="header-actions">
             <TerminalButton task={task} onError={failure.report} />
-            <LiveRevisionButton
-              source={liveRevisionSource}
-              label={task.title || task.id}
-              revision={task.head_commit}
-            />
+            <LiveViewButton task={task} onError={failure.report} />
           </span>
           <AbandonMenu
             task={task}

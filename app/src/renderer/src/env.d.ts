@@ -69,7 +69,7 @@ export type ClaudeUpdateStatus = {
 // ours and is not listed.
 export type RunningContainer = {
   name: string;
-  kind: 'agent' | 'lsp' | 'live-revision' | 'demo';
+  kind: 'agent' | 'lsp' | 'live-revision' | 'live-view' | 'demo';
   // What it is for in the human's words: a request's title, a revision, '#12'.
   // Null when this install no longer holds the row behind it.
   label: string | null;
@@ -500,6 +500,25 @@ export type LiveRevisionStatus = {
   error?: string | null;
   /** The image is labelled to run on the human's desktop rather than be served at `url`. */
   display?: boolean;
+};
+
+// A request's live view (orchestrator/src/live-view.ts): the project's dev
+// command run in the request's container, as a window on the desktop
+// (`kind: 'wayland'`) or a page at `url` (`kind: 'web'`).
+export type LiveViewStatus = {
+  taskId: string;
+  phase: 'idle' | 'preparing' | 'live' | 'error';
+  kind: 'wayland' | 'web' | null;
+  url: string | null;
+  error: string | null;
+};
+
+export type LiveViewAvailability = LiveViewStatus & {
+  available: boolean;
+  /** Why it can't be opened: what the disabled button's tooltip says. */
+  reason: string | null;
+  /** live-view.json came from the human's local configuration, not the repo. */
+  local: boolean;
 };
 
 // One request the title bar's search box found (orchestrator/src/request-search.ts
@@ -1139,6 +1158,9 @@ declare global {
       liveRevisionAvailability(source: LiveRevisionSource): Promise<LiveRevisionStatus>;
       launchLiveRevision(source: LiveRevisionSource): Promise<{ url: string | null; hostPort: number; display: boolean }>;
       closeLiveRevision(source: LiveRevisionSource): Promise<{ key: string }>;
+      liveViewAvailability(taskId: string): Promise<LiveViewAvailability>;
+      openLiveView(taskId: string): Promise<LiveViewStatus>;
+      closeLiveView(taskId: string): Promise<LiveViewStatus>;
       createTaskFromSuggestion(suggestionId: string): Promise<string>;
       setTaskSuggestionDismissed(suggestionId: string, dismissed: boolean): Promise<void>;
       openExternal(url: string): Promise<boolean>;

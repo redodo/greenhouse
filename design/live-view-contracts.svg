@@ -1,0 +1,85 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1180" height="1046" viewBox="0 0 1180 1046" font-family="-apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif">
+  <defs>
+    <marker id="mb" markerWidth="10" markerHeight="10" refX="8" refY="3" orient="auto" markerUnits="strokeWidth"><path d="M0,0 L8,3 L0,6 Z" fill="#7cb8f0"/></marker>
+    <marker id="mg" markerWidth="10" markerHeight="10" refX="8" refY="3" orient="auto" markerUnits="strokeWidth"><path d="M0,0 L8,3 L0,6 Z" fill="#b9c3cf"/></marker>
+    <style>
+      .title { font-size: 20px; font-weight: 700; fill: #e6ebf1; }
+      .sub { font-size: 12px; fill: #9aa5b4; }
+      .who { font-size: 13px; font-weight: 700; fill: #e6ebf1; }
+      .sm { font-size: 11px; fill: #9aa5b4; }
+      .sec { font-size: 12.5px; font-weight: 700; }
+      .tb { font-size: 11.5px; fill: #9fcaf5; stroke: #14181d; stroke-width: 4px; paint-order: stroke; }
+      .tg { font-size: 11.5px; fill: #c3ccd6; stroke: #14181d; stroke-width: 4px; paint-order: stroke; }
+    </style>
+  </defs>
+  <rect width="1180" height="1046" fill="#14181d"/>
+  <text x="30" y="38" class="title">A request's live view, contract by contract</text>
+  <text x="30" y="58" class="sub">Each band is one contract and says which. Blue: app and orchestrator messages (solid a call, dashed an answer or event).</text>
+  <text x="30" y="74" class="sub">Grey: the orchestrator, the containers and the agent. A small box on a lifeline is a step that party takes by itself.</text>
+    <rect x="170" y="90" width="160" height="44" rx="7" fill="#1f2731" stroke="#7d8a99" stroke-width="1.4"/>
+  <text x="250" y="109" class="who" text-anchor="middle">Human and app</text>
+  <text x="250" y="125" class="sm" text-anchor="middle">LiveViewButton</text>
+  <line x1="250" y1="134" x2="250" y2="1036" stroke="#4a5563" stroke-width="1.2" stroke-dasharray="3 4"/>
+  <rect x="400" y="90" width="160" height="44" rx="7" fill="#1f2731" stroke="#7d8a99" stroke-width="1.4"/>
+  <text x="480" y="109" class="who" text-anchor="middle">Orchestrator</text>
+  <text x="480" y="125" class="sm" text-anchor="middle">LiveViewManager</text>
+  <line x1="480" y1="134" x2="480" y2="1036" stroke="#4a5563" stroke-width="1.2" stroke-dasharray="3 4"/>
+  <rect x="610" y="90" width="160" height="44" rx="7" fill="#1f2731" stroke="#7d8a99" stroke-width="1.4"/>
+  <text x="690" y="109" class="who" text-anchor="middle">Relay container</text>
+  <text x="690" y="125" class="sm" text-anchor="middle">window only</text>
+  <line x1="690" y1="134" x2="690" y2="1036" stroke="#4a5563" stroke-width="1.2" stroke-dasharray="3 4"/>
+  <rect x="810" y="90" width="160" height="44" rx="7" fill="#1f2731" stroke="#7d8a99" stroke-width="1.4"/>
+  <text x="890" y="109" class="who" text-anchor="middle">Task container</text>
+  <text x="890" y="125" class="sm" text-anchor="middle">loop and program</text>
+  <line x1="890" y1="134" x2="890" y2="1036" stroke="#4a5563" stroke-width="1.2" stroke-dasharray="3 4"/>
+  <rect x="1000" y="90" width="160" height="44" rx="7" fill="#1f2731" stroke="#7d8a99" stroke-width="1.4"/>
+  <text x="1080" y="109" class="who" text-anchor="middle">Agent</text>
+  <text x="1080" y="125" class="sm" text-anchor="middle">its CLI</text>
+  <line x1="1080" y1="134" x2="1080" y2="1036" stroke="#4a5563" stroke-width="1.2" stroke-dasharray="3 4"/>
+    <rect x="20" y="150" width="1140" height="26" rx="5" fill="#3a2f1c"/>
+  <text x="32" y="167" class="sec" fill="#f0c27f">Project contract: .greenhouse/live-view.json</text>
+  <rect x="474" y="188" width="12" height="18" fill="#2b3440" stroke="#b9c3cf" stroke-width="1"/>
+  <text x="494" y="202" class="tg" text-anchor="start">reads it at the base tip, local overlay first: {command, "display": "wayland"} or {command, port, path}</text>
+  <rect x="20" y="234" width="1140" height="26" rx="5" fill="#1c2a3a"/>
+  <text x="32" y="251" class="sec" fill="#9fcaf5">App and orchestrator protocol (orchestrator commands and the live_view:status event)</text>
+  <line x1="250" y1="284" x2="472" y2="284" stroke="#7cb8f0" stroke-width="1.6" marker-end="url(#mb)"/>
+  <text x="260" y="278" class="tb">liveViewAvailability(taskId)</text>
+  <line x1="480" y1="320" x2="258" y2="320" stroke="#7cb8f0" stroke-width="1.6" stroke-dasharray="6 4" marker-end="url(#mb)"/>
+  <text x="260" y="314" class="tb">{ available, reason, kind, local, phase }</text>
+  <line x1="250" y1="356" x2="472" y2="356" stroke="#7cb8f0" stroke-width="1.6" marker-end="url(#mb)"/>
+  <text x="260" y="350" class="tb">openLiveView(taskId)</text>
+  <rect x="474" y="380" width="12" height="18" fill="#2b3440" stroke="#b9c3cf" stroke-width="1"/>
+  <text x="494" y="394" class="tg" text-anchor="start">holdThaw: the container is thawed and not frozen at turn end</text>
+  <line x1="480" y1="426" x2="258" y2="426" stroke="#7cb8f0" stroke-width="1.6" stroke-dasharray="6 4" marker-end="url(#mb)"/>
+  <text x="260" y="420" class="tb">live_view:status  preparing  (button shows the loader)</text>
+  <line x1="480" y1="462" x2="682" y2="462" stroke="#b9c3cf" stroke-width="1.6" marker-end="url(#mg)"/>
+  <text x="490" y="456" class="tg">podman run the waypipe relay with the desktop socket (window only)</text>
+  <line x1="480" y1="498" x2="882" y2="498" stroke="#b9c3cf" stroke-width="1.6" marker-end="url(#mg)"/>
+  <text x="490" y="492" class="tg">podman exec: the loop runs the command in the agent namespace</text>
+  <line x1="480" y1="534" x2="682" y2="534" stroke="#b9c3cf" stroke-width="1.6" marker-end="url(#mg)"/>
+  <text x="490" y="528" class="tg">poll: a program has connected (window)</text>
+  <line x1="480" y1="570" x2="882" y2="570" stroke="#b9c3cf" stroke-width="1.6" marker-end="url(#mg)"/>
+  <text x="490" y="564" class="tg">or: HTTP through the forwarded port answers (web)</text>
+  <line x1="480" y1="606" x2="258" y2="606" stroke="#7cb8f0" stroke-width="1.6" stroke-dasharray="6 4" marker-end="url(#mb)"/>
+  <text x="260" y="600" class="tb">live_view:status  live, url; app opens url in the browser (web)</text>
+  <rect x="20" y="642" width="1140" height="26" rx="5" fill="#1f3326"/>
+  <text x="32" y="659" class="sec" fill="#a8dcb5">Agent contract: the turn prompt (prompts/subprompts/live-view.njk)</text>
+  <line x1="480" y1="692" x2="1072" y2="692" stroke="#b9c3cf" stroke-width="1.6" marker-end="url(#mg)"/>
+  <text x="490" y="686" class="tg">prompt says: command, pid file, how to restart</text>
+  <line x1="1080" y1="728" x2="898" y2="728" stroke="#b9c3cf" stroke-width="1.6" marker-end="url(#mg)"/>
+  <text x="900" y="722" class="tg">touch the restart file, kill -TERM -&lt;pgid&gt;</text>
+  <rect x="884" y="752" width="12" height="18" fill="#2b3440" stroke="#b9c3cf" stroke-width="1"/>
+  <text x="876" y="766" class="tg" text-anchor="end">the loop starts the command again; its windows close and reopen</text>
+  <rect x="20" y="798" width="1140" height="26" rx="5" fill="#2a2430"/>
+  <text x="32" y="815" class="sec" fill="#d2b8e8">Closing</text>
+  <line x1="250" y1="848" x2="472" y2="848" stroke="#7cb8f0" stroke-width="1.6" marker-end="url(#mb)"/>
+  <text x="260" y="842" class="tb">closeLiveView(taskId), or the program exits with code 0 (its window closed)</text>
+  <line x1="480" y1="884" x2="882" y2="884" stroke="#b9c3cf" stroke-width="1.6" marker-end="url(#mg)"/>
+  <text x="490" y="878" class="tg">stop script: touch the stop file, end the process group</text>
+  <line x1="480" y1="920" x2="682" y2="920" stroke="#b9c3cf" stroke-width="1.6" marker-end="url(#mg)"/>
+  <text x="490" y="914" class="tg">podman rm</text>
+  <rect x="474" y="944" width="12" height="18" fill="#2b3440" stroke="#b9c3cf" stroke-width="1"/>
+  <text x="494" y="958" class="tg" text-anchor="start">releaseThaw: the container is frozen again if the request is idle</text>
+  <line x1="480" y1="990" x2="258" y2="990" stroke="#7cb8f0" stroke-width="1.6" stroke-dasharray="6 4" marker-end="url(#mb)"/>
+  <text x="260" y="984" class="tb">live_view:status  idle</text>
+</svg>

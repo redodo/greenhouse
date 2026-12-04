@@ -1,0 +1,4 @@
+{
+  "command": "bun install && cd app && HOME=/workspace/.live-view-home exec dbus-run-session -- node_modules/.bin/electron-vite dev --watch --noSandbox -- --ozone-platform=wayland",
+  "display": "wayland"
+}

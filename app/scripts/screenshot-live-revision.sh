@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Headless capture of the Live Revision launcher (design/live-revision-spike.md):
-# the two places a launch is asked for, and the window it opens — the build it
-# waits on and the running revision framed in it — the same Xvfb + Electron + CDP
+# the Codebase tab's button, and the window a launch opens (the build it waits
+# on and the running revision framed in it), the same Xvfb + Electron + CDP
 # way screenshot-terminal.sh captures the Terminal action.
 #
 # What the frame holds is real: this script builds a little project's
@@ -10,14 +10,11 @@
 # harness. No podman on the machine → the frame is skipped and the other states
 # are still captured.
 #
-# The launch is asked for on the app's page (which records what the press asked
-# the main process for, and fails unless it asked for a window) and captured on
-# the harness's `?window=1` page, which mounts the real window that press opens.
+# The launch is captured on the harness's `?window=1` page, which mounts the real
+# window a press opens. A request has a live view instead (screenshot-live-view.sh).
 #
 # Output ending in .gif is the launch sequence in that window (needs ffmpeg);
 # otherwise a PNG of the running state. Always also writes:
-#   <out>-header.png    the header, Live Revision beside Terminal
-#   <out>-menu.png      the row's right-click menu, which offers the same launch
 #   <out>-building.png  the window, with podman's own build log under the phase
 #   <out>-starting.png  the same box, continuing with the container's own output
 #   <out>-live.png      the revision running in the window
@@ -112,51 +109,10 @@ const out = process.env.OUTBASE;
 await run(async (page) => {
   await page.wait(900); // React mount + the stubbed listTasks/getTask round trip
   await page.setTheme();
-  await page.waitFor(`!!document.querySelector('.live-revision-btn')`, {
-    what: 'the request header’s Live Revision button',
-  });
+  await page.waitFor(`!!document.querySelector('.task-list .ti-title')`, { what: 'the request list' });
 
-  // 1. the button, where a request's own header carries it
-  await page.shot(`${out}-header.png`);
-
-  // 2. …and the same launch off the row itself, without opening the request:
-  //    the first item of its right-click menu, on a request the project can run.
-  const row = JSON.parse(
-    await page.evalJs(`(() => {
-      const r = document.querySelector('.task-list .ti-title').getBoundingClientRect();
-      return JSON.stringify({ x: r.left + r.width / 2, y: r.top + r.height / 2 });
-    })()`),
-  );
-  await page.rightClickAt(row.x, row.y);
-  await page.waitFor(`!!document.querySelector('.ctx-menu-pop')`, { what: 'the row’s menu' });
-  await page.wait(300); // the popover-in animation
-  // The launch sits directly under Open in new window (§5.3), the other item
-  // that opens a window on this request, and that pair is what this shot is of.
-  const lead = JSON.parse(
-    await page.evalJs(
-      `JSON.stringify([...document.querySelectorAll('.ctx-menu-pop .mm-item')]
-         .slice(0, 2).map((i) => i.innerText.trim()))`,
-    ),
-  );
-  if (lead[1] !== 'Open Live Revision') {
-    throw new Error(`the row menu does not offer the Live Revision under Open in new window: ${JSON.stringify(lead)}`);
-  }
-  await page.shot(`${out}-menu.png`, { clip: { x: 0, y: 0, width: 720, height: 320, scale: 2 } });
-  await page.pressEscape();
-  await page.wait(300);
-
-  // 3. pressing it asks the main process for a window, and frames nothing here
-  await page.clickSel('.live-revision-btn');
-  await page.wait(400);
-  const popouts = JSON.parse(await page.evalJs('JSON.stringify(window.popouts || [])'));
-  if (popouts.length !== 1 || !popouts[0].includes('a71f0c3d')) {
-    throw new Error(`the button did not ask for a window: ${JSON.stringify(popouts)}`);
-  }
-  const framedHere = await page.evalJs(`document.querySelector('.preview-modal') ? 'yes' : 'no'`);
-  if (framedHere === 'yes') throw new Error('the button framed the revision over the request');
-
-  // 4. the Codebase tab: the same button on a revision picker, disabled until
-  //    that picker names a revision
+  // 1. the Codebase tab: the button on a revision picker, disabled until that
+  //    picker names a revision (a request has a live view instead, LiveView.tsx)
   await page.evalJs(
     `[...document.querySelectorAll('.project-tab, .req-tab, button')].find(b => b.textContent.trim() === 'Codebase')?.click(), null`,
   );
@@ -166,7 +122,7 @@ await run(async (page) => {
   await page.wait(600);
   await page.shot(`${out}-codebase.png`);
 
-  // 5. and the timeouts that reclaim what a launch left behind
+  // 2. and the timeouts that reclaim what a launch left behind
   await page.clickSel('.rail-config');
   await page.waitFor(`!!document.querySelector('.config-nav')`, { what: 'the Configuration modal' });
   await page.evalJs(
@@ -179,7 +135,7 @@ await run(async (page) => {
   await page.wait(800);
   await page.shot(`${out}-settings.png`);
 
-  // 6. …and the window that press opens, which is where the launch actually
+  // 3. …and the window that press opens, which is where the launch actually
   //    happens: the build, the container's own start, and the revision itself.
   // The launch starts as the window mounts, so everything below is timed off
   // what is on screen rather than off a delay: the loader's three states each
@@ -212,7 +168,7 @@ await run(async (page) => {
   await page.wait(2000); // …and let the framed revision paint
   await page.shot(`${out}-live.png`);
 
-  // 7. The window is all frame: what it is showing is the title, and the one
+  // 4. The window is all frame: what it is showing is the title, and the one
   //    thing the header bar above the frame used to add is now a button in the
   //    strip (titlebar-action.ts).
   if (await page.evalJs(`document.querySelector('.preview-modal-head') ? 'yes' : 'no'`) === 'yes') {
@@ -249,7 +205,7 @@ EOF
 
 if [ "$MODE" = "gif" ]; then
   harness_gif "$FRAMEDIR" "$OUT" 24 1000
-  echo "wrote $OUT (+ ${OUTBASE}-header/-menu/-building/-starting/-live/-titlebar/-codebase/-settings.png)"
+  echo "wrote $OUT (+ ${OUTBASE}-building/-starting/-live/-titlebar/-codebase/-settings.png)"
 else
   cp "${OUTBASE}-live.png" "$OUT"
   echo "wrote $OUT (+ the other -*.png states)"

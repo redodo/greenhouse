@@ -29,7 +29,7 @@ const HOVER_POLL_MS = 3_000;
 // Rows are ordered by kind, agents first, since those are the containers doing
 // the work the human is waiting on. The icon at the head of each row states the
 // kind, so the list needs no headings to be read by kind.
-const KIND_ORDER = ['agent', 'lsp', 'live-revision', 'demo'] as const;
+const KIND_ORDER = ['agent', 'lsp', 'live-revision', 'live-view', 'demo'] as const;
 
 // The glyph and the words for each kind. The agent's is the robot head the
 // conversation timeline already marks the agent's own steps with, and a live
@@ -39,6 +39,9 @@ const KINDS: Record<RunningContainer['kind'], { icon: React.ComponentType; label
   agent: { icon: AgentIcon, label: 'Agent' },
   lsp: { icon: LspIcon, label: 'Language server' },
   'live-revision': { icon: LiveRevisionIcon, label: 'Live revision' },
+  // A request's live view runs in its task container; this row is the relay
+  // that connects its windows to the desktop (live-view.ts).
+  'live-view': { icon: LiveRevisionIcon, label: 'Live view' },
   demo: { icon: LiveRevisionIcon, label: 'Live demo' },
 };
 

@@ -22,6 +22,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { SideQuestionRow, TaskRow } from './rows.ts';
 import { AGENT_DISPLAY, AGENT_DISPLAY_SIZE, DESKTOP_BUS } from './agent-display.ts';
+import { LIVE_VIEW_PID_FILE, LIVE_VIEW_RESTART_FILE } from './live-view.ts';
 
 const TEMPLATE_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'prompts');
 
@@ -87,6 +88,9 @@ export type PromptExtra = {
   agentDisplay?: boolean;
   // "Give the agent a desktop": the display runs a GNOME session.
   agentDesktop?: boolean;
+  // The project's live view (live-view.ts), when it has one: the human can run
+  // this command in the agent's container at any time, and the agent restarts it.
+  liveView?: { command: string; kind: 'wayland' | 'web' } | null;
   uiMode?: string;
   additionalPrompt?: string;
   answers?: unknown;
@@ -130,6 +134,9 @@ export function buildPrompt(
     agentDisplaySize: AGENT_DISPLAY_SIZE,
     agentDesktop: !!(extra.agentDisplay && extra.agentDesktop),
     desktopBus: DESKTOP_BUS,
+    liveView: extra.liveView ?? null,
+    liveViewPidFile: LIVE_VIEW_PID_FILE,
+    liveViewRestartFile: LIVE_VIEW_RESTART_FILE,
     // The human's light/dark mode (Configuration → Fonts and theme,
     // `settings.mode`), read live per turn like the standing instructions. It's a
     // *nudge* about the artifacts a turn produces — screenshots, diagrams,

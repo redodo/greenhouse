@@ -35,7 +35,9 @@ const BLURB: Record<string, string> = {
   'checks.yaml':
     'The checks that run against each submission in the request’s own container. A list of `name` + `run` shell commands.',
   'live-revision':
-    'A directory: a standalone Containerfile (its own FROM and a CMD serving $LIVE_REVISION_PORT) plus anything it copies in. Builds the whole revision and serves it, for the Live Revision button on a request, a codebase revision or a pull request.',
+    'A directory: a standalone Containerfile (its own FROM and a CMD serving $LIVE_REVISION_PORT) plus anything it copies in. Builds the whole revision and serves it, for the Live Revision button on a codebase revision or a pull request.',
+  'live-view.json':
+    'The command a request’s Live view runs in its container over the agent’s working tree, and whether it opens a Wayland window (`"display": "wayland"`) or serves a page (`"port": 5173`).',
 };
 
 // What the row says about the layer that is winning, and what its folder holds.

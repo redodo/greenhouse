@@ -1,7 +1,7 @@
 // Right-clicking a request row (App.tsx's `rowMenu`/`rowMenuItems` +
 // context-menu.tsx): the menu offers Pause or Resume while there is an agent to
-// freeze, the popout, the request's Live Revision when the project has one to
-// build, the unread flag in whichever direction the row isn't
+// freeze, the popout, the request's live view when the project has one to
+// run, the unread flag in whichever direction the row isn't
 // already in, plus Rename (which turns the row's label into a text field, on a
 // draft as well as on a request that has started), plus Abandon and Delete —
 // both behind their confirmation — and closes on Escape, and while it is open the row it was opened on stays marked
@@ -38,7 +38,7 @@ const PROJECTS: Project[] = [
   makeProject({ id: 'p2', name: 'Project Two', host_gitdir: '/repo/p2', sort_order: 1 }),
 ];
 
-function installApi(tasks: Task[], opts: { liveRevision?: boolean } = {}) {
+function installApi(tasks: Task[], opts: { liveView?: boolean } = {}) {
   const markTaskRead = vi.fn().mockResolvedValue(undefined);
   const markTaskUnread = vi.fn().mockResolvedValue(undefined);
   const abandonTask = vi.fn().mockResolvedValue(undefined);
@@ -53,17 +53,27 @@ function installApi(tasks: Task[], opts: { liveRevision?: boolean } = {}) {
   const createDraft = vi.fn().mockResolvedValue('d2');
   const openProjectFolder = vi.fn().mockResolvedValue(true);
   const openProjectTerminal = vi.fn().mockResolvedValue(true);
-  const openLiveRevision = vi.fn();
   // What the orchestrator answers for the row the menu is opening on. Off by
-  // default, which is every project that commits no
-  // `.greenhouse/live-revision/Containerfile` — and so the menu every other test
-  // in this file expects.
-  const liveRevisionAvailability = vi.fn().mockResolvedValue({
-    key: 'task:t1',
-    available: !!opts.liveRevision,
-    reason: opts.liveRevision ? null : 'this project commits no .greenhouse/live-revision/Containerfile',
+  // default, which is every project that commits no `.greenhouse/live-view.json`,
+  // and so the menu every other test in this file expects.
+  const liveViewAvailability = vi.fn().mockResolvedValue({
+    taskId: 't1',
+    available: !!opts.liveView,
+    reason: opts.liveView ? null : 'this project has no .greenhouse/live-view.json',
     phase: 'idle',
+    kind: opts.liveView ? 'web' : null,
+    url: null,
+    error: null,
+    local: false,
   });
+  const openLiveView = vi.fn().mockResolvedValue({
+    taskId: 't1',
+    phase: 'live',
+    kind: 'web',
+    url: 'http://127.0.0.1:20000/',
+    error: null,
+  });
+  const openExternal = vi.fn().mockResolvedValue(true);
   const api: Record<string, (...a: any[]) => any> = {
     listTasks: vi.fn().mockResolvedValue(tasks),
     listProjects: vi.fn().mockResolvedValue(PROJECTS),
@@ -88,8 +98,9 @@ function installApi(tasks: Task[], opts: { liveRevision?: boolean } = {}) {
     createDraft,
     openProjectFolder,
     openProjectTerminal,
-    openLiveRevision,
-    liveRevisionAvailability,
+    liveViewAvailability,
+    openLiveView,
+    openExternal,
     onEvent: vi.fn().mockImplementation(() => () => {}),
   };
   (window as unknown as { api: typeof api }).api = new Proxy(api, {
@@ -113,8 +124,9 @@ function installApi(tasks: Task[], opts: { liveRevision?: boolean } = {}) {
     createDraft,
     openProjectFolder,
     openProjectTerminal,
-    openLiveRevision,
-    liveRevisionAvailability,
+    liveViewAvailability,
+    openLiveView,
+    openExternal,
   };
 }
 
@@ -157,26 +169,27 @@ describe('request row context menu', () => {
   // The item under the popout, on a request whose own revision the project knows
   // how to run (design/live-revision-spike.md §5.3). It opens the same window the
   // request header's Live Revision button does, without opening the request.
-  it('offers the Live Revision under the popout, and opens it in a window of its own', async () => {
-    const { openLiveRevision, liveRevisionAvailability } = installApi(
+  it('offers the live view under the popout, and opens its page in the browser once it answers', async () => {
+    const { openLiveView, liveViewAvailability, openExternal } = installApi(
       [makeTask({ id: 't1', project_id: 'p1', title: 'Fix the thing' })],
-      { liveRevision: true },
+      { liveView: true },
     );
     render(<App />);
     await waitFor(() => expect(rowTitle('Fix the thing')).toBeTruthy());
     await rightClick('Fix the thing');
-    expect(liveRevisionAvailability).toHaveBeenCalledWith({ kind: 'task', taskId: 't1' });
+    expect(liveViewAvailability).toHaveBeenCalledWith('t1');
     const items = screen.getAllByRole('menuitem');
-    expect(items.map((i) => i.textContent).slice(0, 2)).toEqual(['Open in new window', 'Open Live Revision']);
-    expect(items[1].querySelector('.mm-accel')?.textContent).toBe('L');
+    expect(items.map((i) => i.textContent).slice(0, 2)).toEqual(['Open in new window', 'Open live view']);
+    expect(items[1].querySelector('.mm-accel')?.textContent).toBe('l');
     act(() => {
       items[1].click();
     });
-    expect(openLiveRevision).toHaveBeenCalledWith({ kind: 'task', taskId: 't1' }, 'Fix the thing');
+    expect(openLiveView).toHaveBeenCalledWith('t1');
+    await waitFor(() => expect(openExternal).toHaveBeenCalledWith('http://127.0.0.1:20000/'));
     expect(screen.queryByRole('menu')).toBeNull();
   });
 
-  it('leaves it out when there is no Live Revision at that revision', async () => {
+  it('leaves it out when the project has no live view', async () => {
     // A menu of plain items drops what it cannot offer rather than disabling it
     // (context-menu.tsx), so the reason lives on the request header's button,
     // which stays visible and says why in its tooltip.
@@ -184,7 +197,7 @@ describe('request row context menu', () => {
     render(<App />);
     await waitFor(() => expect(rowTitle('Fix the thing')).toBeTruthy());
     await rightClick('Fix the thing');
-    expect(screen.queryByRole('menuitem', { name: 'Open Live Revision' })).toBeNull();
+    expect(screen.queryByRole('menuitem', { name: 'Open live view' })).toBeNull();
     expect(screen.getAllByRole('menuitem').map((i) => i.textContent).slice(0, 2)).toEqual([
       'Open in new window',
       'Mark as unread',

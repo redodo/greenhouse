@@ -12,7 +12,7 @@ one place:
 | a standalone-Containerfile validator | `validateLiveRevisionContainerfile` (`live-revision.ts`) — requires a `FROM` where the sibling forbids one |
 | the build context is the revision tree | `stageLiveRevisionContext`, with the overlay's bundle written over it |
 | one port, from one pool | the `host_port` table (`db.ts`) and `Orchestrator#reserveHostPorts` |
-| a button on three surfaces | `LIVE_REVISION_SOURCE_KINDS` (`orchestrator.ts`) and `LiveRevisionButton` |
+| a button on three surfaces | `LIVE_REVISION_SOURCE_KINDS` (`orchestrator.ts`) and `LiveRevisionButton`; a request's button became its Live view ([`live-collaboration-spike.md`](./live-collaboration-spike.md)), so two surfaces show one now |
 | a shared build-log broadcaster | `orchestrator/src/build-log.ts`, used by the task build, the peek and this |
 | a Configuration → Containers section | `ConfigSettings.tsx`, holding all four timeouts |
 | an overlay UI that points at files | `ProjectConfigModal.tsx`, which opens the folder instead of editing it |

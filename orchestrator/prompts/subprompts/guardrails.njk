@@ -1,7 +1,8 @@
 {# The per-turn contract, one paragraph per subprompt, in the order the agent reads them:
    where you are, what all of this is for, then how to work and how to hand it over. Two
    subprompts (find-requests, memories) are included only when their project setting is
-   on, one (agent-display) only when its app setting is on, and two more inside
+   on, one (agent-display) only when its app setting is on, one (live-view) only when
+   the project has a .greenhouse/live-view.json, and two more inside
    workspace.njk depend on facts about this task. #}
 {% include "subprompts/workspace.njk" %}
 
@@ -17,6 +18,10 @@
 
 {% if agentDisplay %}
 {% include "subprompts/agent-display.njk" %}
+
+{% endif %}
+{% if liveView %}
+{% include "subprompts/live-view.njk" %}
 
 {% endif %}
 {% include "subprompts/diagrams.njk" %}

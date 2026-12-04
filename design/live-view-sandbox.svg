@@ -1,0 +1,119 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1180" height="720" viewBox="0 0 1180 720" font-family="-apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif">
+  <defs>
+    <marker id="w" markerWidth="10" markerHeight="10" refX="8" refY="3" orient="auto" markerUnits="strokeWidth"><path d="M0,0 L8,3 L0,6 Z" fill="#e0a85a"/></marker>
+    <marker id="b" markerWidth="10" markerHeight="10" refX="8" refY="3" orient="auto" markerUnits="strokeWidth"><path d="M0,0 L8,3 L0,6 Z" fill="#7cb8f0"/></marker>
+    <marker id="g" markerWidth="10" markerHeight="10" refX="8" refY="3" orient="auto" markerUnits="strokeWidth"><path d="M0,0 L8,3 L0,6 Z" fill="#9aa5b4"/></marker>
+    <style>
+      .title { font-size: 20px; font-weight: 700; fill: #e6ebf1; }
+      .sub   { font-size: 12px; fill: #9aa5b4; }
+      .grp   { font-size: 13px; font-weight: 700; fill: #c3ccd6; }
+      .who   { font-size: 13.5px; font-weight: 700; fill: #e6ebf1; }
+      .line  { font-size: 11.5px; fill: #c3ccd6; }
+      .mono  { font-size: 11px; fill: #c3ccd6; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+      .lw    { font-size: 11.5px; fill: #f0c27f; }
+      .lb    { font-size: 11.5px; fill: #9fcaf5; }
+      .lg    { font-size: 11.5px; fill: #c3ccd6; }
+      .box   { fill: #1f2731; stroke: #7d8a99; stroke-width: 1.4; }
+      .host  { fill: #161b21; stroke: #7d8a99; stroke-width: 1.6; }
+      .ctr   { fill: #1a2028; stroke: #b9c3cf; stroke-width: 1.6; stroke-dasharray: 7 4; }
+      .ns    { fill: #202934; stroke: #b9c3cf; stroke-width: 1.4; stroke-dasharray: 2 3; }
+    </style>
+  </defs>
+  <rect width="1180" height="720" fill="#14181d"/>
+  <text x="30" y="38" class="title">A request's live view, from the sandbox's side</text>
+  <text x="30" y="58" class="sub">Solid outline: the host. Dashed outline: a container. Dotted outline: the agent namespace inside the task container.</text>
+  <text x="30" y="74" class="sub">Amber arrows: a Wayland window. Blue arrows: a web server. Grey arrows: the orchestrator controlling the containers.</text>
+
+  <!-- Host -->
+  <rect x="20" y="90" width="1140" height="610" rx="12" class="host"/>
+  <text x="38" y="114" class="grp">Host: the human's machine, rootless podman</text>
+
+  <!-- Desktop + browser -->
+  <rect x="40" y="130" width="250" height="70" rx="8" class="box"/>
+  <text x="56" y="154" class="who">Wayland desktop</text>
+  <text x="56" y="174" class="line">GNOME, KDE, Sway. Shows the program's</text>
+  <text x="56" y="190" class="line">own windows, as many as it opens.</text>
+
+  <rect x="40" y="590" width="250" height="88" rx="8" class="box"/>
+  <text x="56" y="614" class="who">Browser</text>
+  <text x="56" y="634" class="line">Opens http://127.0.0.1:&lt;port&gt;/</text>
+  <text x="56" y="650" class="line">once the page answers.</text>
+
+  <!-- Orchestrator -->
+  <rect x="380" y="590" width="330" height="88" rx="8" class="box"/>
+  <text x="396" y="614" class="who">Orchestrator (with the app)</text>
+  <text x="396" y="634" class="line">Listens on the reserved loopback port;</text>
+  <text x="396" y="650" class="line">each connection becomes one podman exec.</text>
+  <text x="396" y="666" class="line">Runs and removes the relay; starts and stops the loop.</text>
+
+  <!-- Workspace dir -->
+  <rect x="380" y="130" width="330" height="96" rx="8" class="box"/>
+  <text x="396" y="154" class="who">Workspace directory tasks/&lt;id&gt;/</text>
+  <text x="396" y="174" class="mono">repo/</text><text x="560" y="174" class="line">the clone</text>
+  <text x="396" y="190" class="mono">.live-view/wayland-0</text><text x="560" y="190" class="line">the relay's socket</text>
+  <text x="396" y="210" class="line">Mounted at /workspace in the task container.</text>
+
+  <!-- relay container -->
+  <rect x="40" y="260" width="290" height="200" rx="10" class="ctr"/>
+  <text x="56" y="284" class="grp">Relay container (waypipe)</text>
+  <text x="56" y="306" class="line">No network, all capabilities dropped,</text>
+  <text x="56" y="322" class="line">no-new-privileges, --userns keep-id</text>
+  <text x="56" y="342" class="line">Mounts:</text>
+  <text x="56" y="360" class="mono">desktop socket → /run/desktop/</text>
+  <text x="56" y="376" class="mono">.live-view/   → /run/live-view/</text>
+  <text x="56" y="398" class="line">Forwards each connection to its socket,</text>
+  <text x="56" y="414" class="line">file descriptors included, to the</text>
+  <text x="56" y="430" class="line">desktop socket.</text>
+
+  <!-- task container -->
+  <rect x="760" y="130" width="380" height="430" rx="10" class="ctr"/>
+  <text x="776" y="154" class="grp">Task container</text>
+  <text x="776" y="174" class="line">--privileged inside the rootless user namespace,</text>
+  <text x="776" y="190" class="line">network, the agent's login. Not frozen while the</text>
+  <text x="776" y="206" class="line">live view is open.</text>
+
+  <rect x="780" y="224" width="340" height="316" rx="9" class="ns"/>
+  <text x="796" y="246" class="grp">Agent namespace (user, mount, network)</text>
+
+  <rect x="800" y="262" width="300" height="62" rx="8" class="box"/>
+  <text x="816" y="286" class="who">Agent CLI</text>
+  <text x="816" y="306" class="line">Edits /workspace/repo; may restart the command.</text>
+
+  <rect x="800" y="364" width="300" height="156" rx="8" class="box"/>
+  <text x="816" y="388" class="who">Live view loop</text>
+  <text x="816" y="408" class="line">Runs the live-view.json command from</text>
+  <text x="816" y="424" class="line">/workspace/repo, in its own process group,</text>
+  <text x="816" y="440" class="line">restarts it on request, ends on exit code 0.</text>
+  <text x="816" y="462" class="mono">/tmp/greenhouse-live-view.pid</text>
+  <text x="816" y="482" class="line">Program: a window via WAYLAND_DISPLAY,</text>
+  <text x="816" y="498" class="line">or a server on its port.</text>
+
+  <!-- agent -> loop restart -->
+  <line x1="950" y1="326" x2="950" y2="360" stroke="#9aa5b4" stroke-width="1.5" marker-end="url(#g)"/>
+  <text x="958" y="348" class="lg">restart file, kill -TERM -&lt;pgid&gt;</text>
+
+  <!-- relay -> desktop -->
+  <line x1="165" y1="258" x2="165" y2="204" stroke="#e0a85a" stroke-width="1.8" marker-end="url(#w)"/>
+  <text x="176" y="236" class="lw">the program's windows</text>
+
+  <!-- relay creates socket in workspace -->
+  <line x1="332" y1="300" x2="404" y2="230" stroke="#e0a85a" stroke-width="1.8" marker-end="url(#w)"/>
+  <text x="338" y="250" class="lw">creates</text>
+
+  <!-- program connects to socket -->
+  <polyline points="798,400 740,400 740,200 714,200" fill="none" stroke="#e0a85a" stroke-width="1.8" marker-end="url(#w)"/>
+  <text x="732" y="300" class="lw" text-anchor="end">the program connects to</text>
+  <text x="732" y="316" class="lw" text-anchor="end">/workspace/.live-view/wayland-0</text>
+
+  <!-- web path -->
+  <line x1="292" y1="630" x2="376" y2="630" stroke="#7cb8f0" stroke-width="1.8" stroke-dasharray="6 4" marker-end="url(#b)"/>
+  <text x="300" y="622" class="lb">HTTP</text>
+  <polyline points="712,620 1060,620 1060,524" fill="none" stroke="#7cb8f0" stroke-width="1.8" stroke-dasharray="6 4" marker-end="url(#b)"/>
+  <text x="760" y="612" class="lb">podman exec -i: node copies bytes to localhost:&lt;port&gt;</text>
+
+  <!-- orchestrator control -->
+  <polyline points="450,588 450,500 185,500 185,464" fill="none" stroke="#9aa5b4" stroke-width="1.5" marker-end="url(#g)"/>
+  <text x="196" y="492" class="lg">podman run / rm</text>
+  <polyline points="712,660 1110,660 1110,524" fill="none" stroke="#9aa5b4" stroke-width="1.5" marker-end="url(#g)"/>
+  <text x="760" y="676" class="lg">podman exec: start the loop, then the stop script</text>
+</svg>

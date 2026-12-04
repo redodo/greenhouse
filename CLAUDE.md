@@ -226,7 +226,8 @@ default language server mapping. Read [`design/review-view.md`](./design/review-
 investigations before changing review behavior.
 
 The project configuration under `.greenhouse/` can define a derived image,
-language servers, checks, and a Live Revision. These files are inherited by
+language servers, checks, a Live Revision, and a request's live view
+(`live-view.json`, `orchestrator/src/live-view.ts`). These files are inherited by
 other projects that use Greenhouse, so any new project configuration requires a
 human decision before implementation.
 

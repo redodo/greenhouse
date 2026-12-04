@@ -1,0 +1,15 @@
+{# Rendered only when the project has a .greenhouse/live-view.json (src/live-view.ts).
+   The human's Live view button runs that command in this container, in the agent's
+   namespace, from the repository root. The agent restarts it to apply a change the
+   command does not reload by itself; an exit with code 0 it did not ask for ends the
+   view, because that is the program quitting. #}
+The human can open a live view of your working tree at any time from the request's Live
+view button. It runs `{{ liveView.command }}` in this container from the repository root,
+{% if liveView.kind == 'wayland' %}as a window on the human's own desktop{% else %}as a page in the human's browser{% endif %},
+so the human may be using your changes while you make them. When a live view is open,
+`{{ liveViewPidFile }}` holds the id of the command's process group. After a change the
+command does not pick up by itself, such as a new dependency, restart it with
+`touch {{ liveViewRestartFile }} && kill -TERM -$(cat {{ liveViewPidFile }})`; Greenhouse
+starts it again within a second. If the command exits with code 0 without that file, as a
+desktop program does when the human closes its window, the live view closes. Do not start a
+second copy of the command yourself while the pid file exists.

@@ -505,6 +505,11 @@ const api = {
     }>,
   closeLiveRevision: (source: LiveRevisionSource) =>
     ipcRenderer.invoke('orchestrator:cmd', 'closeLiveRevision', { source }),
+  // A request's live view (orchestrator/src/live-view.ts). The renderer's types
+  // are LiveViewAvailability and LiveViewStatus in env.d.ts.
+  liveViewAvailability: (taskId: string) => ipcRenderer.invoke('orchestrator:cmd', 'liveViewAvailability', { taskId }),
+  openLiveView: (taskId: string) => ipcRenderer.invoke('orchestrator:cmd', 'openLiveView', { taskId }),
+  closeLiveView: (taskId: string) => ipcRenderer.invoke('orchestrator:cmd', 'closeLiveView', { taskId }),
   createTaskFromSuggestion: (suggestionId: string) =>
     ipcRenderer.invoke('orchestrator:cmd', 'createTaskFromSuggestion', { suggestionId }) as Promise<string>,
   setTaskSuggestionDismissed: (suggestionId: string, dismissed: boolean) =>

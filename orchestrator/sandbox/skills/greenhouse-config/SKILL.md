@@ -1,6 +1,6 @@
 ---
 name: greenhouse-config
-description: The `.greenhouse/` project-config contract of Greenhouse, the tool this agent runs inside — `Containerfile` (the sandbox image extension), `lsp.json` (language servers for the review's code peek), `checks.yaml` (per-request CI), `live-revision/` (the whole revision, built and served on a port for the human to click through, or run as a desktop program such as a game). Use when asked to add or change LSP/language-server support, a derived container image, project dependencies preinstalled for tasks, CI checks, or a Live Revision for a repo, and whenever you are about to write a file under `.greenhouse/` (or `.adoption/`) — the formats are not guessable and nothing else documents them.
+description: The `.greenhouse/` project-config contract of Greenhouse, the tool this agent runs inside — `Containerfile` (the sandbox image extension), `lsp.json` (language servers for the review's code peek), `checks.yaml` (per-request CI), `live-revision/` (the whole revision, built and served on a port for the human to click through, or run as a desktop program such as a game), `live-view.json` (the dev command a request's Live view runs over the agent's working tree, as a desktop window or a page in the browser). Use when asked to add or change LSP/language-server support, a derived container image, project dependencies preinstalled for tasks, CI checks, a Live Revision or a live view for a repo, and whenever you are about to write a file under `.greenhouse/` (or `.adoption/`) — the formats are not guessable and nothing else documents them.
 ---
 
 # The `.greenhouse/` project config
@@ -15,7 +15,8 @@ to treat it through a small committed directory:
 | `Containerfile` | extends the sandbox base image for this repo (installs toolchains, language servers, warms caches) | the **base branch tip** |
 | `lsp.json` | maps a language to the server command that answers the review's code peek | the **base branch tip** |
 | `checks.yaml` | shell commands run against each submission, shown in the review's Checks tab | the clone's **working tree** at head |
-| `live-revision/` | a directory: builds the whole revision into one image and serves it on one port, for the review's **Live Revision** button | the **revision being reviewed** |
+| `live-revision/` | a directory: builds the whole revision into one image and serves it on one port, for the **Live Revision** button on a codebase revision or a pull request | the **revision being reviewed** |
+| `live-view.json` | the dev command a request's **Live view** runs in its container over the agent's working tree | the **base branch tip** |
 
 None of these exist by default and none is required. Everything below is the
 real contract — don't invent fields; unknown ones are silently ignored, not
@@ -32,8 +33,8 @@ files already under `.adoption/` silently stop being read. Only use
 
 ## When your file takes effect
 
-`Containerfile` and `lsp.json` are read from the **base branch tip**, never from
-your task branch. That is a trust boundary, not an oversight: an agent must not
+`Containerfile`, `lsp.json` and `live-view.json` are read from the **base branch
+tip**, never from your task branch. That is a trust boundary, not an oversight: an agent must not
 be able to widen its own sandbox mid-task. Practical consequence — the files you
 commit here do nothing until the human merges/adopts this request, so **don't
 promise the reviewer that the peek now works**; say it takes effect once merged,
@@ -276,9 +277,47 @@ window shows its output and offers to run it again. Only `wayland` is a valid
 value. On a macOS host the launch fails and says why, and a live demo ignores
 the label.
 
+## `live-view.json`: the request's live view
+
+The command a request's **Live view** button runs, so the human can use the
+agent's work while it is being made. It runs with `sh -c` in the request's own
+task container, in the agent's namespace, from the repository root
+(`/workspace/repo`), over the agent's working tree, so it has the toolchain,
+the `node_modules` and the network the agent has. It should stay in the
+foreground and reload on its own when files change: a dev server or a watcher,
+not a build. When it exits it is started again, which is how the agent restarts
+it after a change its reload cannot apply (the turn prompt says how).
+
+Exactly one of two shapes:
+
+```json
+{ "command": "bun install && cd app && exec electron-vite dev --noSandbox -- --ozone-platform=wayland", "display": "wayland" }
+```
+
+```json
+{ "command": "npm install && exec npx vite --host 127.0.0.1 --port 5173", "port": 5173, "path": "/" }
+```
+
+- **`"display": "wayland"`** opens the program as a window on the human's
+  Linux desktop. Greenhouse runs a relay (waypipe) that forwards a socket in
+  the workspace to the desktop's Wayland socket, and gives the command
+  `WAYLAND_DISPLAY` and `XDG_RUNTIME_DIR` naming it; the program must speak
+  Wayland (Electron needs `--ozone-platform=wayland`). Its windows are ordinary
+  windows on the desktop, and it can open as many as it needs. The view is
+  ready once the program connects, and it ends when the command exits with
+  code 0, which is what a desktop program does when its window is closed.
+- **`"port"`** is the port the command serves on inside the container, on any
+  local address. Greenhouse forwards a loopback port on the host to it and
+  opens `path` (default `/`) in the human's browser once it answers.
+
+Any other key is refused. The file is read from the base tip like
+`Containerfile`, so one you add here works once the request is merged; to try
+it first, the human can put the same file in the project's local
+configuration.
+
 ## What is not configurable
 
-`.greenhouse/` holds these four surfaces and nothing else. There is no
+`.greenhouse/` holds these five surfaces and nothing else. There is no
 `settings.json`, no `agent.md`, no hooks or env file there — if a request seems
 to need a new file in this directory, that is a change to a contract every
 project inherits, so **ask the human** (or `suggest_task`) rather than inventing

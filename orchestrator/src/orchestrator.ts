@@ -114,6 +114,7 @@ import {
   searchAtRevision,
   baseRemote,
   fetchRemotesFor,
+  resolveProjectConfigFile,
 } from './git.ts';
 import { countTree } from './scc.ts';
 import { labelArgs, listAllContainers, listRunningContainers } from './containers.ts';
@@ -151,9 +152,12 @@ import { BuildLogFeed } from './build-log.ts';
 import {
   LIVE_REVISION_CONTAINERFILE,
   LiveRevisionManager,
+  desktopSockets,
   resolveLiveRevisionContainerfile,
 } from './live-revision.ts';
 import type { LaunchedRevision, LiveRevisionSource, LiveRevisionStatus } from './live-revision.ts';
+import { LIVE_VIEW_FILE, LiveViewManager, parseLiveViewConfig, reapLiveViewLeftovers } from './live-view.ts';
+import type { LiveViewConfig, LiveViewStatus } from './live-view.ts';
 import { errorCode, errorMessage } from './errors.ts';
 
 const sleep = (ms: number) => new Promise<any>((r) => setTimeout(r, ms));
@@ -852,6 +856,11 @@ const SOURCE_TREE_DIRS = {
 // nothing downstream can narrow.
 type ResolvedLaunchSource = Omit<LiveRevisionSource, 'hostPort' | 'overlayDir'>;
 
+// The owner key of a live view's host port reservation (reserveHostPorts).
+function liveViewPortKey(taskId: string) {
+  return `live-view:${taskId}`;
+}
+
 const LIVE_REVISION_SOURCE_KINDS = {
   task(orch: Orchestrator, s: ReviewSource & { kind: 'task' }): ResolvedLaunchSource {
     const task = orch.getTask(s.taskId);
@@ -1003,6 +1012,7 @@ export class Orchestrator extends EventEmitter {
   declare displayCaptures: Map<string, DisplayCapture>;
   declare displayStreams: number;
   declare liveRevisions: LiveRevisionManager;
+  declare liveViews: LiveViewManager;
   declare bulkRevs: Map<string, any>;
   declare lsp: LspManager;
   declare _lspImageThunks: Map<string, any>;
@@ -1017,7 +1027,9 @@ export class Orchestrator extends EventEmitter {
   declare usageTimer: NodeJS.Timeout;
   declare claudeUpdateTimer: NodeJS.Timeout;
   declare _checksBusy: Set<string>;
-  declare _terminals: Map<string, any>;
+  // taskId -> how many holders keep its container thawed: each terminal the
+  // human has open, and an open live view (holdThaw).
+  declare _thawHolds: Map<string, { count: number }>;
   declare loginProc: any;
   declare codexLoginProc: any;
   declare baseCommitIndexes: Map<string, any>;
@@ -1110,6 +1122,18 @@ export class Orchestrator extends EventEmitter {
       gpuDevices: () => this.gpuDevices(),
       soundImage: () => this.ensureReviewImage(),
       soundLatencyMs: () => this.desktopSoundLatencyMs(),
+    });
+    // Live views (live-view.ts): a request's own dev command, run in its task
+    // container and shown as a window on the desktop or a page in the browser.
+    // A view holds its container thawed (holdThaw) and, for a web server, one
+    // host port; both are released when it stops, however it stops.
+    this.liveViews = new LiveViewManager({
+      emit: (status: LiveViewStatus) => this.emit('live_view:status', status),
+      waitForPort: (port: number, timeout: number) => this.waitForPort(port, timeout),
+      onStopped: (taskId: string) => {
+        this.releaseHostPorts(liveViewPortKey(taskId));
+        this.releaseThaw(taskId).catch(() => {});
+      },
     });
     // No Live Revision survives this process (their containers are removed on
     // shutdown, and anything left behind is an orphan nothing can reach), so
@@ -1229,6 +1253,9 @@ export class Orchestrator extends EventEmitter {
     this.liveRevisions.reapLeftovers(this.liveRevisionImageTimeoutMs()).catch((e) => {
       process.stderr.write(`[live-revision] boot sweep failed: ${e?.stack || e}\n`);
     });
+    // A live view's relay that outlived the process that started it keeps a
+    // connection to the desktop nothing uses any more.
+    reapLiveViewLeftovers().catch(() => {});
     await this.pruneEmptyDrafts(); // and the invisible drafts it left behind
     this.watcher.start();
     // wake periodically so blocked tasks get requeued when their backoff elapses
@@ -1335,6 +1362,7 @@ export class Orchestrator extends EventEmitter {
     // cheap; the next boot collects it once its retention has run out
     // (LiveRevisionManager#reapLeftovers), the same bound a close gives it.
     await this.liveRevisions.stopAll().catch(() => {});
+    await this.liveViews.closeAll().catch(() => {});
 
     const containers = this.db.all(
       q.selectFrom('task').select(['id', 'container'])
@@ -2723,9 +2751,15 @@ export class Orchestrator extends EventEmitter {
     // so a flip steers the turns enqueued after it.
     // The agent display setting is read live as well, so switching it changes
     // the prompts of the turns enqueued after the switch.
+    // Whether the project has a live view the human can open on this request,
+    // read from the same base tip and overlay the button reads it from.
+    const view = this.liveViewConfig(task);
+    const liveView = 'config' in view
+      ? { command: view.config.command, kind: ('display' in view.config ? 'wayland' : 'web') as 'wayland' | 'web' }
+      : null;
     return buildPrompt(reason, task, {
       ...extra, additionalPrompt, canFindRequests, memoriesEnabled, agentDisplay, agentDesktop, uiMode: mode,
-      agent: vendorOf(task),
+      agent: vendorOf(task), liveView,
     });
   }
 
@@ -4100,14 +4134,14 @@ export class Orchestrator extends EventEmitter {
         // turn (falling back to the most recently enqueued one, by design,
         // for message attribution) so it's never falsy once a task has had a
         // turn at all — useless as an "is a turn active" check.
-        // ...and not while a human's terminal is attached to it (beginTerminal
-        // holds the thaw for as long as their shell lives, and re-freezes itself).
+        // ...and not while a human's terminal or a live view holds it thawed
+        // (holdThaw; releaseThaw re-freezes it once the last holder is gone).
         if (
           t2 &&
           t2.run_state !== 'running' &&
           t2.lifecycle === 'AWAITING_REVIEW' &&
           !t2.paused &&
-          !this._terminals?.has(taskId)
+          !this._thawHolds?.has(taskId)
         ) {
           await pause(container).catch(() => {});
         }
@@ -4129,34 +4163,14 @@ export class Orchestrator extends EventEmitter {
   // Thaw the container and hand the app the podman argv for an interactive shell
   // in the clone, for it to hand to the human's terminal emulator (the spawning
   // is the app's job — it's the side that knows the platform, see
-  // app/src/main/terminal.ts). The thaw is *held* until endTerminal: re-freezing
-  // under a live shell would suspend the human's prompt mid-keystroke, so while
-  // a terminal is attached both freeze paths (a turn ending, a checks run
-  // finishing) skip this container and leave it to us — the same "one owner of
-  // the frozen state at a time" arrangement runTaskChecks has with runTurn.
-  // Refcounted: two open terminals on one request hold it once each.
+  // app/src/main/terminal.ts). The thaw is held (holdThaw) until endTerminal.
   async beginTerminal(taskId: string) {
     const task = this.getTask(taskId);
     if (!task) throw new Error('no such request');
     if (!task.container || !LIVE_CONTAINER_LIFECYCLES.includes(task.lifecycle)) {
       throw new Error('this request has no live container to open a terminal in');
     }
-    this._terminals ||= new Map();
-    const held = this._terminals.get(taskId);
-    if (held) held.count += 1;
-    else {
-      this._terminals.set(taskId, { count: 1 });
-      // Thaw via ensureContainer rather than a bare unpause: it also covers the
-      // container that can no longer be thawed at all (paused when the host went
-      // down — see its comment), rebuilding it from the /workspace mount instead
-      // of handing the human a shell into something dead.
-      try {
-        await this.ensureContainer(this.requireTask(taskId));
-      } catch (e) {
-        this._terminals.delete(taskId);
-        throw e;
-      }
-    }
+    await this.holdThaw(taskId);
     const container = this.requireTask(taskId).container;
     return {
       container,
@@ -4166,17 +4180,50 @@ export class Orchestrator extends EventEmitter {
     };
   }
 
-  // The launched shell is gone: drop our hold and put the container back into
-  // the frozen state a finished turn would have left it in (runTurn's finally —
-  // `pause` while the long-lived claude process is alive so the next turn reuses
-  // its warm session, `stop` otherwise). Leaves it running when someone else
+  // The launched shell is gone.
+  endTerminal(taskId: string) {
+    return this.releaseThaw(taskId);
+  }
+
+  // Keep a task's container thawed for something the human is using in it: a
+  // terminal, or a live view. Re-freezing under either would suspend it, a
+  // shell's prompt mid-keystroke or a window that stops drawing, so while a
+  // hold exists both freeze paths (a turn ending, a checks run finishing) skip
+  // this container and leave it to releaseThaw, the same "one owner of the
+  // frozen state at a time" arrangement runTaskChecks has with runTurn.
+  // Refcounted: two open terminals and a live view on one request hold it once
+  // each.
+  async holdThaw(taskId: string) {
+    this._thawHolds ||= new Map();
+    const held = this._thawHolds.get(taskId);
+    if (held) {
+      held.count += 1;
+      return;
+    }
+    this._thawHolds.set(taskId, { count: 1 });
+    // Thaw via ensureContainer rather than a bare unpause: it also covers the
+    // container that can no longer be thawed at all (paused when the host went
+    // down; see its comment), rebuilding it from the /workspace mount instead
+    // of handing the human something dead.
+    try {
+      await this.ensureContainer(this.requireTask(taskId));
+    } catch (e) {
+      this._thawHolds.delete(taskId);
+      throw e;
+    }
+  }
+
+  // Drop one hold, and when it was the last, put the container back into the
+  // frozen state a finished turn would have left it in (as runTurn's finally
+  // does: `pause` while the long-lived claude process is alive so the next turn
+  // reuses its warm session, `stop` otherwise). Leaves it running when someone else
   // still needs it thawed: a checks run in flight, or a turn actually running.
-  async endTerminal(taskId: string) {
-    const held = this._terminals?.get(taskId);
+  async releaseThaw(taskId: string) {
+    const held = this._thawHolds?.get(taskId);
     if (!held) return { held: 0 };
     held.count -= 1;
     if (held.count > 0) return { held: held.count };
-    this._terminals.delete(taskId);
+    this._thawHolds.delete(taskId);
     const task = this.getTask(taskId);
     if (!task?.container) return { held: 0 };
     if (this._checksBusy?.has(taskId)) return { held: 0 };
@@ -5939,13 +5986,13 @@ export class Orchestrator extends EventEmitter {
         // before this turn ends) — freezing mid-exec would hang the check
         // against a paused cgroup for the rest of its CHECK_TIMEOUT_MS. That
         // run's own finally block re-freezes once it's done. Skipped for the same
-        // reason while a human has a terminal attached to this container
-        // (beginTerminal) — freezing under a live shell suspends their prompt.
+        // reason while a human's terminal or a live view holds this container
+        // thawed (holdThaw): freezing would suspend their prompt or the window.
         if (
           (['AWAITING_REVIEW', 'CLARIFYING', 'FAILED'].includes(t2.lifecycle) || t2.run_state === 'blocked') &&
           t2.container &&
           !this._checksBusy?.has(task.id) &&
-          !this._terminals?.has(task.id)
+          !this._thawHolds?.has(task.id)
         ) {
           const live = this.liveSessions.get(task.id);
           if (live?.alive) await pause(t2.container).catch(() => {});
@@ -7348,6 +7395,96 @@ export class Orchestrator extends EventEmitter {
     return { key: src.key };
   }
 
+  // ---- live views (live-view.ts) --------------------------------------------
+  //
+  // A request's live view runs the project's own development command in the
+  // request's task container, over the agent's working tree. Which command, and
+  // whether it draws a window or serves a page, is `.greenhouse/live-view.json`,
+  // read from the base branch tip with the local overlay winning, as every other
+  // project config file a task reads is, so an agent cannot add or change one
+  // for its own request.
+
+  // The project's live view configuration for a task, or the reason there is
+  // none. Throws nothing: an invalid file is a reason too.
+  liveViewConfig(task: TaskRow): { config: LiveViewConfig; local: boolean } | { reason: string } {
+    let found;
+    try {
+      found = resolveProjectConfigFile(
+        this.hostRepoDir(task),
+        task.base_branch,
+        LIVE_VIEW_FILE,
+        this.projectConfigOverlayDir(task.project_id),
+      );
+    } catch (e) {
+      return { reason: errorMessage(e) };
+    }
+    if (!found) return { reason: `this project has no .greenhouse/${LIVE_VIEW_FILE}` };
+    try {
+      return { config: parseLiveViewConfig(found.text), local: found.source === 'local' };
+    } catch (e) {
+      return { reason: errorMessage(e) };
+    }
+  }
+
+  // Whether the request's Live view button can be pressed, and what its tooltip
+  // says when it cannot, merged with the view's current status.
+  liveViewAvailability(taskId: string) {
+    const task = this.getTask(taskId);
+    if (!task) throw new Error('no such request');
+    const status = this.liveViews.status(taskId);
+    const unavailable = (reason: string) => ({ ...status, available: false, reason, local: false });
+    if (!task.container || !LIVE_CONTAINER_LIFECYCLES.includes(task.lifecycle)) {
+      return unavailable('this request has no container to run it in');
+    }
+    const cfg = this.liveViewConfig(task);
+    if ('reason' in cfg) return unavailable(cfg.reason);
+    if ('display' in cfg.config) {
+      const desktop = desktopSockets();
+      if (!desktop.wayland) return unavailable(desktop.reason || 'no Wayland desktop was found');
+    }
+    return {
+      ...status,
+      kind: status.kind ?? ('display' in cfg.config ? 'wayland' : 'web'),
+      available: true,
+      reason: null,
+      local: cfg.local,
+    };
+  }
+
+  // Start the live view and resolve once it has drawn its window or its page
+  // answers. The container stays thawed for as long as the view is open.
+  async openLiveView(taskId: string): Promise<LiveViewStatus> {
+    const task = this.getTask(taskId);
+    if (!task) throw new Error('no such request');
+    if (this.liveViews.isOpen(taskId)) return this.liveViews.status(taskId);
+    const available = this.liveViewAvailability(taskId);
+    if (!available.available) throw new Error(available.reason || 'the live view is unavailable');
+    const cfg = this.liveViewConfig(task) as { config: LiveViewConfig };
+    await this.holdThaw(taskId);
+    let hostPort: number | undefined;
+    try {
+      if ('port' in cfg.config) hostPort = await this.reserveHostPorts(liveViewPortKey(taskId), 1);
+    } catch (e) {
+      await this.releaseThaw(taskId);
+      throw e;
+    }
+    const t = this.requireTask(taskId);
+    // From here the manager owns the hold and the port: onStopped releases both.
+    return this.liveViews.open({
+      taskId,
+      projectId: t.project_id,
+      label: t.title || t.id,
+      container: t.container!,
+      workspaceDir: t.workspace_dir,
+      config: cfg.config,
+      hostPort,
+    });
+  }
+
+  closeLiveView(taskId: string) {
+    return this.liveViews.close(taskId);
+  }
+
   // ---- the container idle-stop ---------------------------------------------
   //
   // Between turns a task's container is frozen with `podman pause` rather than
@@ -7402,7 +7539,7 @@ export class Orchestrator extends EventEmitter {
     // container itself, turn or no turn, and requeues the turn it interrupts.)
     if (task.run_state === 'running') return true;
     if (this._checksBusy?.has(taskId)) return true; // an in-flight checks run
-    if (this._terminals?.has(taskId)) return true; // a human's shell is attached
+    if (this._thawHolds?.has(taskId)) return true; // a terminal or a live view
     // A turn already waiting for a slot: tick() is about to thaw this anyway.
     return !!this.db.get(
       q.selectFrom('turn').select((eb) => eb.lit(1).as('one'))

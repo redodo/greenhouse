@@ -18,9 +18,9 @@
 // one key.
 import { run } from './podman.ts';
 
-export type ContainerKind = 'agent' | 'lsp' | 'live-revision' | 'demo';
+export type ContainerKind = 'agent' | 'lsp' | 'live-revision' | 'live-view' | 'demo';
 
-const KINDS: readonly ContainerKind[] = ['agent', 'lsp', 'live-revision', 'demo'];
+const KINDS: readonly ContainerKind[] = ['agent', 'lsp', 'live-revision', 'live-view', 'demo'];
 
 // The label keys every container this install creates is given. Values are
 // strings, since that is all a podman label holds.

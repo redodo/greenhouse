@@ -125,5 +125,5 @@ test('a filename is confined to the overlay dir and to the files we actually rea
   );
   assert.throws(() => localConfigPath(projects, 'p1', '../../../etc/passwd'), /not a project config/);
   assert.throws(() => localConfigPath(projects, 'p1', 'settings.json'), /not a project config file/);
-  assert.deepEqual(LOCAL_CONFIG_FILES, ['Containerfile', 'lsp.json', 'checks.yaml']);
+  assert.deepEqual(LOCAL_CONFIG_FILES, ['Containerfile', 'lsp.json', 'checks.yaml', 'live-view.json']);
 });

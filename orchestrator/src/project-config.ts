@@ -4,6 +4,7 @@ import { validateProjectContainerfile } from './podman.ts';
 import { parseChecks } from './checks.ts';
 import { parseLspServers } from './git.ts';
 import { LIVE_REVISION_CONTAINERFILE, validateLiveRevisionContainerfile } from './live-revision.ts';
+import { LIVE_VIEW_FILE, parseLiveViewConfig } from './live-view.ts';
 
 // Developer-local, uncommitted `.greenhouse/` files — design/configuration.md §1's
 // "Project - developer" scope, which the config model already reserved and named
@@ -57,6 +58,7 @@ export const LOCAL_CONFIG_ENTRIES = [
   { name: 'lsp.json', kind: 'file' },
   { name: 'checks.yaml', kind: 'file' },
   { name: 'live-revision', kind: 'dir' },
+  { name: LIVE_VIEW_FILE, kind: 'file' },
 ];
 export const LOCAL_CONFIG_FILES = LOCAL_CONFIG_ENTRIES.filter((e) => e.kind === 'file').map((e) => e.name);
 const READABLE_CONFIG_FILES = new Set([
@@ -137,6 +139,10 @@ export function validateLocalConfigFile(name: string, text: unknown): string[] {
       if (!kept[langId]) warnings.push(`"${langId}" will be ignored — it needs a non-empty "command" array of strings.`);
       else if (!kept[langId].extensions) warnings.push(`"${langId}" has no "extensions", so it will never match a file.`);
     }
+    return warnings;
+  }
+  if (name === LIVE_VIEW_FILE) {
+    parseLiveViewConfig(body, LIVE_VIEW_FILE); // throws naming the problem
     return warnings;
   }
   if (name === 'checks.yaml' || name === 'checks.yml') {

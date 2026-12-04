@@ -1,10 +1,11 @@
 import React, { useEffect, useState } from 'react';
 import type { LiveRevisionSource, LiveRevisionStatus } from './env';
 
-// The Live Revision launcher (design/live-revision-spike.md): one button, on every
-// surface that shows a revision — a request, the Codebase tab's picked revision, a
-// pull request — that builds that revision's own `.greenhouse/live-revision/`
-// image and serves it on one port.
+// The Live Revision launcher (design/live-revision-spike.md): one button, on the
+// Codebase tab's picked revision and on a pull request, that builds that
+// revision's own `.greenhouse/live-revision/` image and serves it on one port. A
+// request has a live view instead (LiveView.tsx), which runs the agent's
+// working tree rather than building a commit.
 //
 // Pressing it opens a **window** (main.tsx's `#live=` route → LiveRevisionWindow),
 // which is what runs the launch and frames the result. A Live Revision is a whole
@@ -25,25 +26,18 @@ function sourceKey(source: LiveRevisionSource): string {
 export function LiveRevisionButton({
   source,
   label,
-  revision,
 }: {
   source: LiveRevisionSource;
   /** What the window's title and header call this revision. */
   label: string;
-  /**
-   * The commit the source currently names, when the surface knows it. A task
-   * source is `{kind:'task', taskId}` whichever commit the request is at, so
-   * without this the availability check below never runs again: a request open
-   * while its agent works was checked when it had no commit yet, and stayed
-   * disabled after the submit that gave it one.
-   */
-  revision?: string | null;
 }): React.ReactElement | null {
   const [status, setStatus] = useState<LiveRevisionStatus | null>(null);
 
-  // One availability call per (source, revision) — a `git cat-file` and a stat,
-  // the same shape as the review's other "is this offered here?" checks.
-  const key = `${sourceKey(source)}@${revision ?? ''}`;
+  // One availability call per source, which names its revision (a codebase
+  // revision, or a pull request whose head the orchestrator resolves): a `git
+  // cat-file` and a stat, like the review's other "is this offered here?"
+  // checks.
+  const key = sourceKey(source);
   useEffect(() => {
     let cancelled = false;
     setStatus(null);
@@ -52,7 +46,7 @@ export function LiveRevisionButton({
       .then((s) => !cancelled && setStatus(s))
       .catch(() => !cancelled && setStatus(null));
     return () => void (cancelled = true);
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- the source's identity plus the revision it names is the key
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the source's identity is the key
   }, [key]);
 
   if (status && !status.available && !status.reason) return null; // resolve failed — say nothing

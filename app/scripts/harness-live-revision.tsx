@@ -1,8 +1,7 @@
 // React entry for the Live Revision harness (harness-live-revision.html /
-// screenshot-live-revision.sh). Mounts the REAL App — a request header with its
-// Live Revision button, the row menu that offers the same thing — and, under
-// `?window=1`, the REAL window that button opens, on a stubbed IPC layer
-// (design/live-revision-spike.md).
+// screenshot-live-revision.sh). Mounts the REAL App, on the Codebase tab with
+// its Live Revision button, and under `?window=1` the REAL window that button
+// opens, on a stubbed IPC layer (design/live-revision-spike.md).
 //
 // Two things are real that a stub can't fake, and they are the point of the
 // capture: the build log is `podman build`'s own output, streamed the way the
@@ -26,8 +25,9 @@ const params = new URLSearchParams(location.search);
 const LIVE_URL = `http://127.0.0.1:${params.get('port') || '30005'}/`;
 const PROJECT_ID = 'p1';
 const SELECTED = 'a71f0c3d';
-const KEY = `task:${SELECTED}`;
-const SOURCE = { kind: 'task' as const, taskId: SELECTED };
+const REVISION = '9f41c0b7a2d3e4f5061728394a5b6c7d8e9f0a1b';
+const KEY = `codebase:${PROJECT_ID}:${REVISION}`;
+const SOURCE = { kind: 'codebase' as const, projectId: PROJECT_ID, revision: REVISION };
 const now = Date.now();
 
 const project = makeProject({
@@ -112,9 +112,9 @@ installStubApi({
     settings = { ...settings, ...patch };
     return makeConfig({ settings });
   },
-  // What the orchestrator answers per surface: a request's own head is
-  // launchable, and the Codebase tab's default — the working tree — is not a
-  // revision at all, so the button stays and says so (decision 3).
+  // What the orchestrator answers: a named revision is launchable, and the
+  // Codebase tab's default, the working tree, is not a revision at all, so the
+  // button stays and says so (decision 3).
   liveRevisionAvailability: async (source) =>
     source.kind === 'codebase' && !source.revision
       ? {
@@ -127,7 +127,7 @@ installStubApi({
           key: KEY,
           available: true,
           local: false,
-          revision: '9f41c0b7a2d3e4f5061728394a5b6c7d8e9f0a1b',
+          revision: REVISION,
           reason: null,
           phase: 'idle' as const,
         },
@@ -165,9 +165,8 @@ installStubApi({
   onFrameZoom: () => () => {},
   zoomFactor: () => 1,
   openExternal: async () => true,
-  // Pressing the button (or picking the row menu's first item) asks the main
-  // process for a window; here it is recorded so the capture can assert that
-  // the press really asked for one, and nothing is framed in the page itself.
+  // Pressing the button asks the main process for a window; here it is recorded
+  // so a capture can assert that the press really asked for one.
   openLiveRevision: (source, label) => {
     (window as unknown as { popouts: string[] }).popouts ??= [];
     (window as unknown as { popouts: string[] }).popouts.push(`${JSON.stringify(source)} ${label}`);

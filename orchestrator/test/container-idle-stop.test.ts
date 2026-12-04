@@ -188,9 +188,9 @@ test('a container in use defers the stop for another full timeout', async () => 
   orch._checksBusy = new Set([task.id]);
   assert.equal(await orch.stopIdleContainer(task.id), false);
   orch._checksBusy = new Set();
-  orch._terminals = new Map([[task.id, { count: 1 }]]);
+  orch._thawHolds = new Map([[task.id, { count: 1 }]]);
   assert.equal(await orch.stopIdleContainer(task.id), false);
-  orch._terminals = new Map();
+  orch._thawHolds = new Map();
 
   assert.deepEqual(ctl.calls, [], 'nothing was stopped while it was in use');
   assert.equal(await orch.stopIdleContainer(task.id), true, 'and it stops once idle');
