@@ -4235,22 +4235,12 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   --row-radius: 6px;
   --row-divider-inset: calc(var(--row-inset) + var(--row-radius));
   --row-divider-inset-right: calc(var(--row-inset-right) + var(--row-pad));
-  /* The divider's color, derived from the hover fill (--panel2) rather than
-     picked: a divider that reads as a *different* color from the highlight
-     makes each line visibly wink out as the highlight swallows it, and with a
-     pointer running down the list that's a row of lines jumping. Matching them
-     byte-for-byte doesn't look matched though — a 1px line sits far enough up
-     the spatial-frequency curve that the eye integrates it against its
-     surround and reads it as lower contrast than a ~30px block of the same
-     color. So overshoot: push the line's OKLab lightness past --panel2's, away
-     from the panel it sits on (hence the sign flip in light mode), by enough
-     that the two read as the same tone. ~1.6x the panel→panel2 lightness step,
-     which is the middle of the range the usual hairline rules of thumb give. */
-  --row-divider-boost: 0.035;
-  --row-divider: oklab(from var(--panel2) calc(l + var(--row-divider-boost)) a b);
-}
-[data-mode='light'] .task-list {
-  --row-divider-boost: -0.035;
+  /* The divider is the hover fill's own colour. A filled row covers the two
+     lines it shares with its neighbours (see `.task-item::after`), so a line of
+     a different colour would visibly disappear and reappear as the pointer
+     moves down the list. The line only supports the layout, so it has no
+     contrast floor of its own. */
+  --row-divider: var(--row-hover);
 }
 /* full-bleed email-inbox rows — tighter than a bare title/date pair might
    suggest, since grouped mode leans on its section header for status rather
