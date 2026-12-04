@@ -66,7 +66,10 @@
      same — these are the exact hex values that were previously inlined. The
      four other themes rotate this palette to a new hue via a shared hsl()
      ramp (see below); purple keeps its literals rather than a formula so it's
-     guaranteed identical to how it always looked.
+     guaranteed identical to how it always looked. The exception is the layout
+     colours (--nav-rail, --panel, --border, the row fills, --text and --muted),
+     which scripts/derive-theme-colors.mts generates for every theme, purple
+     included, into the block after the theme blocks.
 
      CONTRAST — every foreground token here and in the theme blocks below is
      tuned so it clears WCAG 2.2 AA (4.5:1) against the worst surface it lands
@@ -91,7 +94,7 @@
   --panel2: #2a1a4d; /* raised: headers, hover/active, code */
   --border: #4a2a6a; /* brighter purple dividers */
   --surface-hover: #3a2666; /* hovered rows/cards */
-  --nav-rail: #140a24; /* darker than the sidebar (--panel), between it and --bg, so the nav strip reads as a distinct strip instead of washing into the sidebar */
+  --nav-rail: #140a24; /* before data-theme is set only; see the generated layout colours block */
   --rail-hover: #1e1236; /* project rail hover: between --nav-rail and the avatar's --panel2, so hovering reads as a highlight without matching (and blending with) the icon disc */
   --scrollbar-hover: #6a4a8a; /* brighter thumb on hover */
   --scrollbar-active: #8a6aaa; /* lighter still while grabbed */
@@ -382,7 +385,7 @@ html[data-fullscreen] {
   --panel2: #171717;
   --border: #2e2e2e; /* the lowest surface step that still draws a visible edge on black */
   --surface-hover: #202020;
-  --nav-rail: #060606; /* between --bg and --panel, like the other dark themes */
+  --nav-rail: #060606; /* restated in the generated layout colours block */
   --rail-hover: #131313;
   --scrollbar-hover: #4a4a4a;
   --scrollbar-active: #656565;
@@ -717,10 +720,10 @@ html[data-fullscreen] {
   --panel2: hsl(var(--theme-hue) calc(50% * var(--theme-sat)) 20%);
   --border: hsl(var(--theme-hue) calc(43% * var(--theme-sat)) 29%);
   --surface-hover: hsl(var(--theme-hue) calc(46% * var(--theme-sat)) 28%);
-  /* Rail sits BELOW --panel (12%), between it and --bg (5%), so the nav strip
-     reads as distinct from the sidebar rather than blending into it; --rail-hover
-     lands between the rail and --panel2 (20%) so a hovered item reads as a
-     highlight. (An earlier 12% rail matched --panel and washed the two together.) */
+  /* --nav-rail, --rail-hover, --panel, --border and the row fills are restated
+     per theme in the generated layout colours block below, which takes
+     precedence over these; this ramp's values for them apply only to a page
+     that sets no data-theme. */
   --nav-rail: hsl(var(--theme-hue) calc(45% * var(--theme-sat)) 8%);
   --rail-hover: hsl(var(--theme-hue) calc(45% * var(--theme-sat)) 14%);
   --scrollbar-hover: hsl(var(--theme-hue) calc(30% * var(--theme-sat)) 42%);
@@ -747,11 +750,8 @@ html[data-fullscreen] {
   --panel2: hsl(var(--theme-hue) calc(35% * var(--theme-sat)) 86%);
   --border: hsl(var(--theme-hue) calc(30% * var(--theme-sat)) 74%);
   --surface-hover: hsl(var(--theme-hue) calc(35% * var(--theme-sat)) 80%);
-  /* Unlike dark mode (nav-rail slightly LIGHTER than --panel), the rail here
-     is darker than both --panel and --panel2 — on a light bg, a rail this
-     close to white just reads as more of the same background instead of a
-     distinct nav strip; darker grounds it, and keeps .rail-item:hover's
-     lighter --panel2 reading as a highlight either way. */
+  /* As in dark mode, the layout region tokens are restated per theme in the
+     generated layout colours block below, which takes precedence over these. */
   --nav-rail: hsl(var(--theme-hue) calc(35% * var(--theme-sat)) 78%);
   --rail-hover: hsl(var(--theme-hue) calc(35% * var(--theme-sat)) 82%);
   /* Darkens where dark mode's lightens (see :root), because the surfaces those
@@ -846,7 +846,7 @@ html[data-fullscreen] {
   --panel2: #c2c2c2;
   --border: #a3a3a3;
   --surface-hover: #bbbbbb;
-  --nav-rail: #b2b2b2; /* darker than the panels, grounds the strip on light */
+  --nav-rail: #b2b2b2; /* restated in the generated layout colours block */
   --rail-hover: #bfbfbf;
   --scrollbar-hover: #8b8b8b;
   --scrollbar-active: #6f6f6f;
@@ -887,7 +887,7 @@ html[data-fullscreen] {
   --panel2: #ebdbb2; /* bg1 */
   --border: #d5c4a1; /* bg2 */
   --surface-hover: #ecdcb0;
-  --nav-rail: #d5c4a1; /* darker than the panels, grounds the strip on light */
+  --nav-rail: #d5c4a1; /* restated in the generated layout colours block */
   --rail-hover: #e2d2a8;
   --scrollbar-hover: #bdae93; /* bg3 */
   --scrollbar-active: #a89984; /* bg4 */
@@ -1170,6 +1170,272 @@ html[data-fullscreen] {
   --row-hover: #e4e4e4;
   --row-selected: #d2d2d2;
 }
+/* BEGIN generated layout colours: written by scripts/derive-theme-colors.mts from
+   scripts/theme-bases.json. Edit those and rerun the script from app/; a test
+   fails while this block differs from what they produce. The rules are
+   documented in the script. The dark selectors use :not([data-mode=light])
+   so they also apply before main.tsx has written data-mode. */
+[data-theme='purple']:not([data-mode='light']) {
+  --nav-rail: #201439;
+  --rail-hover: #2d2148;
+  --panel: #180b30;
+  --row-hover: #271b41;
+  --row-selected: #34284f;
+  --border: #31254c;
+  --text: #f2e5c2;
+  --muted: #a7c398;
+}
+[data-theme='blue']:not([data-mode='light']) {
+  --nav-rail: #101d34;
+  --rail-hover: #1c2a42;
+  --panel: #08142b;
+  --row-hover: #15233a;
+  --row-selected: #213048;
+  --border: #1f2d46;
+  --text: #f2e5c2;
+  --muted: #a7c398;
+}
+[data-theme='green']:not([data-mode='light']) {
+  --nav-rail: #052815;
+  --rail-hover: #11341f;
+  --panel: #00200d;
+  --row-hover: #0a2e1a;
+  --row-selected: #183b26;
+  --border: #183a26;
+  --text: #f2e5c2;
+  --muted: #c0dbb0;
+}
+[data-theme='red']:not([data-mode='light']) {
+  --nav-rail: #331215;
+  --rail-hover: #421f21;
+  --panel: #2a090d;
+  --row-hover: #3b181b;
+  --row-selected: #492627;
+  --border: #462325;
+  --text: #f2e5c2;
+  --muted: #a7c398;
+}
+[data-theme='orange']:not([data-mode='light']) {
+  --nav-rail: #2f1b0c;
+  --rail-hover: #3c2718;
+  --panel: #261305;
+  --row-hover: #352112;
+  --row-selected: #422d1e;
+  --border: #412c1d;
+  --text: #f2e5c2;
+  --muted: #a7c398;
+}
+[data-theme='slate']:not([data-mode='light']) {
+  --nav-rail: #1b1e23;
+  --rail-hover: #272a2f;
+  --panel: #13161b;
+  --row-hover: #202429;
+  --row-selected: #2d3136;
+  --border: #2b2f34;
+  --text: #f2e5c2;
+  --muted: #a7c398;
+}
+[data-theme='charcoal']:not([data-mode='light']) {
+  --nav-rail: #181818;
+  --rail-hover: #262626;
+  --panel: #0e0e0e;
+  --row-hover: #1f1f1f;
+  --row-selected: #2c2c2c;
+  --border: #282828;
+  --text: #e6e6e6;
+  --muted: #9c9c9c;
+}
+[data-theme='gruvbox']:not([data-mode='light']) {
+  --nav-rail: #2e3132;
+  --rail-hover: #383b3c;
+  --panel: #252829;
+  --row-hover: #2f3334;
+  --row-selected: #3b3f40;
+  --border: #3f4243;
+  --text: #ebdbb2;
+  --muted: #beae99;
+}
+[data-theme='solarized']:not([data-mode='light']) {
+  --nav-rail: #103d49;
+  --rail-hover: #1b4753;
+  --panel: #053440;
+  --row-hover: #123f4b;
+  --row-selected: #1f4a56;
+  --border: #25505c;
+  --text: #acbbba;
+  --muted: #a9bbbd;
+}
+[data-theme='dracula']:not([data-mode='light']) {
+  --nav-rail: #393b4a;
+  --rail-hover: #424553;
+  --panel: #303241;
+  --row-hover: #3a3c4a;
+  --row-selected: #454756;
+  --border: #4b4d5c;
+  --text: #f8f8f2;
+  --muted: #b2b7d9;
+}
+[data-theme='nord']:not([data-mode='light']) {
+  --nav-rail: #3f4656;
+  --rail-hover: #485060;
+  --panel: #363d4c;
+  --row-hover: #404757;
+  --row-selected: #4a5262;
+  --border: #51596a;
+  --text: #eceff4;
+  --muted: #c3ccde;
+}
+[data-theme='monokai']:not([data-mode='light']) {
+  --nav-rail: #383933;
+  --rail-hover: #42433c;
+  --panel: #30312a;
+  --row-hover: #3a3b34;
+  --row-selected: #454740;
+  --border: #4b4c45;
+  --text: #f8f8f2;
+  --muted: #b9b59c;
+}
+[data-theme='onedark']:not([data-mode='light']) {
+  --nav-rail: #383d49;
+  --rail-hover: #414752;
+  --panel: #303540;
+  --row-hover: #393f4a;
+  --row-selected: #454a56;
+  --border: #4b505c;
+  --text: #b4bcc9;
+  --muted: #b3bccd;
+}
+[data-theme='purple'][data-mode='light'] {
+  --nav-rail: #e7d8ff;
+  --rail-hover: #d8c8f1;
+  --panel: #f4e4ff;
+  --row-hover: #e2d3fc;
+  --row-selected: #d1c1ea;
+  --border: #d0c1ea;
+  --text: #282018;
+  --muted: #463d57;
+}
+[data-theme='blue'][data-mode='light'] {
+  --nav-rail: #d1e0fa;
+  --rail-hover: #c1d1ea;
+  --panel: #ddecff;
+  --row-hover: #ccdbf5;
+  --row-selected: #bbcae4;
+  --border: #bbcae3;
+  --text: #282018;
+  --muted: #3d4657;
+}
+[data-theme='green'][data-mode='light'] {
+  --nav-rail: #c5ebd5;
+  --rail-hover: #b5dbc5;
+  --panel: #d0f7e0;
+  --row-hover: #c0e6d0;
+  --row-selected: #aed4be;
+  --border: #afd5bf;
+  --text: #282018;
+  --muted: #3d5748;
+}
+[data-theme='red'][data-mode='light'] {
+  --nav-rail: #fbd6d9;
+  --rail-hover: #ebc6c9;
+  --panel: #ffe3e7;
+  --row-hover: #f6d1d4;
+  --row-selected: #e4bfc2;
+  --border: #e4bfc2;
+  --text: #282018;
+  --muted: #563e40;
+}
+[data-theme='orange'][data-mode='light'] {
+  --nav-rail: #f3ddcd;
+  --rail-hover: #e4cdbd;
+  --panel: #ffe8d8;
+  --row-hover: #efd8c8;
+  --row-selected: #dcc6b6;
+  --border: #dcc6b6;
+  --text: #282018;
+  --muted: #57483d;
+}
+[data-theme='slate'][data-mode='light'] {
+  --nav-rail: #dde0e6;
+  --rail-hover: #cdd0d5;
+  --panel: #e9ecf1;
+  --row-hover: #d9dce1;
+  --row-selected: #c7cacf;
+  --border: #c7cacf;
+  --text: #282018;
+  --muted: #47494d;
+}
+[data-theme='charcoal'][data-mode='light'] {
+  --nav-rail: #c0c0c0;
+  --rail-hover: #b2b2b2;
+  --panel: #cbcbcb;
+  --row-hover: #bcbcbc;
+  --row-selected: #adadad;
+  --border: #aaaaaa;
+  --text: #171717;
+  --muted: #414141;
+}
+[data-theme='gruvbox'][data-mode='light'] {
+  --nav-rail: #e4dab1;
+  --rail-hover: #d5cba2;
+  --panel: #efe6bc;
+  --row-hover: #e0d6ad;
+  --row-selected: #cec49c;
+  --border: #cec49b;
+  --text: #282828;
+  --muted: #594f47;
+}
+[data-theme='solarized'][data-mode='light'] {
+  --nav-rail: #e7dfc6;
+  --rail-hover: #d7d0b6;
+  --panel: #f3ebd1;
+  --row-hover: #e3dbc2;
+  --row-selected: #d1c9b0;
+  --border: #d1c9b0;
+  --text: #42585f;
+  --muted: #42585f;
+}
+[data-theme='dracula'][data-mode='light'] {
+  --nav-rail: #e9e4d0;
+  --rail-hover: #d9d4c1;
+  --panel: #f5f0db;
+  --row-hover: #e4dfcb;
+  --row-selected: #d3ceba;
+  --border: #d3ceba;
+  --text: #1f1f1f;
+  --muted: #5c573c;
+}
+[data-theme='nord'][data-mode='light'] {
+  --nav-rail: #d2d9e5;
+  --rail-hover: #c3cad6;
+  --panel: #dde4f0;
+  --row-hover: #ced4e0;
+  --row-selected: #bcc3cf;
+  --border: #bcc2ce;
+  --text: #2e3440;
+  --muted: #485064;
+}
+[data-theme='monokai'][data-mode='light'] {
+  --nav-rail: #e6e4d1;
+  --rail-hover: #d6d4c2;
+  --panel: #f1efdc;
+  --row-hover: #e0decb;
+  --row-selected: #cfcdbb;
+  --border: #cfcdba;
+  --text: #272822;
+  --muted: #5a5744;
+}
+[data-theme='onedark'][data-mode='light'] {
+  --nav-rail: #e3e3e5;
+  --rail-hover: #d3d3d5;
+  --panel: #eeeef0;
+  --row-hover: #dddddf;
+  --row-selected: #ccccce;
+  --border: #ccccce;
+  --text: #383a42;
+  --muted: #535661;
+}
+/* END generated layout colours */
 /* The selection colour, as a property so that a highlight meant to read as
    selected text (the title bar search's matches, .tbs-mark) uses the same one. */
 :root {
@@ -1780,7 +2046,7 @@ body {
 .nav-rail {
   flex: 0 0 var(--rail-w);
   width: var(--rail-w);
-  background: var(--nav-rail); /* slightly lighter than the sidebar (--panel) */
+  background: var(--nav-rail); /* furthest of the three regions from --bg */
   /* No right border/divider: this fill and the sidebar's --panel are a step
      apart in luminance, so the two surfaces already separate without a line
      drawn between them. */

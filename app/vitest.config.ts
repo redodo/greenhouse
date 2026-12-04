@@ -9,6 +9,9 @@ import react from '@vitejs/plugin-react';
 // `include` reaches src/main too, but only for modules that are pure functions
 // with no Electron import (src/main/terminal.ts's command-template parsing) —
 // anything touching `electron` can't be imported under vitest at all.
+// scripts/derive-theme-colors.test.ts is included too: it checks that the
+// generated colour block in styles.css matches its script, which is a .mts
+// file under scripts/ and so outside the renderer's TypeScript project.
 export default defineConfig({
   plugins: [react()],
   resolve: {
@@ -18,7 +21,7 @@ export default defineConfig({
     environment: 'jsdom',
     globals: true,
     setupFiles: ['./src/renderer/test/setup.ts'],
-    include: ['src/renderer/**/*.test.{ts,tsx}', 'src/main/**/*.test.ts'],
+    include: ['src/renderer/**/*.test.{ts,tsx}', 'src/main/**/*.test.ts', 'scripts/derive-theme-colors.test.ts'],
     // Vitest's default is one worker per *logical* CPU, which on an SMT laptop
     // is two jsdom workers per real core. Well past the point where more workers
     // buy anything: each one rebuilds the same module graph and its own jsdom,

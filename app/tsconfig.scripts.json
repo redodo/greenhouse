@@ -15,5 +15,5 @@
   },
   // assets.d.ts by name: it declares the asset imports (an .mp3 in sounds.ts)
   // and, as a global declaration file, is imported by nothing.
-  "include": ["scripts/**/*.ts", "scripts/**/*.tsx", "src/renderer/src/assets.d.ts"]
+  "include": ["scripts/**/*.ts", "scripts/**/*.tsx", "scripts/**/*.mts", "src/renderer/src/assets.d.ts"]
 }
