@@ -229,6 +229,18 @@
      High Contrast states its own; this mix of the rail and the sidebar
      applies only to a page that sets no data-theme. */
   --rail-active: color-mix(in srgb, var(--nav-rail) 50%, var(--panel));
+  /* The surfaces as drawn in the nav rail, the title bar, the popovers the
+     title bar opens and every right-click menu, which use these in place of
+     the plain tokens (see `.nav-rail, .titlebar, .usage-popover,
+     .ctx-menu-pop` below). Here they are the theme's own colours; a
+     two-toned palette (two-tone.ts) writes them in the rail's colour, so
+     none of them shows the sidebar's. */
+  --rail-panel: var(--panel);
+  --rail-panel2: var(--panel2);
+  --rail-surface-hover: var(--surface-hover);
+  --rail-border: var(--border);
+  --rail-row-hover: var(--row-hover);
+  --rail-row-selected: var(--row-selected);
   /* Lifecycle dot colours; lifecycle.ts maps each state to one of these.
      They live here rather than as literals in that file because no single set
      can clear 3:1 (SC 1.4.11 — inside one section the dot is the only thing
@@ -1705,10 +1717,10 @@ body {
      their width. */
   --titlebar-band-w: 32px;
   /* The width of the main window's right-hand band (.titlebar-tools below):
-     Usage (30px), Containers and Shortkeys, 8px apart, inside the same 6px
-     gutters. Fixed rather than measured, so the title and the search box keep
-     their place while the band's buttons are still loading. */
-  --titlebar-tools-w: 98px;
+     Usage (30px), Containers, Two-toned theme and Shortkeys, 8px apart, inside
+     the same 6px gutters. Fixed rather than measured, so the title and the
+     search box keep their place while the band's buttons are still loading. */
+  --titlebar-tools-w: 126px;
   /* Where the window controls the platform draws over this strip leave the strip
      free, measured from each edge. Windows and Linux report the box they drew
      into (the cluster is normally on the right, but a Linux theme can put it on
@@ -1803,9 +1815,10 @@ body {
 .titlebar.has-action .titlebar-title {
   --titlebar-left: calc(var(--titlebar-ctl-left) + var(--titlebar-band-w));
 }
-/* Usage, Containers and Shortkeys, in the strip's opposite corner: the
-   far right, or just inside the window controls on the platforms that draw them
-   there (TitleBarStatus.tsx, Shortkeys.tsx). Pushed there by the auto margin
+/* Usage, Containers, Two-toned theme and Shortkeys, in the strip's opposite
+   corner: the far right, or just inside the window controls on the platforms
+   that draw them there (TitleBarStatus.tsx, TwoTonePicker.tsx,
+   Shortkeys.tsx). Pushed there by the auto margin
    rather than by an absolute position, so it is the last flex item and the nav
    band keeps the left corner. The main window is the one that has it, and
    .has-nav marks exactly those windows, which is why the title's keep-out for it
@@ -2075,6 +2088,17 @@ body {
    are a 30px disc each with no label under it (the name is the item's hover
    tip), so the strip needs only the disc plus gutters, and the width saved
    goes back to the content. */
+.nav-rail,
+.titlebar,
+.usage-popover,
+.ctx-menu-pop {
+  --panel: var(--rail-panel);
+  --panel2: var(--rail-panel2);
+  --surface-hover: var(--rail-surface-hover);
+  --border: var(--rail-border);
+  --row-hover: var(--rail-row-hover);
+  --row-selected: var(--rail-row-selected);
+}
 .nav-rail {
   flex: 0 0 var(--rail-w);
   width: var(--rail-w);
@@ -3161,6 +3185,132 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   color: var(--status-info);
   cursor: pointer;
   text-decoration: underline;
+}
+/* The two-tone picker's popover (TwoTonePicker.tsx), placed below its title
+   bar button by inline top/right. The backdrop under it only catches the
+   click that closes it, so the window stays visible as the preview. */
+.two-tone-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 10000;
+}
+.two-tone-popover {
+  width: 300px;
+}
+.two-tone-base {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 12px;
+  cursor: pointer;
+}
+.two-tone-base input {
+  flex: 0 0 auto;
+  width: 40px;
+  height: 28px;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: none;
+  cursor: pointer;
+}
+.two-tone-base > span {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.two-tone-note {
+  color: var(--muted);
+  font-size: 11px;
+}
+/* The main content's lightness (its tone, CIELAB L*) and colour (its share of
+   the base colour's chroma), between the base colour and the harmonies. */
+.two-tone-sliders {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: 6px 10px;
+  margin-bottom: 12px;
+}
+.two-tone-sliders-head {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.two-tone-sliders label {
+  display: contents;
+}
+.two-tone-sliders input {
+  min-width: 0;
+  /* the app's global text-input box (padding, height, border) does not
+     apply to a range input */
+  height: 16px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  accent-color: var(--accent);
+}
+.two-tone-value {
+  flex: 0 0 auto;
+  width: 30px;
+  text-align: right;
+  color: var(--muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+.two-tone-harmonies {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.two-tone-harmony {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 5px 8px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: none;
+  color: var(--text);
+  font-size: 12px;
+  text-align: left;
+}
+.two-tone-harmony .two-tone-note {
+  margin-left: auto;
+}
+.two-tone-harmony:hover {
+  background: var(--row-hover);
+  border-color: transparent; /* the global button:hover paints an accent one */
+}
+.two-tone-harmony.selected {
+  background: var(--row-selected);
+}
+.two-tone-swatches {
+  display: flex;
+}
+.two-tone-swatches > span {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  box-shadow: 0 0 0 1px var(--border);
+}
+.two-tone-swatches > span + span {
+  margin-left: -4px;
+}
+.two-tone-foot {
+  justify-content: space-between;
+  gap: 8px;
+}
+.two-tone-foot button {
+  flex: 0 0 auto;
+  font-size: 11px;
+}
+.two-tone-failures {
+  margin: 0;
+  padding-left: 14px;
+  color: var(--text);
 }
 .usage-popover-foot {
   margin-top: 10px;

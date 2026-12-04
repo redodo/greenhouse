@@ -1,8 +1,8 @@
 // The rules that derive the app's layout colours from a few base colours, and
-// the contrast check of every pair they form. scripts/derive-theme-colors.mts
-// writes each theme's palette from them into styles.css. They are defined
-// in the renderer so that it can derive a palette at run time too; nothing
-// here touches the DOM or the file system.
+// the contrast check of every pair they form. Two callers use them:
+// scripts/derive-theme-colors.mts writes each theme's palette into styles.css,
+// and two-tone.ts derives one at run time from the colour picked in the title
+// bar. Nothing here touches the DOM or the file system.
 //
 // A palette is derived from four base colours:
 //
@@ -10,6 +10,10 @@
 //   tint   the colour whose OKLab hue and chroma the rail, the sidebar and the
 //          borders take. Usually bg's own hue; a different hue makes a
 //          two-toned theme.
+//   rail   optional: the colour whose hue and chroma the rail alone takes,
+//          instead of the tint's. The shipped themes leave it out; the title
+//          bar's two-tone picker sets it, so the rail is the picked colour
+//          and the sidebar and the main content share the second one.
 //   text   body text. Its hue and chroma are kept; its tone may move.
 //   muted  secondary text, the same way.
 //
@@ -20,7 +24,7 @@
 // tone or in contrast ratio means the same thing in every theme.
 
 export type Mode = 'dark' | 'light';
-export type Base = { bg: string; tint?: string; text: string; muted: string };
+export type Base = { bg: string; tint?: string; rail?: string; text: string; muted: string };
 
 // ---- colour arithmetic -----------------------------------------------------
 
@@ -194,11 +198,12 @@ export function derive(base: Base, mode: Mode): Palette {
   // mode, darker in light mode. Text is further still in the same direction.
   const dir: 1 | -1 = mode === 'light' ? -1 : 1;
   const tint = base.tint ?? base.bg;
+  const railTint = base.rail ?? tint;
   const bgTone = tone(base.bg);
   const p: Palette = { '--bg': base.bg };
 
   p['--panel'] = atTone(tint, bgTone + (dir * RAIL) / 2);
-  p['--nav-rail'] = atTone(tint, bgTone + dir * RAIL);
+  p['--nav-rail'] = atTone(railTint, bgTone + dir * RAIL);
   p['--border'] = atTone(tint, tone(p['--panel']) + dir * BORDER);
 
   // Hover and selected fills are defined by the contrast they need rather than
@@ -218,13 +223,13 @@ export function derive(base: Base, mode: Mode): Palette {
     );
     if (selected) p['--row-selected'] = selected;
   }
-  const railHover = firstFrom(tint, tone(rail), dir, (c) => contrast(c, rail) >= HOVER);
+  const railHover = firstFrom(railTint, tone(rail), dir, (c) => contrast(c, rail) >= HOVER);
   if (railHover) {
     p['--rail-hover'] = railHover;
     // The selected rail item meets the floors a selected row does, against
     // the rail and against the hover fill, in the rail's hue and chroma.
     const railActive = firstFrom(
-      tint,
+      railTint,
       tone(railHover),
       dir,
       (c) => contrast(c, rail) >= SELECTED && contrast(c, railHover) >= SELECTED_VS_HOVER,
@@ -265,3 +270,76 @@ export function check(theme: string, mode: Mode, p: Palette): Failure[] {
   return out;
 }
 
+// ---- two-toned bases from one colour ---------------------------------------
+
+// The colour-theory schemes the title bar offers for a second colour. Each is a
+// rotation of the picked colour's hue around the OKLCH hue circle, which is
+// spaced by perceived hue, so 180 degrees lands on the colour that looks
+// opposite rather than on the opposite of an RGB hue. The picked colour is the
+// rail's, and with it the title bar's; the rotated one is shared by the main
+// content, the sidebar and the borders. Split complementary, triadic and
+// analogous each name a pair of second colours, one on each side of the
+// picked hue, and a palette has one tint, so each side is offered as its own
+// choice.
+export const HARMONIES = [
+  { key: 'complementary', label: 'Complementary', offset: 180 },
+  { key: 'split', label: 'Split complementary', offset: 150 },
+  { key: 'split-neg', label: 'Split complementary', offset: -150 },
+  { key: 'triadic', label: 'Triadic', offset: 120 },
+  { key: 'triadic-neg', label: 'Triadic', offset: -120 },
+  { key: 'analogous', label: 'Analogous', offset: 30 },
+  { key: 'analogous-neg', label: 'Analogous', offset: -30 },
+  { key: 'mono', label: 'Monochrome', offset: 0 },
+] as const;
+export type Harmony = (typeof HARMONIES)[number]['key'];
+
+// `hex` with its OKLCH hue turned by `degrees`, at the same lightness and
+// chroma, for the swatches that preview a harmony.
+export function rotateHue(hex: string, degrees: number): string {
+  const [L, a, b] = oklab(hex);
+  const r = (degrees * Math.PI) / 180;
+  const lin = linearOf([L, a * Math.cos(r) - b * Math.sin(r), a * Math.sin(r) + b * Math.cos(r)]);
+  return toHex(lin.map(fromLinear) as Rgb);
+}
+
+// How much of the picked colour's OKLCH chroma the bg and the tints keep. The
+// tints' shares give a pick as vivid as #7c4dff (chroma 0.25) the chroma of
+// the purple theme's own sidebar, about 0.07 in dark mode and 0.058 in light.
+// The bg keeps 4/7 of the tint's share in both modes, so the main content is
+// as clearly coloured as the sidebar beside it; the shipped light themes'
+// near-white bg has a sixth of their tint's chroma, which read as white next
+// to a coloured sidebar. Text has to stay readable on these surfaces, so they
+// cannot take a vivid colour's full chroma; a grey pick gives a grey theme.
+// The bg's share is the default of the picker's colour slider.
+export const CHROMA: Record<Mode, { bg: number; tint: number }> = {
+  dark: { bg: 0.16, tint: 0.28 },
+  light: { bg: 0.13, tint: 0.23 },
+};
+
+// The bases of a two-toned palette built on `picked`: the rail takes its hue,
+// bg and the tint take the harmony's hue, and text and muted are the theme's
+// own. bg is at `bgTone`, the tone of `theme`'s bg unless one is chosen, and
+// keeps `bgChroma` of the picked colour's chroma, CHROMA's share unless one is
+// chosen. `derive` then applies the same rules as to a shipped theme.
+export function harmonyBase(
+  picked: string,
+  harmony: Harmony,
+  theme: Base,
+  mode: Mode,
+  { bgTone = tone(theme.bg), bgChroma = CHROMA[mode].bg }: { bgTone?: number; bgChroma?: number } = {},
+): Base {
+  const [, a, b] = oklab(picked);
+  const chroma = Math.hypot(a, b);
+  const hue = Math.atan2(b, a);
+  const offset = ((HARMONIES.find((h) => h.key === harmony)?.offset ?? 0) * Math.PI) / 180;
+  const at = (c: number, h: number, t: number): string => atToneAB(c * Math.cos(h), c * Math.sin(h), t);
+  return {
+    bg: at(chroma * bgChroma, hue + offset, bgTone),
+    // Only the tints' hue and chroma are used, so their tone is any one where
+    // that chroma fits in sRGB without clipping a channel.
+    tint: at(chroma * CHROMA[mode].tint, hue + offset, 50),
+    rail: at(chroma * CHROMA[mode].tint, hue, 50),
+    text: theme.text,
+    muted: theme.muted,
+  };
+}

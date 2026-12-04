@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { atTone, contrast, derive, tone } from '../src/renderer/src/theme-derive.mjs';
+import { HARMONIES, atTone, check, contrast, derive, harmonyBase, tone } from '../src/renderer/src/theme-derive.mjs';
 import { STYLES_PATH, allFailures, loadBases, renderBlock, withBlock } from './derive-theme-colors.mjs';
 
 describe('derived theme colours', () => {
@@ -48,4 +48,31 @@ describe('derived theme colours', () => {
     expect(r).toBeGreaterThan(b);
   });
 
+  it('builds a two-toned palette from one colour and a harmony that meets every floor', () => {
+    const hue = (hex: string): number => {
+      const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+      return (Math.atan2(Math.sqrt(3) * (g - b), 2 * r - g - b) * 180) / Math.PI;
+    };
+    const bases = loadBases();
+    for (const mode of ['dark', 'light'] as const) {
+      for (const h of HARMONIES) {
+        const theme = bases.blue[mode];
+        const base = harmonyBase('#c03030', h.key, theme, mode);
+        expect(tone(base.bg)).toBeCloseTo(tone(theme.bg), 0);
+        expect(check('blue', mode, derive(base, mode))).toEqual([]);
+      }
+    }
+    // The rail keeps the picked red; the main content and the sidebar share
+    // the complementary colour on the far side.
+    const base = harmonyBase('#c03030', 'complementary', bases.blue.dark, 'dark');
+    expect(Math.abs(hue(base.rail!))).toBeLessThan(30);
+    expect(Math.abs(hue(base.tint!))).toBeGreaterThan(150);
+    expect(Math.abs(hue(base.bg))).toBeGreaterThan(150);
+    const p = derive(base, 'dark');
+    expect(Math.abs(hue(p['--nav-rail']!))).toBeLessThan(30);
+    expect(Math.abs(hue(p['--panel']!))).toBeGreaterThan(150);
+    // A grey pick has no hue to rotate, so the palette is grey.
+    const grey = harmonyBase('#808080', 'triadic', bases.blue.dark, 'dark');
+    expect(new Set(grey.tint!.slice(1).match(/../g)).size).toBe(1);
+  });
 });

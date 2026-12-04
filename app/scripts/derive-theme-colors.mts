@@ -10,7 +10,7 @@
 // Run from app/. The bases are defined in scripts/theme-bases.json, one set per
 // theme and mode (bg, tint, text and muted). What each one is and the rules
 // that derive the rest from them are defined in src/renderer/src/theme-derive.mts,
-// so that the renderer can use them as well.
+// which the title bar's two-tone picker uses as well.
 //
 // High Contrast has no bases: its maximal steps between every surface are the
 // point of that theme, so its literal palette in styles.css is left alone.

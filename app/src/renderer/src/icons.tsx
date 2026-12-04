@@ -225,6 +225,28 @@ export function ShortkeysIcon(): React.ReactElement {
   );
 }
 
+// Two-toned theme icon: a disc split on its diagonal, one half filled, for the
+// title bar button that opens the two-tone picker (TwoTonePicker.tsx). 15px,
+// like ShortkeysIcon beside it.
+export function TwoToneIcon(): React.ReactElement {
+  return (
+    <svg
+      className="rail-svg"
+      viewBox="0 0 24 24"
+      width="15"
+      height="15"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.7"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <circle cx="12" cy="12" r="9" />
+      <path d="M18.36 5.64A9 9 0 0 1 5.64 18.36Z" fill="currentColor" />
+    </svg>
+  );
+}
+
 // "No newline at end of file" marker: a circle with a minus, shown at the end
 // of the last line of a file that lacks a trailing newline (code + diff views).
 export function NoNewlineIcon(): React.ReactElement {

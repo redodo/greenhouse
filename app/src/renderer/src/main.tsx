@@ -9,6 +9,7 @@ import { installZoomWheel } from './zoom-wheel';
 import { installSelectAllGuard } from './select-all-guard';
 import { installLinkStatus } from './link-status';
 import { installSounds } from './sounds';
+import { installTwoTone } from './two-tone';
 import { THEME_KEYS } from './themes';
 import { resolveMainFont, resolveMonoFont } from './fonts';
 import type { Config, LiveRevisionSource } from './env';
@@ -40,6 +41,9 @@ installLinkStatus();
 // Caches the per-action sound settings for this window (Configuration → Sounds),
 // so playing one at the moment of the action is a synchronous call.
 installSounds();
+// A two-toned palette picked in the title bar replaces the theme's layout
+// colours in every window, and follows the theme and mode written below.
+installTwoTone();
 
 // Theme applies to the whole window chrome, so bootstrap it here — this runs
 // in every window (main app + task/config/new-request popouts), unlike the

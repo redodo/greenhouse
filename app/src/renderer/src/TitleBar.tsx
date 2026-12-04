@@ -7,13 +7,14 @@ import { useNavControls } from './nav-history';
 import { useSearchControls } from './title-search';
 import { useTitleBarAction, type TitleBarAction } from './titlebar-action';
 
-// The buttons in the strip's right-hand corner: Usage and Containers, then
-// Shortkeys and the card it opens. Lazy like main.tsx's routes are, and for
-// the same reason: the strip is in every window, and only the main app shows
-// these buttons, so a popout should not parse the keyboard map or the usage
-// widget to draw a title.
+// The buttons in the strip's right-hand corner: Usage and Containers, the
+// two-tone picker, then Shortkeys and the card it
+// opens. Lazy like main.tsx's routes are, and for the same reason: the strip
+// is in every window, and only the main app shows these buttons, so a popout
+// should not parse the keyboard map or the usage widget to draw a title.
 const TitleBarStatus = React.lazy(() => import('./TitleBarStatus'));
 const Shortkeys = React.lazy(() => import('./Shortkeys'));
+const TwoTonePicker = React.lazy(() => import('./TwoTonePicker'));
 
 // The app's own title bar (design/window-chrome.md): every window is created
 // with the operating system's hidden, so this strip is what replaces it. It is
@@ -136,8 +137,9 @@ export default function TitleBar({ nav = false }: { nav?: boolean }): React.Reac
   }, []);
 
   // main.tsx writes the theme and the light/dark mode onto <html> as attributes,
-  // both at load and on every settings save, so watching those two is watching
-  // every change that can repaint the strip.
+  // both at load and on every settings save, and a two-toned palette
+  // (two-tone.ts) is written into its inline style, so watching those three is
+  // watching every change that can repaint the strip.
   useEffect(() => {
     const report = (): void =>
       window.api.setTitleBarColors({
@@ -146,7 +148,7 @@ export default function TitleBar({ nav = false }: { nav?: boolean }): React.Reac
       });
     report();
     const observer = new MutationObserver(report);
-    observer.observe(document.documentElement, { attributeFilter: ['data-theme', 'data-mode'] });
+    observer.observe(document.documentElement, { attributeFilter: ['data-theme', 'data-mode', 'style'] });
     return () => observer.disconnect();
   }, []);
 
@@ -167,6 +169,9 @@ export default function TitleBar({ nav = false }: { nav?: boolean }): React.Reac
         <div className="titlebar-tools">
           <Suspense fallback={null}>
             <TitleBarStatus />
+          </Suspense>
+          <Suspense fallback={null}>
+            <TwoTonePicker />
           </Suspense>
           <Suspense fallback={null}>
             <Shortkeys />
