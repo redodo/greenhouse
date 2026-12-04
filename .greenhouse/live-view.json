@@ -1,4 +1,4 @@
 {
-  "command": "bun install && cd app && HOME=/workspace/.live-view-home exec dbus-run-session -- node_modules/.bin/electron-vite dev --watch --noSandbox -- --ozone-platform=wayland",
+  "command": "bun install && HOME=/workspace/.live-view-home GREENHOUSE_DEMO_DIR=/workspace/.live-view-home/demo node .greenhouse/live-revision/seed.mjs && cd app && HOME=/workspace/.live-view-home exec dbus-run-session -- node_modules/.bin/electron-vite dev --watch --noSandbox -- --ozone-platform=wayland",
   "display": "wayland"
 }

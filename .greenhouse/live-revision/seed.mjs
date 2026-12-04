@@ -11,6 +11,11 @@
 // hundred rows long, a badge that runs out of digits) can be tried here at all.
 // There are no secrets in it and no account: the Live Revision runs without
 // network (see the Containerfile), so a login could not complete there anyway.
+//
+// The repo's live view (.greenhouse/live-view.json) runs it too, from the
+// task's clone rather than from /src, which is why the import below is
+// relative and why the demo repositories' directory can be set with
+// GREENHOUSE_DEMO_DIR.
 import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
@@ -18,17 +23,28 @@ import os from 'node:os';
 import path from 'node:path';
 import zlib from 'node:zlib';
 
-import { openDb } from '/src/orchestrator/src/db.ts';
+import { openDb } from '../../orchestrator/src/db.ts';
 
 const HOME = process.env.HOME || '/root';
 const STATE = path.join(HOME, '.greenhouse');
-const DEMO = '/var/lib/greenhouse-demo';
+const DEMO = process.env.GREENHOUSE_DEMO_DIR || '/var/lib/greenhouse-demo';
 const now = Date.now();
 
+// Seeded once: an install that has a project is left alone. One with a
+// database but no project, which is what the app writes when it starts on an
+// empty home, is seeded, after removing whatever an interrupted seed left in
+// the directories it writes.
 if (fs.existsSync(path.join(STATE, 'orchestrator.db'))) {
-  console.log('[seed] already seeded');
-  process.exit(0);
+  const existing = await openDb(path.join(STATE, 'orchestrator.db'));
+  const { n } = existing.prepare('SELECT count(*) AS n FROM project').get();
+  existing.close();
+  if (n > 0) {
+    console.log('[seed] already seeded');
+    process.exit(0);
+  }
 }
+fs.rmSync(DEMO, { recursive: true, force: true });
+fs.rmSync(path.join(STATE, 'tasks'), { recursive: true, force: true });
 
 // Whatever `git config user.*` each repository below sets is meant to author
 // that repository's commits, and an ambient GIT_AUTHOR_NAME/GIT_COMMITTER_NAME
