@@ -4515,8 +4515,7 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
      otherwise pin below the padding, leaving a gap where content scrolls
      through. Top spacing lives on the children (margin-top) instead. */
   /* The side inset is a variable because two children pull themselves back out
-     of it to run edge to edge (.detail-sticky, .codebase-file), and because a
-     popout window sets it to zero (see .popout-window). */
+     of it to run edge to edge (.detail-sticky, .codebase-file). */
   --detail-pad-x: 24px;
   padding: 0 var(--detail-pad-x) 24px;
   /* scroll anchoring would fight the scroll-driven header shrink (it adjusts
@@ -4848,11 +4847,6 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   cursor: text;
 }
 
-/* single-task popout window (no sidebar) */
-.popout-window {
-  height: var(--app-h);
-  width: 100%;
-}
 /* The pane keeps its side inset in a popout, as it has it beside the task list,
    for the header and for every tab but one: Files changed is all diff, and a
    popout is the window for one request or PR, so that tab's body alone runs to
@@ -4863,23 +4857,35 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
   padding-right: 0;
 }
 /* Where one window ends and the one under it begins. Every window's content is
-   painted on the same surfaces, so a popout over the main window has no visible
-   edge against it. A window that is nothing but content (a popout,
-   Configuration, a Live Revision) is outlined in the strip's colour (--nav-rail)
-   on its left, right and bottom edges. The main and project windows need no
-   line: .layout's padding already leaves a band of that colour along their
-   right and bottom edges, and their left edge is the rail or the sidebar. */
-.popout-window,
-.config-window,
-.live-revision-window {
-  border: 1px solid var(--nav-rail);
+   painted on the same surfaces, so a popout over the main window would have no
+   visible edge against it. Every window therefore puts its content in .layout
+   and .workspace (main.tsx places a popout route in them), and .layout's padding
+   leaves a 4px band of the title bar's colour around the content. In the main
+   window the rail is the left edge; every other window has no rail, so .layout
+   pads its left edge as well. */
+.layout:not(:has(> .nav-rail)) {
+  padding-left: 4px;
+}
+/* .layout's band is painted under every fixed layer: a sheet docked to the right
+   covers the right and bottom edges, and a scrim or modal backdrop darkens them
+   while the title bar, at z-index 9999, keeps its colour. In a window without
+   the rail this layer paints the band again at the title bar's z-index, so the
+   edge keeps the title bar's colour whatever is open. */
+body:has(.layout):not(:has(.nav-rail))::after {
+  content: '';
+  position: fixed;
+  inset: var(--titlebar-h) 0 0;
+  border: 4px solid var(--nav-rail);
   border-top: 0;
+  pointer-events: none;
+  z-index: 9999;
 }
 /* Configuration popout window: the OS window IS the frame, so render the form
    contents directly (filling the window, scrollable) rather than a floating
    modal card — otherwise it reads as a window inside a window. */
 .config-window {
-  height: var(--app-h);
+  flex: 1;
+  min-width: 0;
   overflow: hidden;
   padding: 20px;
   /* see .config-modal: the bottom 20px belongs to the scrollers inside */
@@ -5269,9 +5275,10 @@ html:not([data-project-icon-anim='off'])[data-loading-indicator='dot'] .rail-ava
    The frame is the modal's own part (.preview-modal-frame / -loading), which is
    why this needs nothing but the column it fills. */
 .live-revision-window {
+  flex: 1;
+  min-width: 0;
   display: flex;
   flex-direction: column;
-  height: var(--app-h);
   overflow: hidden;
   background: var(--panel);
 }

@@ -425,12 +425,18 @@ app would have to draw its own, as Discord does.
 The app draws one edge of its own, for a different reason. Every window paints
 its content on the same surfaces, so a popout over the main window has no
 visible edge against it when nothing outside the content draws one: the two
-`--bg` areas meet. `styles.css` gives the content pane (`.detail`, and the
-Configuration and Live Revision windows) a 1px right and bottom border in the
-strip's colour (`--nav-rail`), and a window that is nothing but content
-(`.popout-window`, Configuration, Live Revision) a left one as well. The main
-window's left edge is the rail, already that colour, and a project window's is
-the sidebar, a surface of its own, so neither gets a left border.
+`--bg` areas meet. Every window therefore places its content in
+`.layout` and `.workspace`: App renders them for the main and project windows,
+and `main.tsx` places a popout route (a request, a pull request, Configuration,
+a Live Revision) in them. `.layout` pads the content by 4px on the right and
+bottom and fills that band with the strip's colour (`--nav-rail`), and
+`.workspace` rounds the panel's corners. The main window's left edge is the
+rail; every other window has no rail, so `.layout` pads its left edge as well.
+That band is painted under every `position: fixed` layer, so a sheet docked to
+the right covered it and a modal backdrop darkened it while the title bar kept
+its colour. A window without the rail therefore paints the band again from
+`body::after`, a fixed layer at the title bar's z-index, so its edge stays the
+title bar's colour whatever is open.
 
 The edge was added under Electron 42 and is still needed on 44. Under GNOME the
 shadow separates a popout from the window under it with or without the edge,

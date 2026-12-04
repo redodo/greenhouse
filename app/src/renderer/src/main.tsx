@@ -149,12 +149,25 @@ const root = hash === 'config' ? (
 // window under it (--app-h in styles.css). It is inside the boundary so that a
 // throw of its own lands in the crash card instead of leaving a window with no
 // way to be dragged or closed by anything but the OS's own gestures.
+//
+// A popout route (Configuration, a request, a pull request, a Live Revision) is
+// placed in the same .layout and .workspace boxes App renders for the sidebar
+// and the detail pane, so every window has the same 4px band in the title bar's
+// colour around one panel with the same rounded corners. App renders its own.
 createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
     <ErrorBoundary>
       <TitleBar nav={appWindow} />
       <RendererCrashBanner />
-      <Suspense fallback={null}>{root}</Suspense>
+      {appWindow ? (
+        <Suspense fallback={null}>{root}</Suspense>
+      ) : (
+        <div className="layout">
+          <div className="workspace">
+            <Suspense fallback={null}>{root}</Suspense>
+          </div>
+        </div>
+      )}
     </ErrorBoundary>
   </React.StrictMode>,
 );
