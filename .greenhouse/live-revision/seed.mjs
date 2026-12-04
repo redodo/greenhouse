@@ -258,8 +258,67 @@ task({
 });
 message(reviewing, 'human', 'request',
   'Customers with a SPRING code should get 10% off the basket before tax is added.', now - 3.6e6);
+// A widget in the submission, so a widget card (WidgetCard.tsx) and its camera
+// button can be tried here: change the basket, press the camera, and the
+// screenshot lands on this request's reply box. The bundle goes into the
+// attachments store under the uuid its `attachment://widget/` reference names,
+// which is where the app's `widget:` scheme reads it from.
+const WIDGET_UUID = 'd15c0de0-0000-4000-8000-00000000a11e';
+fs.mkdirSync(path.join(STATE, 'attachments'), { recursive: true });
+fs.writeFileSync(path.join(STATE, 'attachments', `${WIDGET_UUID}.html`), `<!doctype html>
+<html><head><meta charset="utf-8"><style>
+  :root { color-scheme: dark; --bg:#131a24; --panel:#1a2432; --border:#2c3a4c; --text:#e6ecf4;
+          --muted:#93a3b6; --accent:#7ea6ff; --good:#5fd38d; }
+  html.light { color-scheme: light; --bg:#f7f9fc; --panel:#fff; --border:#dde3ec; --text:#1b2430;
+               --muted:#667085; --accent:#2f5bd7; --good:#178a4c; }
+  body { margin:0; padding:14px 16px; background:var(--bg); color:var(--text);
+         font:13px/1.5 system-ui, sans-serif; }
+  label { display:flex; align-items:center; gap:10px; margin-bottom:10px; }
+  label span { width:90px; color:var(--muted); }
+  input[type=range] { flex:1; accent-color:var(--accent); }
+  select { font:inherit; color:var(--text); background:var(--panel);
+           border:1px solid var(--border); border-radius:6px; padding:4px 6px; }
+  table { width:100%; border-collapse:collapse; margin-top:6px; }
+  td { padding:5px 0; border-top:1px solid var(--border); }
+  td:last-child { text-align:right; font-variant-numeric:tabular-nums; }
+  tr.off td { color:var(--good); }
+  tr.total td { font-weight:600; font-size:15px; }
+</style></head><body>
+  <label><span>Basket</span><input id="sub" type="range" min="0" max="300" step="5" value="120">
+    <b id="subv"></b></label>
+  <label><span>Code</span><select id="code"><option value="">none</option>
+    <option selected>SPRING</option><option>TYPO</option></select></label>
+  <label><span>Tax</span><select id="tax"><option value="0.21">21%</option>
+    <option value="0.09">9%</option><option value="0">0%</option></select></label>
+  <table>
+    <tr><td>Subtotal</td><td id="r-sub"></td></tr>
+    <tr class="off"><td>Discount (before tax)</td><td id="r-off"></td></tr>
+    <tr><td>Tax</td><td id="r-tax"></td></tr>
+    <tr class="total"><td>Total</td><td id="r-total"></td></tr>
+  </table>
+<script>
+  if (new URLSearchParams(location.search).get('theme') === 'light') {
+    document.documentElement.className = 'light';
+  }
+  var eur = function (n) { return '\u20ac' + n.toFixed(2); };
+  var $ = function (id) { return document.getElementById(id); };
+  function render() {
+    var sub = +$('sub').value, rate = $('code').value === 'SPRING' ? 0.1 : 0;
+    var off = sub * rate, tax = (sub - off) * +$('tax').value;
+    $('subv').textContent = eur(sub);
+    $('r-sub').textContent = eur(sub);
+    $('r-off').textContent = '-' + eur(off);
+    $('r-tax').textContent = eur(tax);
+    $('r-total').textContent = eur(sub - off + tax);
+  }
+  ['sub', 'code', 'tax'].forEach(function (id) { $(id).addEventListener('input', render); });
+  render();
+</script></body></html>
+`);
 message(reviewing, 'agent', 'submission',
-  'Added `discountFor` and threaded the code through `total`, so the discount lands before tax rather than after. The existing subtotal test still passes.',
+  'Added `discountFor` and threaded the code through `total`, so the discount lands before tax rather than after. The existing subtotal test still passes.\n\n' +
+  `![Discount at checkout](attachment://widget/${WIDGET_UUID}.html?height=300)\n\n` +
+  'Move the basket and switch the code: an unknown code takes nothing off.',
   now - 6e5);
 
 // ---- four unsent review comments, one of every anchor ----------------------
@@ -840,5 +899,5 @@ console.log(
     `${counted('SELECT count(*) n FROM task')} requests, ` +
     `${counted('SELECT count(*) n FROM message')} messages, ` +
     `${counted('SELECT count(*) n FROM thread WHERE submitted=0')} pending review comments, ` +
-    `review head ${head.slice(0, 8)}, ${fs.readdirSync(attachments).length} screenshots`,
+    `review head ${head.slice(0, 8)}, ${fs.readdirSync(attachments).filter((f) => f.endsWith('.png')).length} screenshots`,
 );
