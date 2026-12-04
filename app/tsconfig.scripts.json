@@ -11,7 +11,10 @@
   // checked by tsconfig.web.json.
   "extends": "./tsconfig.web.json",
   "compilerOptions": {
-    "composite": false
+    "composite": false,
+    // A .mts script that Node runs directly imports renderer modules by their
+    // real file name, which is the only specifier Node resolves.
+    "allowImportingTsExtensions": true
   },
   // assets.d.ts by name: it declares the asset imports (an .mp3 in sounds.ts)
   // and, as a global declaration file, is imported by nothing.

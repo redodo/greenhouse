@@ -1173,8 +1173,9 @@ html[data-fullscreen] {
 /* BEGIN generated layout colours: written by scripts/derive-theme-colors.mts from
    scripts/theme-bases.json. Edit those and rerun the script from app/; a test
    fails while this block differs from what they produce. The rules are
-   documented in the script. The dark selectors use :not([data-mode=light])
-   so they also apply before main.tsx has written data-mode. */
+   documented in src/renderer/src/theme-derive.mts. The dark selectors use
+   :not([data-mode=light]) so they also apply before main.tsx has written
+   data-mode. */
 [data-theme='purple']:not([data-mode='light']) {
   --nav-rail: #201439;
   --rail-hover: #2d2148;

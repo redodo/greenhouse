@@ -1,16 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import {
-  STYLES_PATH,
-  allFailures,
-  atTone,
-  contrast,
-  derive,
-  loadBases,
-  renderBlock,
-  tone,
-  withBlock,
-} from './derive-theme-colors.mjs';
+import { atTone, contrast, derive, tone } from '../src/renderer/src/theme-derive.mjs';
+import { STYLES_PATH, allFailures, loadBases, renderBlock, withBlock } from './derive-theme-colors.mjs';
 
 describe('derived theme colours', () => {
   it('styles.css holds what scripts/theme-bases.json produces', () => {
@@ -56,4 +47,5 @@ describe('derived theme colours', () => {
     expect(r).toBeGreaterThan(g);
     expect(r).toBeGreaterThan(b);
   });
+
 });
